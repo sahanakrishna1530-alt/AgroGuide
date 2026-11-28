@@ -1,6 +1,6 @@
 # 🌱 AgroGuide – Smart Crop Recommendation System
 
-**Project No. 7: Basic Crop Recommendation System**
+**Project: Basic Crop Recommendation System**
 
 AgroGuide is an interactive 3D web application that recommends suitable crops based on four agricultural inputs: **soil type, season, rainfall, and water availability**.
 
