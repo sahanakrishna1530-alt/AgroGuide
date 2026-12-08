@@ -1,0 +1,17 @@
+{
+  "name": "agroguide",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AgroGuide – From Seed to Sale: crop, weather, and market guidance for small and marginal farmers.",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js",
+    "lint": "node --check server.js && node --check market_intel.js && node --check soil_interpreter.js && node --check cultivation_advisor.js && node --check harvest_market_advisor.js && node --check voice_assistant.js && node --check script.js",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

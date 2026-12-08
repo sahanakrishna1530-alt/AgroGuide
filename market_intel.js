@@ -453,3 +453,132 @@ export function rankSuitableCrops(evaluatedSuitableItems) {
     return a.waterDiff - b.waterDiff;
   });
 }
+
+/**
+ * Explains transparently why cropA ranks above cropB without inventing metrics.
+ */
+export function compareRankReasons(itemA, itemB) {
+  if (!itemA || !itemB) return null;
+
+  const profitA = Boolean(itemA.profit && itemA.profit.complete);
+  const profitB = Boolean(itemB.profit && itemB.profit.complete);
+  if (profitA && profitB && itemA.profit.totalProfit !== itemB.profit.totalProfit) {
+    return {
+      reasonType: 'higher_estimated_profit',
+      profitDiffINR: Math.round(itemA.profit.totalProfit - itemB.profit.totalProfit),
+      scoreDiff: itemA.score - itemB.score
+    };
+  }
+  if (profitA && !profitB) {
+    return {
+      reasonType: 'complete_profit_first',
+      scoreDiff: itemA.score - itemB.score
+    };
+  }
+  if (itemA.score !== itemB.score) {
+    return {
+      reasonType: 'higher_suitability',
+      scoreDiff: itemA.score - itemB.score
+    };
+  }
+  if (itemA.rainfallDistance !== itemB.rainfallDistance) {
+    return {
+      reasonType: 'closer_rainfall',
+      rainGapDiffMm: Math.round(itemB.rainfallDistance - itemA.rainfallDistance)
+    };
+  }
+  return {
+    reasonType: 'closer_water_match',
+    waterDiffGap: (itemB.waterDiff || 0) - (itemA.waterDiff || 0)
+  };
+}
+
+/**
+ * Collects grounded potential crop risks and transparent missing-information flags.
+ */
+export function buildCropConfidenceAndRisks(
+  item,
+  {
+    soilCompat = null,
+    weatherForecast = null,
+    weatherMode = 'unavailable',
+    irrigationMethod = ''
+  } = {}
+) {
+  const risks = [];
+  const verifiedSignals = ['suitability_rules'];
+  const missingInfo = [];
+
+  if (!item) {
+    return { confidenceLevel: 'partial', verifiedSignals, missingInfo, risks };
+  }
+
+  const m = item.metrics || {};
+  const crop = item.crop || {};
+
+  if (!m.soilExact) risks.push({ code: 'soil_mismatch' });
+  if (m.rainfallDistance > 0) risks.push({ code: 'rainfall_gap', mm: Math.round(m.rainfallDistance) });
+  if ((m.waterDiff || 0) > 0 && crop.waterNeed >= 3) {
+    risks.push({ code: 'high_water_demand' });
+  }
+  if (irrigationMethod === 'rainfed' && crop.waterNeed >= 3) {
+    risks.push({ code: 'rainfed_water_risk' });
+  }
+  if (soilCompat && (soilCompat.phStatus === 'mismatch' || soilCompat.phStatus === 'caution')) {
+    risks.push({ code: 'soil_ph_caution', range: soilCompat.preferredPhRange });
+  }
+
+  if (weatherForecast && weatherMode !== 'unavailable') {
+    verifiedSignals.push('weather_7d');
+    if (weatherForecast.maxDailyRain >= 64.5 && soilCompat && !soilCompat.waterloggingTolerant) {
+      risks.push({ code: 'heavy_rain_waterlogging' });
+    }
+    if (weatherForecast.maxTemp7d >= 40) {
+      risks.push({ code: 'heat_stress' });
+    }
+    if (weatherForecast.totalRain7d < 5 && irrigationMethod === 'rainfed') {
+      risks.push({ code: 'dry_spell_rainfed' });
+    }
+  } else {
+    missingInfo.push('weather_forecast');
+  }
+
+  if (soilCompat && soilCompat.phVal !== null) {
+    verifiedSignals.push('soil_health_ph');
+  } else {
+    missingInfo.push('soil_health_card');
+  }
+
+  if (item.dailyRecords && item.dailyRecords.length > 0) {
+    verifiedSignals.push('apmc_price');
+  } else {
+    missingInfo.push('apmc_daily_price');
+  }
+
+  if (item.riskInfo && (item.riskInfo.level === 'medium' || item.riskInfo.level === 'high')) {
+    risks.push({ code: 'market_price_volatility', level: item.riskInfo.level, cv: item.riskInfo.cvPercent });
+  }
+  if (!item.histSummary || !item.histSummary.hasData || item.riskInfo?.level === 'insufficient') {
+    missingInfo.push('historical_price_trend');
+  }
+
+  const hasYield = item.assumption && Number(item.assumption.yieldPerAcre) > 0;
+  const hasCost = item.assumption && item.assumption.costPerAcreINR !== '' && Number(item.assumption.costPerAcreINR) >= 0;
+  if (!hasYield || !hasCost) {
+    missingInfo.push('local_yield_cost');
+  } else {
+    verifiedSignals.push('farmer_yield_cost');
+  }
+
+  let confidenceLevel = 'basic';
+  if (verifiedSignals.length >= 4) confidenceLevel = 'high';
+  else if (verifiedSignals.length >= 2) confidenceLevel = 'moderate';
+
+  return {
+    confidenceLevel,
+    verifiedSignals,
+    missingInfo,
+    risks
+  };
+}
+

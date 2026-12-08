@@ -1,1 +1,0 @@
-"""AgroGuide backend package."""

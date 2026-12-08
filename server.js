@@ -1,0 +1,2191 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PROJECT_ROOT = __dirname;
+
+function loadDotenvFile(envPath) {
+  if (!fs.existsSync(envPath)) return;
+  try {
+    const raw = fs.readFileSync(envPath, 'utf-8');
+    for (const rawLine of raw.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#') || !line.includes('=')) continue;
+      const idx = line.indexOf('=');
+      const key = line.slice(0, idx).trim();
+      let val = line.slice(idx + 1).trim();
+      if (
+        (val.startsWith('"') && val.endsWith('"')) ||
+        (val.startsWith("'") && val.endsWith("'"))
+      ) {
+        val = val.slice(1, -1);
+      }
+      if (key && !(key in process.env)) {
+        process.env[key] = val;
+      }
+    }
+  } catch {
+    // ignore dotenv read failures
+  }
+}
+
+loadDotenvFile(path.join(PROJECT_ROOT, '.env'));
+
+const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+
+export function buildConfig(overrides = {}) {
+  const merged = {
+    host: process.env.HOST || '0.0.0.0',
+    port: Number.parseInt(process.env.PORT || '3000', 10) || 3000,
+    dataGovInApiKey: process.env.DATA_GOV_IN_API_KEY || '',
+    dataGovInResourceId:
+      process.env.DATA_GOV_IN_RESOURCE_ID || '9ef84268-d588-465a-a308-a864a43d0070',
+    dataGovInBaseUrl: 'https://api.data.gov.in/resource',
+    // CEDA is strictly optional; never required for AgroGuide to function
+    cedaApiKey: process.env.CEDA_API_KEY || '',
+    cedaBaseUrl: process.env.CEDA_BASE_URL || 'https://api.ceda.ashoka.edu.in/v1',
+    adminPasscode: process.env.ADMIN_PASSCODE || '',
+    sessionSecret: process.env.SESSION_SECRET || EPHEMERAL_SESSION_SECRET,
+    storedPricesPath: path.join(PROJECT_ROOT, 'data', 'stored_mandi_prices.json'),
+    adminAuthPath: path.join(PROJECT_ROOT, 'data', '.admin_auth.json'),
+    requestTimeoutMs: Math.round(
+      (Number.parseFloat(process.env.REQUEST_TIMEOUT_SECONDS || '8.0') || 8.0) * 1000
+    ),
+    dailyCacheTtlSeconds:
+      Number.parseInt(process.env.DAILY_CACHE_TTL_SECONDS || '3600', 10) || 3600,
+    historicalCacheTtlSeconds:
+      Number.parseInt(process.env.HISTORICAL_CACHE_TTL_SECONDS || '604800', 10) || 604800,
+    allowedOrigins: process.env.ALLOWED_ORIGINS || '*',
+    ...overrides
+  };
+  merged.dataGovInApiKey = String(merged.dataGovInApiKey || '').trim();
+  merged.dataGovInResourceId = String(
+    merged.dataGovInResourceId || '9ef84268-d588-465a-a308-a864a43d0070'
+  ).trim();
+  merged.cedaApiKey = String(merged.cedaApiKey || '')
+    .trim()
+    .replace(/^Bearer\s+/i, '')
+    .trim();
+  merged.cedaBaseUrl = String(merged.cedaBaseUrl || 'https://api.ceda.ashoka.edu.in/v1')
+    .trim()
+    .replace(/\/+$/, '');
+  merged.adminPasscode = String(merged.adminPasscode || '').trim();
+  return merged;
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const SAFE_TEXT_RE = /^[A-Za-z0-9\s\-_().&/,]{1,80}$/;
+
+export const KNOWN_LOCATIONS = {
+  Karnataka: [
+    'Mandya',
+    'Mysuru',
+    'Hassan',
+    'Tumakuru',
+    'Bengaluru Rural',
+    'Chikkamagaluru',
+    'Kolar',
+    'Ballari',
+    'Belagavi',
+    'Dakshina Kannada',
+    'Dharwad',
+    'Kalaburagi',
+    'Raichur',
+    'Shivamogga',
+    'Udupi'
+  ]
+};
+
+const KARNATAKA_DISTRICT_PRIORITY = new Map([
+  ['mandya', 1],
+  ['mysuru', 2],
+  ['mysore', 2],
+  ['hassan', 3],
+  ['tumakuru', 4],
+  ['tumkur', 4],
+  ['ramanagara', 5],
+  ['chamarajanagar', 6],
+  ['bengaluru rural', 7],
+  ['bangalore rural', 7],
+  ['bengaluru', 8],
+  ['bangalore', 8],
+  ['chikkamagaluru', 9],
+  ['chikmagalur', 9],
+  ['kolar', 10],
+  ['shivamogga', 11],
+  ['shimoga', 11],
+  ['belagavi', 12],
+  ['belgaum', 12],
+  ['dharwad', 13],
+  ['ballari', 14],
+  ['bellary', 14],
+  ['kalaburagi', 15],
+  ['gulbarga', 15],
+  ['raichur', 16],
+  ['dakshina kannada', 17],
+  ['udupi', 18]
+]);
+
+const KARNATAKA_APMC_REFERENCE = {
+  Mandya: ['Mandya', 'Maddur', 'Malavalli', 'Krishnarajapet (K.R. Pet)', 'Pandavapura', 'Nagamangala', 'Srirangapatna'],
+  Mysuru: ['Mysuru (Bandipalya)', 'Nanjangud', 'Hunsur', 'Krishnarajanagara (K.R. Nagar)', 'T. Narasipura'],
+  Hassan: ['Hassan', 'Arsikere', 'Channarayapatna', 'Holenarasipura', 'Sakleshpur'],
+  Tumakuru: ['Tumakuru', 'Tiptur', 'Sira', 'Kunigal', 'Gubbi', 'Madhugiri'],
+  'Bengaluru Rural': ['Doddaballapur', 'Devanahalli', 'Hoskote', 'Nelamangala'],
+  Chikkamagaluru: ['Chikkamagaluru', 'Kadur', 'Tarikere', 'Mudigere'],
+  Kolar: ['Kolar', 'Bangarapet', 'Malur', 'Mulbagal', 'Srinivaspur'],
+  Ballari: ['Ballari', 'Hosapete', 'Siruguppa'],
+  Belagavi: ['Belagavi', 'Gokak', 'Bailhongal', 'Athani', 'Sankeshwar'],
+  'Dakshina Kannada': ['Mangaluru', 'Bantwal', 'Puttur', 'Sullia'],
+  Dharwad: ['Hubballi', 'Dharwad', 'Kundgol', 'Annigeri'],
+  Kalaburagi: ['Kalaburagi', 'Sedam', 'Chittapur', 'Aland'],
+  Raichur: ['Raichur', 'Sindhanur', 'Manvi', 'Lingasugur'],
+  Shivamogga: ['Shivamogga', 'Sagara', 'Shikaripura', 'Bhadravathi'],
+  Udupi: ['Udupi', 'Kundapura', 'Karkala']
+};
+
+const COMMODITY_ALIASES = {
+  rice: ['Rice', 'Paddy(Dhan)(Common)', 'Paddy(Dhan)(Basmati)', 'Paddy'],
+  paddy: ['Paddy(Dhan)(Common)', 'Rice', 'Paddy'],
+  wheat: ['Wheat', 'Wheat Atta'],
+  maize: ['Maize'],
+  cotton: ['Cotton'],
+  sugarcane: ['Sugarcane'],
+  groundnut: ['Groundnut', 'Groundnut (Split)', 'Groundnut pods (raw)'],
+  ragi: ['Ragi (Finger Millet)', 'Ragi'],
+  chickpea: ['Bengal Gram(Gram)(Whole)', 'Gram Raw(Chholia)', 'Chickpea', 'Kabuli Chana(Chickpeas-White)'],
+  gram: ['Bengal Gram(Gram)(Whole)', 'Gram Raw(Chholia)', 'Chickpea'],
+  soybean: ['Soyabean', 'Soybean'],
+  soyabean: ['Soyabean', 'Soybean'],
+  watermelon: ['Water Melon', 'Watermelon'],
+  tur: ['Arhar (Tur/Red Gram)(Whole)', 'Arhar Dal(Tur Dal)'],
+  tomato: ['Tomato'],
+  onion: ['Onion'],
+  potato: ['Potato'],
+  coconut: ['Coconut', 'Tender Coconut'],
+  arecanut: ['Arecanut(Betelnut/Supari)']
+};
+
+const DISTRICT_ALIASES = {
+  'bengaluru rural': ['Bengaluru Rural', 'Bangalore Rural', 'Bengaluru'],
+  bengaluru: ['Bengaluru', 'Bangalore', 'Bengaluru Urban'],
+  mysuru: ['Mysuru', 'Mysore'],
+  belagavi: ['Belagavi', 'Belgaum'],
+  kalaburagi: ['Kalaburagi', 'Gulbarga'],
+  ballari: ['Ballari', 'Bellary'],
+  shivamogga: ['Shivamogga', 'Shimoga'],
+  tumakuru: ['Tumakuru', 'Tumkur'],
+  chikkamagaluru: ['Chikkamagaluru', 'Chikmagalur', 'Chikkamagalur'],
+  'dakshina kannada': ['Dakshina Kannada', 'Dakshin Kannad'],
+  vijayapura: ['Vijayapura', 'Bijapur']
+};
+
+const OFFICIAL_UPLOAD_SOURCES = new Map([
+  ['agmarknet_csv', 'AGMARKNET Official CSV (Uploaded)'],
+  ['data_gov_in_csv', 'data.gov.in Daily Mandi CSV (Uploaded)'],
+  ['enam_csv', 'e-NAM Official Portal CSV (Uploaded)']
+]);
+
+const AGMARKNET_SOURCE = 'Agmarknet via data.gov.in';
+const AGMARKNET_LICENCE = 'Government Open Data License - India (GODL)';
+const AGMARKNET_URL =
+  'https://data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi';
+
+const CEDA_SOURCE = 'CEDA Agri Market Data API (Optional)';
+const CEDA_PORTAL_URL = 'https://api.ceda.ashoka.edu.in/';
+
+const MONTH_ABBR = new Map([
+  ['jan', 1], ['feb', 2], ['mar', 3], ['apr', 4], ['may', 5], ['jun', 6],
+  ['jul', 7], ['aug', 8], ['sep', 9], ['oct', 10], ['nov', 11], ['dec', 12]
+]);
+
+export function utcNowIso() {
+  return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+function isoDateDaysAgo(daysAgo) {
+  const dt = new Date(Date.now() - daysAgo * 86400000);
+  return dt.toISOString().slice(0, 10);
+}
+
+export function parsePrice(rawVal) {
+  if (rawVal === null || rawVal === undefined || rawVal === '') return null;
+  const num = Number.parseFloat(String(rawVal).replace(/,/g, '').trim());
+  if (!Number.isFinite(num) || num < 0) return null;
+  return Math.round(num * 100) / 100;
+}
+
+export function normalizeMarketRecord({
+  commodity,
+  variety,
+  state,
+  district,
+  market,
+  min_price,
+  max_price,
+  modal_price,
+  unit,
+  reporting_date,
+  source,
+  retrieved_at,
+  uploaded_at = null,
+  is_uploaded = false,
+  data_status,
+  is_delayed = false
+}) {
+  return {
+    commodity: (commodity || '').trim(),
+    variety: typeof variety === 'string' && variety.trim() ? variety.trim() : null,
+    state: (state || '').trim(),
+    district: (district || '').trim(),
+    market: (market || '').trim(),
+    min_price: parsePrice(min_price),
+    max_price: parsePrice(max_price),
+    modal_price: parsePrice(modal_price),
+    unit,
+    reporting_date: (reporting_date || '').trim(),
+    source,
+    retrieved_at,
+    uploaded_at: uploaded_at || null,
+    is_uploaded: Boolean(is_uploaded),
+    data_status,
+    is_delayed: Boolean(is_delayed)
+  };
+}
+
+export class InMemoryMarketCache {
+  constructor() {
+    this.store = new Map();
+  }
+
+  static makeKey(namespace, params) {
+    const sorted = Object.keys(params)
+      .sort()
+      .reduce((acc, k) => {
+        acc[k] = params[k];
+        return acc;
+      }, {});
+    const serialized = JSON.stringify(sorted);
+    const digest = crypto
+      .createHash('sha256')
+      .update(`${namespace}:${serialized}`, 'utf-8')
+      .digest('hex')
+      .slice(0, 24);
+    return `${namespace}_${digest}`;
+  }
+
+  get(namespace, params, ttlSeconds, allowStale = false) {
+    const key = InMemoryMarketCache.makeKey(namespace, params);
+    const entry = this.store.get(key);
+    if (!entry) return null;
+    const ageSeconds = (Date.now() - entry.storedEpochMs) / 1000;
+    if (ageSeconds <= ttlSeconds || allowStale) {
+      return entry;
+    }
+    return null;
+  }
+
+  set(namespace, params, payload) {
+    const key = InMemoryMarketCache.makeKey(namespace, params);
+    this.store.set(key, {
+      storedEpochMs: Date.now(),
+      cached_at: utcNowIso(),
+      payload
+    });
+  }
+
+  hasNamespace(namespace) {
+    const prefix = `${namespace}_`;
+    for (const key of this.store.keys()) {
+      if (key.startsWith(prefix)) return true;
+    }
+    return false;
+  }
+}
+
+function validUtcDate(y, m, d) {
+  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return null;
+  if (y < 1990 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() + 1 !== m || dt.getUTCDate() !== d) {
+    return null;
+  }
+  return dt;
+}
+
+export function parseFlexibleDate(rawDate) {
+  if (!rawDate) return null;
+  const s = String(rawDate).trim();
+  let m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+  if (m) {
+    return validUtcDate(Number(m[3]), Number(m[2]), Number(m[1]));
+  }
+  m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  if (m) {
+    return validUtcDate(Number(m[1]), Number(m[2]), Number(m[3]));
+  }
+  m = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(s);
+  if (m) {
+    return validUtcDate(Number(m[3]), Number(m[2]), Number(m[1]));
+  }
+  m = /^(\d{1,2})[\s-]([A-Za-z]{3,9})[\s-](\d{4})$/.exec(s);
+  if (m) {
+    const monthNum = MONTH_ABBR.get(m[2].slice(0, 3).toLowerCase());
+    if (monthNum) {
+      return validUtcDate(Number(m[3]), monthNum, Number(m[1]));
+    }
+  }
+  return null;
+}
+
+export function formatIsoDate(dt) {
+  if (!dt || Number.isNaN(dt.getTime())) return null;
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function ageDaysFromToday(rawDate) {
+  const dt = parseFlexibleDate(rawDate);
+  if (!dt || Number.isNaN(dt.getTime())) return null;
+  const istNow = new Date(Date.now() + 5.5 * 3600 * 1000);
+  const istTodayUtc = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate());
+  return Math.round((istTodayUtc - dt.getTime()) / 86400000);
+}
+
+export function classifyDailyFreshness(rawDate) {
+  const daysOld = ageDaysFromToday(rawDate);
+  if (daysOld === null) {
+    return { status: 'delayed', isDelayed: true };
+  }
+  if (daysOld >= 0 && daysOld <= 1) {
+    return { status: 'live', isDelayed: false };
+  }
+  return { status: 'delayed', isDelayed: true };
+}
+
+function matchesDateRange(rawDate, dateFrom, dateTo) {
+  if (!dateFrom && !dateTo) return true;
+  const parsed = parseFlexibleDate(rawDate);
+  if (!parsed || Number.isNaN(parsed.getTime())) return false;
+  if (dateFrom) {
+    const fromDt = parseFlexibleDate(dateFrom);
+    if (!fromDt || parsed.getTime() < fromDt.getTime()) return false;
+  }
+  if (dateTo) {
+    const toDt = parseFlexibleDate(dateTo);
+    if (!toDt || parsed.getTime() > toDt.getTime()) return false;
+  }
+  return true;
+}
+
+function validateOptionalText(val, field) {
+  if (!val) return [null, null];
+  const cleaned = String(val).trim();
+  if (!cleaned) return [null, null];
+  if (!SAFE_TEXT_RE.test(cleaned)) {
+    return [null, `Invalid characters or length in '${field}'.`];
+  }
+  return [cleaned, null];
+}
+
+function validateOptionalDate(val, field) {
+  if (!val) return [null, null];
+  const cleaned = String(val).trim();
+  if (!cleaned) return [null, null];
+  if (!DATE_RE.test(cleaned)) {
+    return [null, `Invalid '${field}' format; expected YYYY-MM-DD.`];
+  }
+  const [y, m, d] = cleaned.split('-').map(Number);
+  if (!validUtcDate(y, m, d)) {
+    return [null, `Invalid calendar date in '${field}'.`];
+  }
+  return [cleaned, null];
+}
+
+function sanitizeSafeField(val, maxLen = 120) {
+  if (val === null || val === undefined) return '';
+  return String(val)
+    .replace(/[\u0000-\u001F\u007F<>]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function loadSupportedCommodities() {
+  const cropsFile = path.join(PROJECT_ROOT, 'data', 'crops.json');
+  if (!fs.existsSync(cropsFile)) return [];
+  try {
+    const data = JSON.parse(fs.readFileSync(cropsFile, 'utf-8'));
+    return (data.crops || [])
+      .filter((c) => c && typeof c === 'object')
+      .map((c) => ({
+        id: c.id,
+        name: (c.names && c.names.en) || c.id,
+        names: c.names || {}
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function getDistrictPriorityRank(districtName) {
+  if (!districtName) return 999;
+  const low = String(districtName).trim().toLowerCase();
+  if (KARNATAKA_DISTRICT_PRIORITY.has(low)) {
+    return KARNATAKA_DISTRICT_PRIORITY.get(low);
+  }
+  return 100;
+}
+
+function sortMarketRecords(records) {
+  return [...records].sort((a, b) => {
+    const da = parseFlexibleDate(a.reporting_date)?.getTime() || 0;
+    const db = parseFlexibleDate(b.reporting_date)?.getTime() || 0;
+    if (db !== da) return db - da;
+    const pa = getDistrictPriorityRank(a.district);
+    const pb = getDistrictPriorityRank(b.district);
+    if (pa !== pb) return pa - pb;
+    return String(a.market || '').localeCompare(String(b.market || ''));
+  });
+}
+
+function commoditySearchCandidates(commodity) {
+  if (!commodity) return [];
+  const low = commodity.trim().toLowerCase();
+  return Array.from(new Set([low, ...(COMMODITY_ALIASES[low] || []).map((x) => x.toLowerCase())]));
+}
+
+function districtSearchCandidates(district) {
+  if (!district) return [];
+  const low = district.trim().toLowerCase();
+  return Array.from(new Set([low, ...(DISTRICT_ALIASES[low] || []).map((x) => x.toLowerCase())]));
+}
+
+/* ============================================================================
+   CSV PARSER & OFFICIAL AGMARKNET / data.gov.in NORMALIZER
+   ============================================================================ */
+function parseCsvRows(csvText) {
+  const text = String(csvText || '').replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r') {
+      if (text[i + 1] === '\n') i += 1;
+      row.push(field);
+      field = '';
+      if (row.some((cell) => cell.trim() !== '')) rows.push(row);
+      row = [];
+    } else if (ch === '\n') {
+      row.push(field);
+      field = '';
+      if (row.some((cell) => cell.trim() !== '')) rows.push(row);
+      row = [];
+    } else {
+      field += ch;
+    }
+  }
+  if (inQuotes) {
+    throw new Error('Malformed CSV: unclosed quoted field.');
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    if (row.some((cell) => cell.trim() !== '')) rows.push(row);
+  }
+  return rows;
+}
+
+function canonicalHeader(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function mapCsvColumnIndices(headers) {
+  const idx = {
+    state: -1,
+    district: -1,
+    market: -1,
+    commodity: -1,
+    variety: -1,
+    grade: -1,
+    reporting_date: -1,
+    min_price: -1,
+    max_price: -1,
+    modal_price: -1,
+    unit: -1
+  };
+
+  headers.forEach((h, i) => {
+    const c = canonicalHeader(h);
+    if (!c) return;
+    if (idx.state === -1 && (c === 'state' || c === 'statename')) idx.state = i;
+    else if (idx.district === -1 && (c === 'district' || c === 'districtname')) idx.district = i;
+    else if (
+      idx.market === -1 &&
+      (c === 'market' || c === 'marketname' || c === 'apmc' || c === 'apmcmarket' || c === 'mandi')
+    ) {
+      idx.market = i;
+    } else if (idx.commodity === -1 && (c === 'commodity' || c === 'commodityname')) {
+      idx.commodity = i;
+    } else if (idx.variety === -1 && c === 'variety') idx.variety = i;
+    else if (idx.grade === -1 && c === 'grade') idx.grade = i;
+    else if (
+      idx.reporting_date === -1 &&
+      (c === 'arrivaldate' ||
+        c === 'pricedate' ||
+        c === 'reporteddate' ||
+        c === 'reportingdate' ||
+        c === 'date')
+    ) {
+      idx.reporting_date = i;
+    } else if (idx.min_price === -1 && (c === 'minprice' || c.startsWith('minpricers') || c === 'minimumprice')) {
+      idx.min_price = i;
+    } else if (idx.max_price === -1 && (c === 'maxprice' || c.startsWith('maxpricers') || c === 'maximumprice')) {
+      idx.max_price = i;
+    } else if (idx.modal_price === -1 && (c === 'modalprice' || c.startsWith('modalpricers'))) {
+      idx.modal_price = i;
+    } else if (idx.unit === -1 && (c === 'unit' || c === 'priceunit' || c === 'unitofprice')) {
+      idx.unit = i;
+    }
+  });
+
+  return idx;
+}
+
+export function parseAgmarknetCsv(csvText, { sourceLabel, uploadedAt } = {}) {
+  const safeSource =
+    sourceLabel && OFFICIAL_UPLOAD_SOURCES.has(sourceLabel)
+      ? OFFICIAL_UPLOAD_SOURCES.get(sourceLabel)
+      : 'AGMARKNET / data.gov.in CSV (Uploaded)';
+
+  let rows;
+  try {
+    rows = parseCsvRows(csvText);
+  } catch (err) {
+    return {
+      ok: false,
+      message: err.message || 'Could not parse CSV.',
+      accepted_count: 0,
+      rejected_count: 0,
+      skipped_incompatible_units: 0,
+      records: [],
+      sample_errors: []
+    };
+  }
+
+  if (rows.length < 2) {
+    return {
+      ok: false,
+      message: 'CSV file must contain a header row and at least one data row.',
+      accepted_count: 0,
+      rejected_count: 0,
+      skipped_incompatible_units: 0,
+      records: [],
+      sample_errors: []
+    };
+  }
+
+  if (rows.length > 10001) {
+    return {
+      ok: false,
+      message: 'CSV exceeds maximum 10,000 rows per upload.',
+      accepted_count: 0,
+      rejected_count: 0,
+      skipped_incompatible_units: 0,
+      records: [],
+      sample_errors: []
+    };
+  }
+
+  const colMap = mapCsvColumnIndices(rows[0]);
+  const missingCols = [];
+  if (colMap.commodity === -1) missingCols.push('Commodity');
+  if (colMap.market === -1) missingCols.push('Market');
+  if (colMap.reporting_date === -1) missingCols.push('Arrival_Date / Price Date');
+  if (colMap.modal_price === -1) missingCols.push('Modal_Price');
+
+  if (missingCols.length > 0) {
+    return {
+      ok: false,
+      message: `Missing required official AGMARKNET CSV columns: ${missingCols.join(', ')}.`,
+      accepted_count: 0,
+      rejected_count: 0,
+      skipped_incompatible_units: 0,
+      records: [],
+      sample_errors: []
+    };
+  }
+
+  const nowIso = uploadedAt || utcNowIso();
+  const records = [];
+  let rejected = 0;
+  let skippedUnits = 0;
+  const sampleErrors = [];
+
+  const pushErr = (lineNum, reason) => {
+    rejected += 1;
+    if (sampleErrors.length < 5) {
+      sampleErrors.push(`Row ${lineNum}: ${reason}`);
+    }
+  };
+
+  for (let i = 1; i < rows.length; i += 1) {
+    const cells = rows[i];
+    const lineNum = i + 1;
+
+    const unitRaw = colMap.unit !== -1 ? sanitizeSafeField(cells[colMap.unit], 40) : 'Rs/Quintal';
+    const unitCheck = (unitRaw || 'Rs/Quintal').toLowerCase();
+    if (!unitCheck.includes('quintal') && !unitCheck.includes('qtl')) {
+      skippedUnits += 1;
+      continue;
+    }
+
+    const commodity = sanitizeSafeField(cells[colMap.commodity], 80);
+    const market = sanitizeSafeField(cells[colMap.market], 80);
+    const district = colMap.district !== -1 ? sanitizeSafeField(cells[colMap.district], 80) : '';
+    const state =
+      colMap.state !== -1 ? sanitizeSafeField(cells[colMap.state], 80) || 'Karnataka' : 'Karnataka';
+    const varietyRaw =
+      colMap.variety !== -1
+        ? sanitizeSafeField(cells[colMap.variety], 80)
+        : colMap.grade !== -1
+        ? sanitizeSafeField(cells[colMap.grade], 80)
+        : '';
+
+    const rawDate = sanitizeSafeField(cells[colMap.reporting_date], 40);
+    const parsedDate = parseFlexibleDate(rawDate);
+    const isoDate = formatIsoDate(parsedDate);
+
+    if (!commodity || !market) {
+      pushErr(lineNum, 'Missing Commodity or Market name.');
+      continue;
+    }
+    if (!isoDate) {
+      pushErr(lineNum, `Unrecognized or invalid reporting date '${rawDate}'.`);
+      continue;
+    }
+
+    const daysOld = ageDaysFromToday(isoDate);
+    if (daysOld !== null && daysOld < -1) {
+      pushErr(lineNum, `Reporting date '${isoDate}' cannot be in the future.`);
+      continue;
+    }
+
+    const modalPrice = parsePrice(colMap.modal_price !== -1 ? cells[colMap.modal_price] : null);
+    const minPrice = parsePrice(colMap.min_price !== -1 ? cells[colMap.min_price] : null);
+    const maxPrice = parsePrice(colMap.max_price !== -1 ? cells[colMap.max_price] : null);
+
+    if (modalPrice === null || modalPrice <= 0 || modalPrice > 1000000) {
+      pushErr(lineNum, 'Modal price must be a positive INR/quintal number.');
+      continue;
+    }
+    if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
+      pushErr(lineNum, 'Min price cannot exceed Max price.');
+      continue;
+    }
+
+    records.push(
+      normalizeMarketRecord({
+        commodity,
+        variety: varietyRaw || null,
+        state,
+        district,
+        market,
+        min_price: minPrice,
+        max_price: maxPrice,
+        modal_price: modalPrice,
+        unit: 'INR/quintal',
+        reporting_date: isoDate,
+        source: safeSource,
+        retrieved_at: nowIso,
+        uploaded_at: nowIso,
+        is_uploaded: true,
+        // Uploaded official CSV records are never labeled as today's live automated feed
+        data_status: 'stored',
+        is_delayed: daysOld === null || daysOld > 1
+      })
+    );
+  }
+
+  if (records.length === 0) {
+    return {
+      ok: false,
+      message: 'No valid quintal mandi rows could be imported from this CSV.',
+      accepted_count: 0,
+      rejected_count: rejected,
+      skipped_incompatible_units: skippedUnits,
+      records: [],
+      sample_errors: sampleErrors
+    };
+  }
+
+  const sorted = sortMarketRecords(records);
+  const reportingDates = Array.from(new Set(sorted.map((r) => r.reporting_date))).sort();
+
+  return {
+    ok: true,
+    accepted_count: sorted.length,
+    rejected_count: rejected,
+    skipped_incompatible_units: skippedUnits,
+    reporting_dates: reportingDates,
+    latest_reporting_date: reportingDates[reportingDates.length - 1],
+    uploaded_at: nowIso,
+    source: safeSource,
+    records: sorted,
+    sample_errors: sampleErrors
+  };
+}
+
+/* ============================================================================
+   PERSISTENT VERIFIED MANDI RECORD STORE (NO MOCK/SAMPLE DATA EVER SEEDED)
+   ============================================================================ */
+export class StoredMandiStore {
+  constructor(filePath) {
+    this.filePath = filePath;
+  }
+
+  read() {
+    try {
+      if (!fs.existsSync(this.filePath)) {
+        return { updated_at: null, uploads: [], records: [] };
+      }
+      const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf-8'));
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.records)) {
+        return { updated_at: null, uploads: [], records: [] };
+      }
+      return {
+        updated_at: parsed.updated_at || null,
+        uploads: Array.isArray(parsed.uploads) ? parsed.uploads : [],
+        records: parsed.records
+      };
+    } catch {
+      return { updated_at: null, uploads: [], records: [] };
+    }
+  }
+
+  write(data) {
+    const dir = path.dirname(this.filePath);
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf-8');
+    fs.renameSync(tmp, this.filePath);
+  }
+
+  upsertRecords(incoming, uploadMeta = null) {
+    const state = this.read();
+    const map = new Map();
+
+    const makeKey = (r) =>
+      [
+        String(r.commodity || '').trim().toLowerCase(),
+        String(r.state || '').trim().toLowerCase(),
+        String(r.district || '').trim().toLowerCase(),
+        String(r.market || '').trim().toLowerCase(),
+        String(r.variety || '').trim().toLowerCase(),
+        String(r.reporting_date || '').trim()
+      ].join('|');
+
+    for (const existing of state.records) {
+      if (existing && existing.commodity && existing.reporting_date) {
+        map.set(makeKey(existing), existing);
+      }
+    }
+    for (const rec of incoming) {
+      if (rec && rec.commodity && rec.reporting_date && rec.modal_price > 0) {
+        map.set(makeKey(rec), rec);
+      }
+    }
+
+    const merged = sortMarketRecords(Array.from(map.values())).slice(0, 50000);
+    const uploads = [...state.uploads];
+    if (uploadMeta) {
+      uploads.unshift(uploadMeta);
+    }
+
+    const next = {
+      updated_at: utcNowIso(),
+      uploads: uploads.slice(0, 25),
+      records: merged
+    };
+    this.write(next);
+    return next;
+  }
+
+  clear() {
+    const empty = { updated_at: utcNowIso(), uploads: [], records: [] };
+    this.write(empty);
+    return empty;
+  }
+
+  summary() {
+    const state = this.read();
+    const dates = state.records.map((r) => r.reporting_date).filter(Boolean).sort();
+    const latestUpload = state.uploads[0] || null;
+    return {
+      count: state.records.length,
+      latest_reporting_date: dates.length > 0 ? dates[dates.length - 1] : null,
+      earliest_reporting_date: dates.length > 0 ? dates[0] : null,
+      latest_uploaded_at: latestUpload ? latestUpload.uploaded_at : null,
+      latest_upload_source: latestUpload ? latestUpload.source : null,
+      recent_uploads: state.uploads.slice(0, 5)
+    };
+  }
+
+  query({ commodity, state: stateFilter, district, market, dateFrom, dateTo, limit = 50 }) {
+    const data = this.read();
+    if (!data.records.length) return [];
+
+    const commCands = commoditySearchCandidates(commodity);
+    const distCands = districtSearchCandidates(district);
+    const stateLow = stateFilter ? stateFilter.trim().toLowerCase() : '';
+    const mktLow = market ? market.trim().toLowerCase() : '';
+
+    const matched = [];
+    for (const rec of data.records) {
+      if (!rec || !rec.modal_price) continue;
+      if (stateLow && !String(rec.state || '').toLowerCase().includes(stateLow)) continue;
+      if (distCands.length > 0) {
+        const rd = String(rec.district || '').toLowerCase();
+        if (!distCands.some((dc) => rd === dc || rd.includes(dc))) continue;
+      }
+      if (mktLow && !String(rec.market || '').toLowerCase().includes(mktLow)) continue;
+      if (commCands.length > 0) {
+        const rc = String(rec.commodity || '').toLowerCase();
+        if (!commCands.some((cc) => rc === cc || rc.includes(cc) || cc.includes(rc))) continue;
+      }
+      if (!matchesDateRange(rec.reporting_date, dateFrom, dateTo)) continue;
+
+      const daysOld = ageDaysFromToday(rec.reporting_date);
+      matched.push({
+        ...rec,
+        // Never mark stored/uploaded fallback records as today's live feed
+        data_status: 'stored',
+        is_delayed: rec.is_uploaded ? daysOld === null || daysOld > 1 : daysOld === null || daysOld > 1
+      });
+    }
+
+    return sortMarketRecords(matched).slice(0, limit);
+  }
+}
+
+/* ============================================================================
+   ADMIN PASSCODE & STATELESS HMAC SESSION HELPERS
+   ============================================================================ */
+function sha256Digest(val) {
+  return crypto.createHash('sha256').update(String(val), 'utf-8').digest();
+}
+
+function constantTimeEquals(a, b) {
+  return crypto.timingSafeEqual(sha256Digest(a), sha256Digest(b));
+}
+
+function readClaimedAdminAuth(authPath) {
+  try {
+    if (!fs.existsSync(authPath)) return null;
+    const parsed = JSON.parse(fs.readFileSync(authPath, 'utf-8'));
+    if (parsed && typeof parsed.salt === 'string' && typeof parsed.hash === 'string') {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeClaimedAdminAuth(authPath, passcode) {
+  const dir = path.dirname(authPath);
+  fs.mkdirSync(dir, { recursive: true });
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(passcode), salt, 64).toString('hex');
+  const payload = { salt, hash, claimed_at: utcNowIso() };
+  const tmp = `${authPath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf-8');
+  fs.renameSync(tmp, authPath);
+  return payload;
+}
+
+function verifyClaimedPasscode(claimed, passcode) {
+  if (!claimed || !passcode) return false;
+  try {
+    const derived = crypto.scryptSync(String(passcode), claimed.salt, 64);
+    const stored = Buffer.from(claimed.hash, 'hex');
+    if (derived.length !== stored.length) return false;
+    return crypto.timingSafeEqual(derived, stored);
+  } catch {
+    return false;
+  }
+}
+
+function issueAdminToken(secret) {
+  const payload = {
+    role: 'admin',
+    iat: Date.now(),
+    exp: Date.now() + 2 * 3600 * 1000
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyAdminToken(authHeader, secret) {
+  if (!authHeader || typeof authHeader !== 'string') return false;
+  const m = /^Bearer\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(authHeader.trim());
+  if (!m) return false;
+  const [encoded, sig] = m[1].split('.');
+  const expectedSig = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
+  if (!constantTimeEquals(sig, expectedSig)) return false;
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8'));
+    return Boolean(payload && payload.role === 'admin' && Number(payload.exp) > Date.now());
+  } catch {
+    return false;
+  }
+}
+
+function agmarknetUnavailable(reason, diagnostics = null) {
+  const payload = {
+    ok: false,
+    data_status: 'unavailable',
+    is_delayed: false,
+    source: AGMARKNET_SOURCE,
+    source_url: AGMARKNET_URL,
+    licence: AGMARKNET_LICENCE,
+    reporting_date: null,
+    retrieved_at: utcNowIso(),
+    unit: 'INR/quintal',
+    count: 0,
+    records: [],
+    message: reason
+  };
+  if (diagnostics) payload.provider_diagnostics = diagnostics;
+  return payload;
+}
+
+function cedaUnavailable(reason) {
+  return {
+    ok: false,
+    data_status: 'unavailable',
+    is_delayed: false,
+    source: CEDA_SOURCE,
+    source_url: CEDA_PORTAL_URL,
+    reporting_date: null,
+    retrieved_at: utcNowIso(),
+    unit: 'INR/quintal',
+    count: 0,
+    records: [],
+    message: reason
+  };
+}
+
+export function createApp({ config: configOverrides = {}, fetchImpl = globalThis.fetch } = {}) {
+  const config = buildConfig(configOverrides);
+  const marketCache = new InMemoryMarketCache();
+  const storedStore = new StoredMandiStore(config.storedPricesPath);
+
+  function cedaHeaders() {
+    return {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${config.cedaApiKey}`
+    };
+  }
+
+  async function safeParseJsonMessage(resp) {
+    try {
+      const body = await resp.json();
+      if (body && typeof body.message === 'string') return body.message;
+    } catch {
+      // ignore non-json error body
+    }
+    return '';
+  }
+
+  async function fetchCedaCommodities() {
+    const cacheParams = { endpoint: 'ceda_commodities' };
+    const cached = marketCache.get('ceda_meta', cacheParams, config.historicalCacheTtlSeconds);
+    if (cached) {
+      return { ...cached.payload, data_status: 'cached' };
+    }
+
+    if (!config.cedaApiKey) {
+      return cedaUnavailable('Optional CEDA_API_KEY is not configured.');
+    }
+
+    let resp;
+    try {
+      resp = await fetchImpl(`${config.cedaBaseUrl}/agmarknet/commodities`, {
+        headers: cedaHeaders(),
+        signal: AbortSignal.timeout(config.requestTimeoutMs)
+      });
+    } catch (err) {
+      if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+        return cedaUnavailable('Optional CEDA request timed out.');
+      }
+      return cedaUnavailable('Optional CEDA API is unreachable.');
+    }
+
+    if (resp.status === 401 || resp.status === 403) {
+      const msg = await safeParseJsonMessage(resp);
+      return cedaUnavailable(`Optional CEDA key rejected (${resp.status}${msg ? `: ${msg}` : ''}).`);
+    }
+    if (resp.status >= 400) {
+      return cedaUnavailable(`Optional CEDA returned HTTP ${resp.status}.`);
+    }
+
+    let body;
+    try {
+      body = await resp.json();
+    } catch {
+      return cedaUnavailable('CEDA returned invalid JSON.');
+    }
+
+    const items =
+      body && typeof body === 'object' && Array.isArray(body.commodities)
+        ? body.commodities
+        : body && typeof body === 'object' && Array.isArray(body.data)
+        ? body.data
+        : Array.isArray(body)
+        ? body
+        : null;
+
+    if (!items) {
+      return cedaUnavailable('Unexpected CEDA commodities response shape.');
+    }
+
+    const result = {
+      ok: true,
+      data_status: 'historical',
+      source: CEDA_SOURCE,
+      source_url: CEDA_PORTAL_URL,
+      retrieved_at: utcNowIso(),
+      commodities: items
+    };
+    marketCache.set('ceda_meta', cacheParams, result);
+    return result;
+  }
+
+  async function fetchCedaGeographies() {
+    const cacheParams = { endpoint: 'ceda_geographies' };
+    const cached = marketCache.get('ceda_meta', cacheParams, config.historicalCacheTtlSeconds);
+    if (cached) {
+      return { ...cached.payload, data_status: 'cached' };
+    }
+
+    if (!config.cedaApiKey) {
+      return cedaUnavailable('Optional CEDA_API_KEY is not configured.');
+    }
+
+    let resp;
+    try {
+      resp = await fetchImpl(`${config.cedaBaseUrl}/agmarknet/geographies`, {
+        headers: cedaHeaders(),
+        signal: AbortSignal.timeout(config.requestTimeoutMs)
+      });
+    } catch {
+      return cedaUnavailable('Optional CEDA geographies endpoint unreachable.');
+    }
+
+    if (resp.status >= 400) {
+      const msg = await safeParseJsonMessage(resp);
+      return cedaUnavailable(`Optional CEDA geographies failed (${resp.status}${msg ? `: ${msg}` : ''}).`);
+    }
+
+    let body;
+    try {
+      body = await resp.json();
+    } catch {
+      return cedaUnavailable('CEDA geographies returned invalid JSON.');
+    }
+
+    const geographies =
+      body && typeof body === 'object' && Array.isArray(body.geographies)
+        ? body.geographies
+        : body && typeof body === 'object' && Array.isArray(body.data)
+        ? body.data
+        : Array.isArray(body)
+        ? body
+        : null;
+
+    if (!geographies) {
+      return cedaUnavailable('Unexpected CEDA geographies response shape.');
+    }
+
+    const result = {
+      ok: true,
+      data_status: 'historical',
+      source: CEDA_SOURCE,
+      retrieved_at: utcNowIso(),
+      geographies
+    };
+    marketCache.set('ceda_meta', cacheParams, result);
+    return result;
+  }
+
+  function resolveCedaCommodity(commodities, queryName) {
+    if (!Array.isArray(commodities) || !queryName) return null;
+    const clean = queryName.trim().toLowerCase();
+    const candidates = [queryName.trim(), ...(COMMODITY_ALIASES[clean] || [])];
+    for (const cand of candidates) {
+      const cl = cand.toLowerCase();
+      const exact = commodities.find((c) => String(c.name || '').trim().toLowerCase() === cl);
+      if (exact) return exact;
+    }
+    for (const cand of candidates) {
+      const cl = cand.toLowerCase();
+      const matches = commodities
+        .filter((c) => String(c.name || '').toLowerCase().includes(cl))
+        .sort((a, b) => String(a.name).length - String(b.name).length);
+      if (matches.length > 0) return matches[0];
+    }
+    return null;
+  }
+
+  function resolveCedaGeography(geographies, stateName, districtName) {
+    if (!Array.isArray(geographies)) {
+      return { stateId: 0, stateName: stateName || 'All India', districtObj: null, allDistricts: [] };
+    }
+    const targetState = (stateName || 'Karnataka').trim().toLowerCase();
+    const stateObj =
+      geographies.find((s) => String(s.state_name || '').trim().toLowerCase() === targetState) ||
+      geographies.find((s) => String(s.state_name || '').toLowerCase().includes(targetState));
+
+    if (!stateObj) {
+      return { stateId: 0, stateName: stateName || 'All India', districtObj: null, allDistricts: [] };
+    }
+    const districts = Array.isArray(stateObj.districts) ? stateObj.districts : [];
+    let districtObj = null;
+    if (districtName) {
+      const dl = districtName.trim().toLowerCase();
+      const aliases = DISTRICT_ALIASES[dl] || [districtName.trim()];
+      for (const alias of aliases) {
+        const al = alias.toLowerCase();
+        districtObj =
+          districts.find((d) => String(d.district_name || '').trim().toLowerCase() === al) ||
+          districts.find((d) => String(d.district_name || '').toLowerCase().includes(al));
+        if (districtObj) break;
+      }
+    }
+    return {
+      stateId: Number(stateObj.state_id),
+      stateName: stateObj.state_name,
+      districtObj,
+      allDistricts: districts
+    };
+  }
+
+  async function fetchCedaMarkets({ commodityId, stateId, districtId }) {
+    const cacheParams = { commodityId, stateId, districtId, indicator: 'price' };
+    const cached = marketCache.get('ceda_markets', cacheParams, config.historicalCacheTtlSeconds);
+    if (cached) return cached.payload;
+    if (!config.cedaApiKey || !commodityId || !stateId || !districtId) return { ok: false, markets: [] };
+    try {
+      const resp = await fetchImpl(`${config.cedaBaseUrl}/agmarknet/markets`, {
+        method: 'POST',
+        headers: cedaHeaders(),
+        body: JSON.stringify({
+          commodity_id: Number(commodityId),
+          state_id: Number(stateId),
+          district_id: Number(districtId),
+          indicator: 'price'
+        }),
+        signal: AbortSignal.timeout(config.requestTimeoutMs)
+      });
+      if (!resp.ok) return { ok: false, markets: [] };
+      const json = await resp.json();
+      const markets = Array.isArray(json && json.data) ? json.data : [];
+      const result = { ok: true, markets };
+      marketCache.set('ceda_markets', cacheParams, result);
+      return result;
+    } catch {
+      return { ok: false, markets: [] };
+    }
+  }
+
+  async function fetchOptionalCedaPrices({
+    commodity,
+    state,
+    district,
+    market,
+    dateFrom,
+    dateTo,
+    mode = 'historical'
+  }) {
+    if (!config.cedaApiKey) {
+      return cedaUnavailable('Optional CEDA_API_KEY is not configured.');
+    }
+
+    const effectiveFrom = dateFrom || isoDateDaysAgo(mode === 'daily_recent' ? 30 : 1460);
+    const effectiveTo = dateTo || isoDateDaysAgo(0);
+
+    const cacheParams = {
+      mode,
+      commodity: commodity.trim().toLowerCase(),
+      state: (state || '').trim().toLowerCase(),
+      district: (district || '').trim().toLowerCase(),
+      market: (market || '').trim().toLowerCase(),
+      date_from: effectiveFrom,
+      date_to: effectiveTo
+    };
+
+    const ttl = mode === 'daily_recent' ? config.dailyCacheTtlSeconds : config.historicalCacheTtlSeconds;
+    const namespace = mode === 'daily_recent' ? 'ceda_daily' : 'ceda_history';
+    const cached = marketCache.get(namespace, cacheParams, ttl);
+    if (cached) {
+      return {
+        ...cached.payload,
+        data_status: 'cached',
+        cached_at: cached.cached_at,
+        records: (cached.payload.records || []).map((r) => ({ ...r, data_status: 'cached' }))
+      };
+    }
+
+    const [commResp, geoResp] = await Promise.all([fetchCedaCommodities(), fetchCedaGeographies()]);
+    if (!commResp.ok) return commResp;
+    if (!geoResp.ok) return geoResp;
+
+    const matchedCommodity = resolveCedaCommodity(commResp.commodities, commodity);
+    if (!matchedCommodity) {
+      return cedaUnavailable(`Commodity '${commodity}' not matched in optional CEDA list.`);
+    }
+
+    const geo = resolveCedaGeography(geoResp.geographies, state || 'Karnataka', district);
+    const districtNameById = new Map();
+    for (const d of geo.allDistricts) {
+      districtNameById.set(Number(d.district_id), d.district_name);
+    }
+
+    let districtIds = geo.districtObj ? [Number(geo.districtObj.district_id)] : undefined;
+    if (!districtIds && mode === 'daily_recent' && geo.allDistricts.length > 0) {
+      const nearbyTargets = ['Mandya', 'Mysuru', 'Mysore', 'Hassan', 'Tumakuru', 'Tumkur', 'Bangalore Rural', 'Bengaluru Rural'];
+      const picked = geo.allDistricts
+        .filter((d) => nearbyTargets.some((t) => String(d.district_name || '').toLowerCase() === t.toLowerCase()))
+        .map((d) => Number(d.district_id));
+      if (picked.length > 0) districtIds = picked;
+    }
+
+    const marketNameById = new Map();
+    let marketIdsFilter;
+    if (geo.stateId > 0 && Array.isArray(districtIds) && districtIds.length > 0) {
+      const marketResponses = await Promise.all(
+        districtIds.slice(0, 6).map((did) =>
+          fetchCedaMarkets({
+            commodityId: matchedCommodity.id,
+            stateId: geo.stateId,
+            districtId: did
+          })
+        )
+      );
+      for (const mr of marketResponses) {
+        for (const m of mr.markets || []) {
+          marketNameById.set(Number(m.market_id), m.market_name);
+        }
+      }
+      if (market) {
+        const ml = market.trim().toLowerCase();
+        const matchingIds = [];
+        for (const [mid, mname] of marketNameById.entries()) {
+          if (String(mname).toLowerCase().includes(ml)) matchingIds.push(mid);
+        }
+        if (matchingIds.length > 0) marketIdsFilter = matchingIds;
+      }
+    }
+
+    const bodyPayload = {
+      commodity_id: Number(matchedCommodity.id),
+      state_id: Number(geo.stateId),
+      from_date: effectiveFrom,
+      to_date: effectiveTo
+    };
+    if (districtIds && districtIds.length > 0) bodyPayload.district_id = districtIds;
+    if (marketIdsFilter && marketIdsFilter.length > 0) bodyPayload.market_id = marketIdsFilter;
+
+    let resp;
+    try {
+      resp = await fetchImpl(`${config.cedaBaseUrl}/agmarknet/prices`, {
+        method: 'POST',
+        headers: cedaHeaders(),
+        body: JSON.stringify(bodyPayload),
+        signal: AbortSignal.timeout(config.requestTimeoutMs)
+      });
+    } catch {
+      return cedaUnavailable('Optional CEDA price endpoint unreachable.');
+    }
+
+    if (resp.status >= 400) {
+      const msg = await safeParseJsonMessage(resp);
+      return cedaUnavailable(`Optional CEDA returned HTTP ${resp.status}${msg ? `: ${msg}` : ''}.`);
+    }
+
+    let rawJson;
+    try {
+      rawJson = await resp.json();
+    } catch {
+      return cedaUnavailable('Optional CEDA returned invalid JSON.');
+    }
+
+    const rawRows =
+      rawJson && typeof rawJson === 'object' && Array.isArray(rawJson.data) ? rawJson.data : null;
+    if (!rawRows) return cedaUnavailable('Unexpected CEDA prices structure.');
+
+    const retrievedAt = utcNowIso();
+    const normalized = [];
+    for (const row of rawRows) {
+      if (!row || typeof row !== 'object') continue;
+      const repDate = String(row.date || row.arrival_date || row.month || '').trim();
+      const did = Number(row.census_district_id);
+      const mid = Number(row.market_id);
+      const resolvedDistrict =
+        row.district || districtNameById.get(did) || (geo.districtObj && geo.districtObj.district_name) || district || '';
+      const resolvedMarket =
+        row.market ||
+        marketNameById.get(mid) ||
+        (mid ? `APMC #${mid}` : resolvedDistrict ? `${resolvedDistrict} Aggregated` : 'State Aggregated');
+
+      const freshness =
+        mode === 'daily_recent' ? classifyDailyFreshness(repDate) : { status: 'historical', isDelayed: false };
+
+      normalized.push(
+        normalizeMarketRecord({
+          commodity: String(row.commodity || matchedCommodity.name || commodity),
+          variety: row.variety || null,
+          state: String(row.state || geo.stateName || state || ''),
+          district: String(resolvedDistrict),
+          market: String(resolvedMarket),
+          min_price: row.min_price,
+          max_price: row.max_price,
+          modal_price: row.modal_price,
+          unit: 'INR/quintal',
+          reporting_date: repDate,
+          source: CEDA_SOURCE,
+          retrieved_at: retrievedAt,
+          data_status: freshness.status,
+          is_delayed: freshness.isDelayed
+        })
+      );
+    }
+
+    const sorted = mode === 'daily_recent' ? sortMarketRecords(normalized) : normalized;
+    const dates = Array.from(new Set(sorted.map((r) => r.reporting_date).filter(Boolean))).sort();
+    const latestDate = dates.length > 0 ? dates[dates.length - 1] : null;
+    const topStatus =
+      sorted.length === 0
+        ? 'unavailable'
+        : mode === 'daily_recent'
+        ? sorted.some((r) => r.data_status === 'live')
+          ? 'live'
+          : 'delayed'
+        : 'historical';
+
+    const result = {
+      ok: true,
+      data_status: topStatus,
+      is_delayed: topStatus === 'delayed',
+      source: CEDA_SOURCE,
+      source_url: CEDA_PORTAL_URL,
+      reporting_date: latestDate,
+      retrieved_at: retrievedAt,
+      unit: 'INR/quintal',
+      count: sorted.length,
+      records: sorted
+    };
+    marketCache.set(namespace, cacheParams, result);
+    return result;
+  }
+
+  function agmarknetFallbackToStale(cacheParams, reason) {
+    const stale = marketCache.get(
+      'agmarknet_daily',
+      cacheParams,
+      config.dailyCacheTtlSeconds,
+      true
+    );
+    if (stale) {
+      const payload = { ...stale.payload };
+      payload.data_status = 'cached';
+      payload.cached_at = stale.cached_at;
+      payload.warning = `${reason} Returning previously cached mandi prices.`;
+      payload.records = (payload.records || []).map((r) => ({ ...r, data_status: 'cached' }));
+      return payload;
+    }
+    return null;
+  }
+
+  async function queryDataGovInOnce({ state, district, market, commodity, limit }) {
+    const url = new URL(`${config.dataGovInBaseUrl}/${config.dataGovInResourceId}`);
+    url.searchParams.set('api-key', config.dataGovInApiKey);
+    url.searchParams.set('format', 'json');
+    url.searchParams.set('limit', String(limit));
+    if (state) url.searchParams.set('filters[state]', state.trim());
+    if (district) url.searchParams.set('filters[district]', district.trim());
+    if (market) url.searchParams.set('filters[market]', market.trim());
+    if (commodity) url.searchParams.set('filters[commodity]', commodity.trim());
+
+    return fetchImpl(url.toString(), {
+      signal: AbortSignal.timeout(config.requestTimeoutMs)
+    });
+  }
+
+  function buildStoredFallbackResponse({
+    records,
+    fallbackReason,
+    diagnostics,
+    mode = 'daily'
+  }) {
+    const dates = records.map((r) => r.reporting_date).filter(Boolean).sort();
+    const latestDate = dates.length > 0 ? dates[dates.length - 1] : null;
+    const latestRec = records[0];
+    const uploadedAt =
+      records.map((r) => r.uploaded_at).filter(Boolean).sort().pop() || null;
+
+    return {
+      ok: true,
+      data_status: mode === 'history' ? 'stored' : 'stored',
+      is_delayed: true,
+      is_stored_fallback: true,
+      is_uploaded: Boolean(latestRec && latestRec.is_uploaded),
+      uploaded_at: uploadedAt,
+      source: (latestRec && latestRec.source) || 'Verified Stored Official AGMARKNET Records',
+      source_url: AGMARKNET_URL,
+      licence: AGMARKNET_LICENCE,
+      reporting_date: latestDate,
+      retrieved_at: utcNowIso(),
+      unit: 'INR/quintal',
+      count: records.length,
+      records,
+      fallback_reason: fallbackReason,
+      provider_diagnostics: diagnostics
+    };
+  }
+
+  async function fetchDailyPrices({
+    state,
+    district,
+    market,
+    commodity,
+    dateFrom,
+    dateTo,
+    limit = 50
+  }) {
+    const cacheParams = {
+      resource_id: config.dataGovInResourceId,
+      state: (state || '').trim().toLowerCase(),
+      district: (district || '').trim().toLowerCase(),
+      market: (market || '').trim().toLowerCase(),
+      commodity: (commodity || '').trim().toLowerCase(),
+      date_from: dateFrom || '',
+      date_to: dateTo || '',
+      limit
+    };
+
+    const fresh = marketCache.get('agmarknet_daily', cacheParams, config.dailyCacheTtlSeconds);
+    if (fresh) {
+      return {
+        ...fresh.payload,
+        data_status: 'cached',
+        cached_at: fresh.cached_at,
+        records: (fresh.payload.records || []).map((r) => ({ ...r, data_status: 'cached' }))
+      };
+    }
+
+    const diagnostics = {
+      agmarknet_data_gov_in: 'not_attempted',
+      stored_official_records: 'not_checked',
+      ceda_optional: config.cedaApiKey ? 'configured_optional' : 'not_configured_optional'
+    };
+    let lastReason = '';
+
+    // 1. Prioritize official automated data.gov.in AGMARKNET daily feed
+    if (!config.dataGovInApiKey) {
+      diagnostics.agmarknet_data_gov_in = 'missing_api_key';
+      lastReason = 'DATA_GOV_IN_API_KEY is not configured.';
+    } else {
+      try {
+        const candidates = commodity
+          ? [commodity, ...(COMMODITY_ALIASES[commodity.trim().toLowerCase()] || [])]
+          : [null];
+        const uniqueCandidates = Array.from(new Set(candidates));
+
+        let chosenRecords = null;
+
+        for (const candCommodity of uniqueCandidates) {
+          const resp = await queryDataGovInOnce({
+            state,
+            district,
+            market,
+            commodity: candCommodity,
+            limit
+          });
+
+          if (resp.status === 429) {
+            lastReason = 'data.gov.in API rate limit exceeded (HTTP 429).';
+            diagnostics.agmarknet_data_gov_in = 'rate_limited_429';
+            break;
+          }
+          if (resp.status === 401 || resp.status === 403) {
+            lastReason = `data.gov.in rejected authentication (HTTP ${resp.status}).`;
+            diagnostics.agmarknet_data_gov_in = `auth_failed_${resp.status}`;
+            break;
+          }
+          if (resp.status >= 400) {
+            lastReason = `data.gov.in returned HTTP ${resp.status}.`;
+            diagnostics.agmarknet_data_gov_in = `http_${resp.status}`;
+            break;
+          }
+
+          let rawJson;
+          try {
+            rawJson = await resp.json();
+          } catch {
+            lastReason = 'data.gov.in returned invalid JSON.';
+            diagnostics.agmarknet_data_gov_in = 'invalid_json';
+            break;
+          }
+
+          if (!rawJson || !Array.isArray(rawJson.records)) {
+            lastReason = 'Unexpected response structure from data.gov.in (missing records list).';
+            diagnostics.agmarknet_data_gov_in = 'unexpected_shape';
+            break;
+          }
+
+          chosenRecords = rawJson.records;
+          diagnostics.agmarknet_data_gov_in = 'ok';
+          if (chosenRecords.length > 0) break;
+        }
+
+        if (chosenRecords !== null) {
+          const retrievedAt = utcNowIso();
+          const normalized = [];
+          let skippedNonQuintal = 0;
+
+          for (const item of chosenRecords) {
+            if (!item || typeof item !== 'object') continue;
+            const rawUnit = String(item.unit || item.price_unit || 'Rs/Quintal').trim();
+            if (!rawUnit.toLowerCase().includes('quintal')) {
+              skippedNonQuintal += 1;
+              continue;
+            }
+            const rawRep = String(item.arrival_date || item.reported_date || '').trim();
+            const parsedRep = parseFlexibleDate(rawRep);
+            const repDate = formatIsoDate(parsedRep) || rawRep;
+            if (!matchesDateRange(repDate, dateFrom, dateTo)) continue;
+
+            const freshness = classifyDailyFreshness(repDate);
+            normalized.push(
+              normalizeMarketRecord({
+                commodity: String(item.commodity || ''),
+                variety: item.variety,
+                state: String(item.state || ''),
+                district: String(item.district || ''),
+                market: String(item.market || ''),
+                min_price: item.min_price,
+                max_price: item.max_price,
+                modal_price: item.modal_price,
+                unit: 'INR/quintal',
+                reporting_date: repDate,
+                source: AGMARKNET_SOURCE,
+                retrieved_at: retrievedAt,
+                is_uploaded: false,
+                data_status: freshness.status,
+                is_delayed: freshness.isDelayed
+              })
+            );
+          }
+
+          const sorted = sortMarketRecords(normalized);
+          if (sorted.length > 0) {
+            // Persist real verified data.gov.in records for offline/outage continuity
+            storedStore.upsertRecords(
+              sorted.map((r) => ({ ...r, source: 'Agmarknet via data.gov.in (Stored)' }))
+            );
+
+            const reportingDates = sorted
+              .map((r) => ({ raw: r.reporting_date, ts: parseFlexibleDate(r.reporting_date)?.getTime() || 0 }))
+              .filter((x) => x.raw)
+              .sort((a, b) => a.ts - b.ts);
+            const latestReportingDate =
+              reportingDates.length > 0 ? reportingDates[reportingDates.length - 1].raw : null;
+
+            const topStatus = sorted.some((r) => r.data_status === 'live') ? 'live' : 'delayed';
+            const result = {
+              ok: true,
+              data_status: topStatus,
+              is_delayed: topStatus === 'delayed',
+              source: AGMARKNET_SOURCE,
+              source_url: AGMARKNET_URL,
+              licence: AGMARKNET_LICENCE,
+              reporting_date: latestReportingDate,
+              retrieved_at: retrievedAt,
+              unit: 'INR/quintal',
+              count: sorted.length,
+              records: sorted
+            };
+            if (skippedNonQuintal) result.skipped_incompatible_units = skippedNonQuintal;
+            marketCache.set('agmarknet_daily', cacheParams, result);
+            return result;
+          }
+          lastReason = 'No matching AGMARKNET quintal records returned by data.gov.in for the selected filters.';
+        }
+      } catch (err) {
+        lastReason =
+          err && (err.name === 'TimeoutError' || err.name === 'AbortError')
+            ? 'data.gov.in request timed out.'
+            : 'Could not reach api.data.gov.in from this server.';
+        diagnostics.agmarknet_data_gov_in =
+          err && (err.name === 'TimeoutError' || err.name === 'AbortError')
+            ? 'timeout'
+            : 'network_unreachable';
+      }
+    }
+
+    // 2. Fallback to stale in-memory cache if data.gov.in previously succeeded
+    const stale = agmarknetFallbackToStale(cacheParams, lastReason);
+    if (stale) return stale;
+
+    // 3. Fallback to verified stored records (uploaded official AGMARKNET/data.gov.in CSV or saved API snapshots)
+    const storedRecords = storedStore.query({
+      commodity,
+      state,
+      district,
+      market,
+      dateFrom,
+      dateTo,
+      limit
+    });
+    if (storedRecords.length > 0) {
+      diagnostics.stored_official_records = `matched_${storedRecords.length}`;
+      return buildStoredFallbackResponse({
+        records: storedRecords,
+        fallbackReason: lastReason || 'Automated official feed unavailable.',
+        diagnostics,
+        mode: 'daily'
+      });
+    }
+    diagnostics.stored_official_records = 'no_matching_records';
+
+    // 4. Optional CEDA fallback only if configured AND working (never causes a key error if absent/expired)
+    if (config.cedaApiKey && commodity) {
+      const cedaRecent = await fetchOptionalCedaPrices({
+        commodity,
+        state: state || 'Karnataka',
+        district,
+        market,
+        dateFrom,
+        dateTo,
+        mode: 'daily_recent'
+      });
+      if (cedaRecent.ok && cedaRecent.records.length > 0) {
+        diagnostics.ceda_optional = 'ok';
+        return cedaRecent;
+      }
+      diagnostics.ceda_optional = 'unavailable_or_empty';
+    }
+
+    // 5. Honest unavailable response (no fabricated prices, no CEDA dependency message)
+    const guidance = !config.dataGovInApiKey
+      ? 'Official data.gov.in AGMARKNET API key (DATA_GOV_IN_API_KEY) is not configured and no verified stored mandi records match this query. Configure DATA_GOV_IN_API_KEY or upload an official AGMARKNET / data.gov.in CSV in Admin Upload.'
+      : `${lastReason || 'Official automated AGMARKNET feed is unreachable.'} No verified stored mandi records match this query yet — upload an official AGMARKNET / data.gov.in CSV in Admin Upload.`;
+
+    return agmarknetUnavailable(guidance, diagnostics);
+  }
+
+  const app = express();
+
+  app.use((req, res, next) => {
+    const isAdminRoute = req.path.startsWith('/api/admin');
+    if (!isAdminRoute) {
+      res.setHeader('Access-Control-Allow-Origin', config.allowedOrigins);
+      res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    } else {
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Vary', 'Origin');
+    }
+    if (req.method === 'OPTIONS') {
+      return res.status(204).end();
+    }
+    return next();
+  });
+
+  function requireAdmin(req, res, next) {
+    if (!verifyAdminToken(req.headers.authorization, config.sessionSecret)) {
+      return res.status(401).json({
+        ok: false,
+        message: 'Admin sign-in required to upload or modify stored mandi records.'
+      });
+    }
+    return next();
+  }
+
+  app.get('/api/health', (req, res) => {
+    const storeSummary = storedStore.summary();
+    res.json({
+      status: 'ok',
+      service: 'AgroGuide Market Data Backend (Node.js)',
+      timestamp: utcNowIso(),
+      cache: {
+        has_daily:
+          marketCache.hasNamespace('agmarknet_daily') ||
+          storeSummary.count > 0 ||
+          marketCache.hasNamespace('ceda_daily'),
+        has_history: storeSummary.count > 0 || marketCache.hasNamespace('ceda_history')
+      },
+      stored_official_records: storeSummary,
+      providers: {
+        agmarknet_data_gov_in: {
+          configured: Boolean(config.dataGovInApiKey),
+          resource_id: config.dataGovInResourceId
+        },
+        official_csv_upload: {
+          enabled: true,
+          records_stored: storeSummary.count
+        },
+        ceda_ashoka: {
+          optional: true,
+          configured: Boolean(config.cedaApiKey)
+        }
+      }
+    });
+  });
+
+  app.get('/api/admin/status', (req, res) => {
+    const claimed = readClaimedAdminAuth(config.adminAuthPath);
+    const hasEnvPasscode = Boolean(config.adminPasscode);
+    const configured = hasEnvPasscode || Boolean(claimed);
+    const authenticated = verifyAdminToken(req.headers.authorization, config.sessionSecret);
+    res.json({
+      ok: true,
+      configured,
+      setup_required: !configured,
+      auth_source: hasEnvPasscode ? 'env' : claimed ? 'claimed_local' : 'unclaimed',
+      authenticated,
+      storage: storedStore.summary()
+    });
+  });
+
+  app.post('/api/admin/setup', express.json({ limit: '16kb' }), (req, res) => {
+    if (config.adminPasscode) {
+      return res.status(409).json({
+        ok: false,
+        message: 'ADMIN_PASSCODE is already configured in server environment variables.'
+      });
+    }
+    if (readClaimedAdminAuth(config.adminAuthPath)) {
+      return res.status(409).json({
+        ok: false,
+        message: 'Admin passcode has already been claimed on this server. Please sign in.'
+      });
+    }
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+    if (passcode.length < 6 || passcode.length > 128) {
+      return res.status(400).json({
+        ok: false,
+        message: 'Passcode must be between 6 and 128 characters.'
+      });
+    }
+
+    writeClaimedAdminAuth(config.adminAuthPath, passcode);
+    const token = issueAdminToken(config.sessionSecret);
+    return res.status(201).json({
+      ok: true,
+      token,
+      expires_in: 7200,
+      message: 'Admin passcode set for this instance.'
+    });
+  });
+
+  app.post('/api/admin/login', express.json({ limit: '16kb' }), (req, res) => {
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+    if (!passcode) {
+      return res.status(400).json({ ok: false, message: 'Passcode is required.' });
+    }
+
+    let valid = false;
+    if (config.adminPasscode) {
+      valid = constantTimeEquals(passcode, config.adminPasscode);
+    } else {
+      const claimed = readClaimedAdminAuth(config.adminAuthPath);
+      if (!claimed) {
+        return res.status(400).json({
+          ok: false,
+          setup_required: true,
+          message: 'No admin passcode configured yet. Complete first-run admin setup first.'
+        });
+      }
+      valid = verifyClaimedPasscode(claimed, passcode);
+    }
+
+    if (!valid) {
+      return res.status(401).json({ ok: false, message: 'Invalid admin passcode.' });
+    }
+
+    const token = issueAdminToken(config.sessionSecret);
+    return res.json({
+      ok: true,
+      token,
+      expires_in: 7200
+    });
+  });
+
+  app.post('/api/admin/mandi/upload', requireAdmin, express.json({ limit: '2mb' }), (req, res) => {
+    const csvText = typeof req.body?.csv === 'string' ? req.body.csv : '';
+    const sourceKey = typeof req.body?.source_type === 'string' ? req.body.source_type : 'agmarknet_csv';
+    if (!csvText.trim()) {
+      return res.status(400).json({ ok: false, message: 'CSV file content is empty.' });
+    }
+
+    const parsed = parseAgmarknetCsv(csvText, {
+      sourceLabel: sourceKey,
+      uploadedAt: utcNowIso()
+    });
+    if (!parsed.ok) {
+      return res.status(400).json(parsed);
+    }
+
+    const uploadMeta = {
+      upload_id: crypto.randomBytes(6).toString('hex'),
+      source: parsed.source,
+      uploaded_at: parsed.uploaded_at,
+      accepted_count: parsed.accepted_count,
+      rejected_count: parsed.rejected_count,
+      skipped_incompatible_units: parsed.skipped_incompatible_units,
+      latest_reporting_date: parsed.latest_reporting_date
+    };
+
+    storedStore.upsertRecords(parsed.records, uploadMeta);
+    return res.status(201).json({
+      ok: true,
+      ...uploadMeta,
+      reporting_dates: parsed.reporting_dates,
+      sample_errors: parsed.sample_errors,
+      storage: storedStore.summary()
+    });
+  });
+
+  app.post('/api/admin/mandi/clear', requireAdmin, express.json({ limit: '8kb' }), (req, res) => {
+    storedStore.clear();
+    return res.json({
+      ok: true,
+      message: 'Stored official mandi records cleared.',
+      storage: storedStore.summary()
+    });
+  });
+
+  app.get('/api/markets/prices', async (req, res) => {
+    const [state, errState] = validateOptionalText(req.query.state, 'state');
+    if (errState) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errState });
+    const [district, errDistrict] = validateOptionalText(req.query.district, 'district');
+    if (errDistrict) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errDistrict });
+    const [market, errMarket] = validateOptionalText(req.query.market, 'market');
+    if (errMarket) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errMarket });
+    let [commodity, errCommodity] = validateOptionalText(req.query.commodity, 'commodity');
+    if (errCommodity) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errCommodity });
+    const [dateFrom, errDateFrom] = validateOptionalDate(req.query.date_from, 'date_from');
+    if (errDateFrom) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errDateFrom });
+    const [dateTo, errDateTo] = validateOptionalDate(req.query.date_to, 'date_to');
+    if (errDateTo) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errDateTo });
+
+    const rawLimit = req.query.limit !== undefined ? String(req.query.limit) : '50';
+    const limit = Number.parseInt(rawLimit, 10);
+    if (!/^\d+$/.test(rawLimit) || !Number.isFinite(limit) || limit < 1 || limit > 200) {
+      return res.status(400).json({
+        ok: false,
+        data_status: 'unavailable',
+        message: "Invalid 'limit'; must be 1..200."
+      });
+    }
+
+    const known = loadSupportedCommodities();
+    const knownNames = new Map();
+    const knownIds = new Map();
+    for (const c of known) {
+      if (c.name) knownNames.set(c.name.toLowerCase(), c.name);
+      if (c.id) knownIds.set(String(c.id).toLowerCase(), c.name);
+    }
+
+    if (commodity) {
+      const low = commodity.toLowerCase();
+      if (knownIds.has(low)) {
+        commodity = knownIds.get(low);
+      } else if (knownNames.has(low)) {
+        commodity = knownNames.get(low);
+      } else if (req.query.strict_commodity === 'true') {
+        return res.status(404).json({
+          ok: false,
+          data_status: 'unavailable',
+          message: `Unsupported commodity '${commodity}'.`,
+          records: []
+        });
+      }
+    }
+
+    const result = await fetchDailyPrices({
+      state,
+      district,
+      market,
+      commodity,
+      dateFrom,
+      dateTo,
+      limit
+    });
+    const statusCode = result.data_status !== 'unavailable' || result.ok ? 200 : 503;
+    return res.status(statusCode).json(result);
+  });
+
+  app.get('/api/markets/prices/history', async (req, res) => {
+    const [commodity, errCommodity] = validateOptionalText(req.query.commodity, 'commodity');
+    if (errCommodity) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errCommodity });
+    if (!commodity) {
+      return res.status(400).json({
+        ok: false,
+        data_status: 'unavailable',
+        message: "Query parameter 'commodity' is required."
+      });
+    }
+
+    const [state, errState] = validateOptionalText(req.query.state, 'state');
+    if (errState) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errState });
+    const [district, errDistrict] = validateOptionalText(req.query.district, 'district');
+    if (errDistrict) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errDistrict });
+    const [market, errMarket] = validateOptionalText(req.query.market, 'market');
+    if (errMarket) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errMarket });
+    const [dateFrom, errDateFrom] = validateOptionalDate(req.query.date_from, 'date_from');
+    if (errDateFrom) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errDateFrom });
+    const [dateTo, errDateTo] = validateOptionalDate(req.query.date_to, 'date_to');
+    if (errDateTo) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errDateTo });
+
+    // 1. Check verified stored records (from official AGMARKNET CSV uploads or saved official fetches)
+    const storedHistory = storedStore.query({
+      commodity,
+      state,
+      district,
+      market,
+      dateFrom,
+      dateTo,
+      limit: 5000
+    });
+    if (storedHistory.length > 0) {
+      return res.status(200).json(
+        buildStoredFallbackResponse({
+          records: storedHistory,
+          fallbackReason: 'Using verified stored official AGMARKNET records.',
+          diagnostics: { stored_official_records: `matched_${storedHistory.length}` },
+          mode: 'history'
+        })
+      );
+    }
+
+    // 2. Optional CEDA history only if configured & working cleanly
+    if (config.cedaApiKey) {
+      const cedaRes = await fetchOptionalCedaPrices({
+        commodity,
+        state,
+        district,
+        market,
+        dateFrom,
+        dateTo,
+        mode: 'historical'
+      });
+      if (cedaRes.ok && cedaRes.records.length > 0) {
+        return res.status(200).json(cedaRes);
+      }
+    }
+
+    return res.status(503).json({
+      ok: false,
+      data_status: 'unavailable',
+      is_delayed: false,
+      source: 'Official AGMARKNET / Stored Historical Records',
+      source_url: AGMARKNET_URL,
+      reporting_date: null,
+      retrieved_at: utcNowIso(),
+      unit: 'INR/quintal',
+      count: 0,
+      records: [],
+      message:
+        'No verified historical mandi records are stored for this filter yet. Upload official historical AGMARKNET / data.gov.in CSV data in Admin Upload to enable multi-month price trends.'
+    });
+  });
+
+  app.get('/api/markets/commodities', async (req, res) => {
+    const localCommodities = loadSupportedCommodities();
+    return res.json({
+      ok: true,
+      data_status: 'sample',
+      source: 'data/crops.json (Local starter crop list)',
+      retrieved_at: utcNowIso(),
+      local_crops: localCommodities
+    });
+  });
+
+  app.get('/api/markets/locations', (req, res) => {
+    const [stateFilter, errState] = validateOptionalText(req.query.state, 'state');
+    if (errState) {
+      return res.status(400).json({ ok: false, data_status: 'unavailable', message: errState });
+    }
+
+    let matched = KNOWN_LOCATIONS;
+    if (stateFilter) {
+      matched = {};
+      for (const [k, v] of Object.entries(KNOWN_LOCATIONS)) {
+        if (k.toLowerCase() === stateFilter.toLowerCase()) matched[k] = v;
+      }
+    }
+
+    return res.json({
+      ok: true,
+      data_status: 'verified',
+      source: 'AgroGuide Karnataka district priority directory',
+      retrieved_at: utcNowIso(),
+      states: matched
+    });
+  });
+
+  app.get('/api/markets/apmc', async (req, res) => {
+    const [district, errDistrict] = validateOptionalText(req.query.district, 'district');
+    if (errDistrict) {
+      return res.status(400).json({ ok: false, data_status: 'unavailable', message: errDistrict });
+    }
+
+    const storedMarkets = new Set();
+    for (const r of storedStore.query({ district, limit: 200 })) {
+      if (r.market) storedMarkets.add(r.market);
+    }
+
+    if (district) {
+      const entry = Object.entries(KARNATAKA_APMC_REFERENCE).find(
+        ([k]) => k.toLowerCase() === district.toLowerCase()
+      );
+      const list = new Set([...(entry ? entry[1] : []), ...storedMarkets]);
+      if (list.size > 0) {
+        return res.json({
+          ok: true,
+          data_status: 'reference',
+          source: 'Karnataka APMC Market Directory',
+          retrieved_at: utcNowIso(),
+          district: entry ? entry[0] : district,
+          markets: Array.from(list)
+        });
+      }
+    }
+
+    const allMarkets = new Set([
+      ...Object.values(KARNATAKA_APMC_REFERENCE).flat(),
+      ...storedMarkets
+    ]);
+    return res.json({
+      ok: true,
+      data_status: 'reference',
+      source: 'Karnataka APMC Market Directory',
+      retrieved_at: utcNowIso(),
+      district: district || 'All Karnataka',
+      markets: Array.from(allMarkets)
+    });
+  });
+
+  app.get('/api/markets/config', (req, res) => {
+    const configFile = path.join(PROJECT_ROOT, 'data', 'market_config.json');
+    if (!fs.existsSync(configFile)) {
+      return res.status(404).json({
+        ok: false,
+        data_status: 'unavailable',
+        message: 'Market config file not found.'
+      });
+    }
+    try {
+      const payload = JSON.parse(fs.readFileSync(configFile, 'utf-8'));
+      return res.json({ ok: true, data_status: 'verified', config: payload });
+    } catch {
+      return res.status(500).json({
+        ok: false,
+        data_status: 'unavailable',
+        message: 'Invalid market config JSON.'
+      });
+    }
+  });
+
+  const BLOCKED_ROOT_SEGMENTS = new Set([
+    'server',
+    'tests',
+    'docs',
+    'node_modules',
+    'package.json',
+    'package-lock.json',
+    'bun.lock',
+    'server.js'
+  ]);
+
+  const BLOCKED_DATA_FILES = new Set(['stored_mandi_prices.json']);
+
+  app.get('/', (req, res) => {
+    res.sendFile(path.join(PROJECT_ROOT, 'index.html'));
+  });
+
+  app.get('*', (req, res) => {
+    const reqPath = req.path.replace(/^\/+/, '');
+    if (!reqPath) {
+      return res.sendFile(path.join(PROJECT_ROOT, 'index.html'));
+    }
+
+    const segments = reqPath.split('/').filter(Boolean);
+    const firstPart = segments[0] || '';
+    if (
+      firstPart.startsWith('.') ||
+      segments.some((s) => s.startsWith('.') || s === '..') ||
+      BLOCKED_ROOT_SEGMENTS.has(firstPart) ||
+      (firstPart === 'data' && BLOCKED_DATA_FILES.has(segments[1]))
+    ) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+
+    const resolved = path.resolve(PROJECT_ROOT, reqPath);
+    if (!resolved.startsWith(PROJECT_ROOT + path.sep) && resolved !== PROJECT_ROOT) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+
+    return res.sendFile(resolved);
+  });
+
+  return { app, config, marketCache, storedStore };
+}
+
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isDirectRun) {
+  const { app, config } = createApp();
+  app.listen(config.port, config.host, () => {
+    console.log(`AgroGuide server listening on http://${config.host}:${config.port}`);
+  });
+}

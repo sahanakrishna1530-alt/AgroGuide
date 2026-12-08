@@ -1,16 +1,23 @@
 // AgroGuide Service Worker — Offline cache for app shell, translations, and static datasets
-const CACHE_NAME = 'agroguide-part5-v5';
+const CACHE_NAME = 'agroguide-phase3-v8';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './style.css',
   './translations.js',
   './market_intel.js',
+  './soil_interpreter.js',
+  './cultivation_advisor.js',
+  './harvest_market_advisor.js',
   './voice_assistant.js',
   './script.js',
   './data/crops.json',
   './data/districts.json',
   './data/market_config.json',
+  './data/calendar.json',
+  './data/irrigation.json',
+  './data/diseases.json',
+  './data/schemes.json',
   './assets/landscape.jpg'
 ];
 

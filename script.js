@@ -13,13 +13,33 @@ import {
   calculateCvRisk,
   runWalkForwardBacktest,
   calculateProfitEstimate,
-  rankSuitableCrops
+  rankSuitableCrops,
+  compareRankReasons,
+  buildCropConfidenceAndRisks
 } from './market_intel.js';
+
+import {
+  interpretSoilHealth,
+  assessCropSoilCompatibility
+} from './soil_interpreter.js';
 
 import {
   matchVoiceIntent,
   buildVoiceAssistantAnswer
 } from './voice_assistant.js';
+
+import {
+  computeGrowthCalendar,
+  evaluateIrrigationAdvice,
+  evaluateSymptomChecklist
+} from './cultivation_advisor.js';
+
+import {
+  evaluateHarvestReadiness,
+  summarizeNearbyMarketOptions,
+  calculateNetSaleComparison,
+  filterRelevantSchemes
+} from './harvest_market_advisor.js';
 
 const LANG_STORAGE_KEY = 'agroguide_lang';
 const PROFILE_STORAGE_KEY = 'agroguide_profile_v1';
@@ -32,7 +52,12 @@ const OPEN_METEO_GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 
 let VERIFIED_DISTRICTS = {};
 let MARKET_CONFIG = DEFAULT_MARKET_CONFIG;
+let CALENDAR_DATA = null;
+let IRRIGATION_DATA = null;
+let DISEASES_DATA = null;
+let SCHEMES_DATA = null;
 const chartInstances = new Map();
+let activeCropDetailId = null;
 
 function getTodayISO() {
   const now = new Date();
@@ -81,6 +106,15 @@ function formatINR(amount) {
   const num = Number(amount);
   if (!Number.isFinite(num)) return '₹0';
   return `₹${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(Math.round(num))}`;
+}
+
+function escapeHtml(raw) {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function readStorageJSON(key, fallback) {
@@ -135,6 +169,24 @@ const sourceRegistry = {
     reportingDate: '',
     retrievedAt: '',
     licence: 'Government Open Data Licence (to verify in Part 2)'
+  },
+  cultivation: {
+    statusKey: 'status_sample',
+    chipKey: 'source_chip_sample',
+    sourceName: 'data/calendar.json, data/irrigation.json & data/diseases.json (Starter guide)',
+    sourceUrl: '',
+    reportingDate: '2026-12-01',
+    retrievedAt: '',
+    licence: 'Illustrative starter schedules — verify with local KVK / RSK'
+  },
+  schemes: {
+    statusKey: 'status_sample',
+    chipKey: 'source_chip_sample',
+    sourceName: 'data/schemes.json (Central & Karnataka Farmer Portals — To Verify)',
+    sourceUrl: 'https://pmkisan.gov.in/',
+    reportingDate: '2026-12-01',
+    retrievedAt: '',
+    licence: 'Verify official eligibility directly on portal or local RSK'
   }
 };
 
@@ -214,6 +266,62 @@ async function loadMarketConfig() {
     if (cached && cached.riskThresholds) {
       MARKET_CONFIG = cached;
     }
+  }
+}
+
+async function loadCalendarData() {
+  const cacheKey = `${DATA_CACHE_PREFIX}calendar_v1`;
+  try {
+    const response = await fetch('data/calendar.json', { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    writeStorageJSON(cacheKey, payload);
+    if (payload) CALENDAR_DATA = payload;
+  } catch (_) {
+    const cached = readStorageJSON(cacheKey, null);
+    if (cached) CALENDAR_DATA = cached;
+  }
+}
+
+async function loadIrrigationData() {
+  const cacheKey = `${DATA_CACHE_PREFIX}irrigation_v1`;
+  try {
+    const response = await fetch('data/irrigation.json', { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    writeStorageJSON(cacheKey, payload);
+    if (payload) IRRIGATION_DATA = payload;
+  } catch (_) {
+    const cached = readStorageJSON(cacheKey, null);
+    if (cached) IRRIGATION_DATA = cached;
+  }
+}
+
+async function loadDiseasesData() {
+  const cacheKey = `${DATA_CACHE_PREFIX}diseases_v1`;
+  try {
+    const response = await fetch('data/diseases.json', { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    writeStorageJSON(cacheKey, payload);
+    if (payload) DISEASES_DATA = payload;
+  } catch (_) {
+    const cached = readStorageJSON(cacheKey, null);
+    if (cached) DISEASES_DATA = cached;
+  }
+}
+
+async function loadSchemesData() {
+  const cacheKey = `${DATA_CACHE_PREFIX}schemes_v1`;
+  try {
+    const response = await fetch('data/schemes.json', { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    writeStorageJSON(cacheKey, payload);
+    if (payload) SCHEMES_DATA = payload;
+  } catch (_) {
+    const cached = readStorageJSON(cacheKey, null);
+    if (cached) SCHEMES_DATA = cached;
   }
 }
 
@@ -358,17 +466,45 @@ const appState = {
   season: 'kharif',
   rainfall: 1200,
   water: 2,
+  irrigationMethod: '',
   sowingDate: getTodayISO(),
-  soilHealthCard: { n: '', p: '', k: '', ph: '' },
+  soilHealthCard: { n: '', p: '', k: '', ph: '', oc: '' },
   cropAssumptions: {},
   speakingCropId: null,
   recommendations: [],
   excludedRecommendations: [],
   marketDataByCrop: {},
-  marketMode: 'unavailable', // 'live' | 'historical' | 'cached' | 'unavailable'
+  marketMode: 'unavailable', // 'live' | 'delayed' | 'historical' | 'cached' | 'unavailable'
   marketUpdatedAt: '',
   weatherForecast: null,
-  weatherMode: 'unavailable' // 'live' | 'cached' | 'unavailable'
+  weatherMode: 'unavailable', // 'live' | 'cached' | 'unavailable'
+  mandiBoard: {
+    commodity: 'Ragi',
+    district: 'Mandya',
+    market: '',
+    records: [],
+    historyRecords: [],
+    dailyStatus: 'unavailable',
+    historyStatus: 'unavailable',
+    reportingDate: '',
+    isDelayed: false,
+    message: '',
+    historyMessage: '',
+    loading: false,
+    compareNearby: false
+  },
+  stage2: {
+    cropId: '',
+    selectedSymptoms: []
+  },
+  stage4: {
+    qtyQtl: 20,
+    priceQtl: '',
+    transportINR: 0,
+    feesINR: 0,
+    storageINR: 0,
+    farmerCategory: 'small'
+  }
 };
 
 function loadSavedLanguage() {
@@ -406,6 +542,7 @@ function loadSavedProfile() {
     appState.rainfall = Number(saved.rainfall);
   }
   if ([1, 2, 3].includes(Number(saved.water))) appState.water = Number(saved.water);
+  if (typeof saved.irrigationMethod === 'string') appState.irrigationMethod = saved.irrigationMethod;
   if (typeof saved.sowingDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(saved.sowingDate)) {
     appState.sowingDate = saved.sowingDate;
   }
@@ -414,8 +551,23 @@ function loadSavedProfile() {
       n: saved.soilHealthCard.n ?? '',
       p: saved.soilHealthCard.p ?? '',
       k: saved.soilHealthCard.k ?? '',
-      ph: saved.soilHealthCard.ph ?? ''
+      ph: saved.soilHealthCard.ph ?? '',
+      oc: saved.soilHealthCard.oc ?? ''
     };
+  }
+  if (typeof saved.stage2CropId === 'string') {
+    appState.stage2.cropId = saved.stage2CropId;
+  }
+  if (Array.isArray(saved.selectedSymptoms)) {
+    appState.stage2.selectedSymptoms = saved.selectedSymptoms.filter((s) => typeof s === 'string');
+  }
+  if (saved.stage4 && typeof saved.stage4 === 'object') {
+    if (Number(saved.stage4.qtyQtl) > 0) appState.stage4.qtyQtl = Number(saved.stage4.qtyQtl);
+    if (saved.stage4.priceQtl !== undefined) appState.stage4.priceQtl = saved.stage4.priceQtl;
+    if (Number(saved.stage4.transportINR) >= 0) appState.stage4.transportINR = Number(saved.stage4.transportINR);
+    if (Number(saved.stage4.feesINR) >= 0) appState.stage4.feesINR = Number(saved.stage4.feesINR);
+    if (Number(saved.stage4.storageINR) >= 0) appState.stage4.storageINR = Number(saved.stage4.storageINR);
+    if (typeof saved.stage4.farmerCategory === 'string') appState.stage4.farmerCategory = saved.stage4.farmerCategory;
   }
 }
 
@@ -440,8 +592,12 @@ function saveFarmerProfile() {
     season: appState.season,
     rainfall: appState.rainfall,
     water: appState.water,
+    irrigationMethod: appState.irrigationMethod,
     sowingDate: appState.sowingDate,
     soilHealthCard: appState.soilHealthCard,
+    stage2CropId: appState.stage2.cropId,
+    selectedSymptoms: appState.stage2.selectedSymptoms,
+    stage4: appState.stage4,
     lang: appState.lang
   });
 }
@@ -630,13 +786,21 @@ function updateDashboardSummary() {
         break;
       }
     }
+    if (!bestDaily && appState.mandiBoard && appState.mandiBoard.records.length > 0) {
+      const rec = appState.mandiBoard.records.find((r) => r.modal_price);
+      if (rec) {
+        bestDaily = { cropName: rec.commodity || appState.mandiBoard.commodity, rec };
+      }
+    }
     if (bestDaily && appState.marketMode !== 'unavailable') {
-      dashMarket.textContent = formatTemplate(t.dash_market_live_tpl, {
+      const baseText = formatTemplate(t.dash_market_live_tpl, {
         crop: bestDaily.cropName,
         price: formatINR(bestDaily.rec.modal_price),
         market: bestDaily.rec.market || bestDaily.rec.district || appState.district,
         date: bestDaily.rec.reporting_date || ''
       });
+      const isDelayed = bestDaily.rec.is_delayed || bestDaily.rec.data_status === 'delayed' || appState.marketMode === 'delayed';
+      dashMarket.textContent = isDelayed ? `${baseText} (${t.status_delayed})` : baseText;
     } else {
       dashMarket.textContent = t.dash_market_unavailable;
     }
@@ -800,6 +964,8 @@ function renderWeatherUI() {
 
   updateSourceChips();
   updateDashboardSummary();
+  renderStage2();
+  renderStage3();
 }
 
 async function fetchWeatherForecast() {
@@ -1013,9 +1179,8 @@ function getCropAssumption(cropId, cropObj) {
 
 function getMarketApiBase() {
   if (typeof window === 'undefined' || !window.location) return null;
-  if (window.location.port === '5000') return '';
-  if (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') {
-    return 'http://127.0.0.1:5000';
+  if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+    return '';
   }
   return null;
 }
@@ -1065,6 +1230,7 @@ async function fetchMarketIntelForCrops(cropIds = []) {
 
   const canDaily = Boolean(
     (health.providers && health.providers.agmarknet_data_gov_in && health.providers.agmarknet_data_gov_in.configured) ||
+    (health.providers && health.providers.ceda_ashoka && health.providers.ceda_ashoka.configured) ||
     (health.cache && health.cache.has_daily)
   );
   const canHistory = Boolean(
@@ -1081,7 +1247,7 @@ async function fetchMarketIntelForCrops(cropIds = []) {
       sourceRegistry.market = {
         statusKey: 'status_unavailable',
         chipKey: 'source_chip_unavailable',
-        sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka via Flask backend',
+        sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka via Node.js backend',
         sourceUrl: 'https://data.gov.in/',
         reportingDate: '',
         retrievedAt: '',
@@ -1096,6 +1262,7 @@ async function fetchMarketIntelForCrops(cropIds = []) {
   }
 
   let sawLive = false;
+  let sawDelayed = false;
   let sawHistorical = false;
   let sawCached = false;
   let latestReportingDate = '';
@@ -1111,11 +1278,12 @@ async function fetchMarketIntelForCrops(cropIds = []) {
           const qp = new URLSearchParams({ commodity: commodityName, state: stateName, limit: '5' });
           if (districtName) qp.set('district', districtName);
           const r = await fetch(`${apiBase}/api/markets/prices?${qp.toString()}`, { cache: 'no-cache' });
-          if (r.ok) {
-            const j = await r.json();
+          const j = await r.json().catch(() => null);
+          if (r.ok && j) {
             entry.dailyRecords = Array.isArray(j.records) ? j.records : [];
             entry.dailyStatus = j.data_status || 'unavailable';
             if (entry.dailyStatus === 'live') sawLive = true;
+            if (entry.dailyStatus === 'delayed') sawDelayed = true;
             if (entry.dailyStatus === 'historical') sawHistorical = true;
             if (entry.dailyStatus === 'cached') sawCached = true;
             if (entry.dailyRecords[0] && entry.dailyRecords[0].reporting_date) {
@@ -1130,8 +1298,8 @@ async function fetchMarketIntelForCrops(cropIds = []) {
           const hp = new URLSearchParams({ commodity: commodityName, state: stateName });
           if (districtName) hp.set('district', districtName);
           const r = await fetch(`${apiBase}/api/markets/prices/history?${hp.toString()}`, { cache: 'no-cache' });
-          if (r.ok) {
-            const j = await r.json();
+          const j = await r.json().catch(() => null);
+          if (r.ok && j) {
             entry.historyRecords = Array.isArray(j.records) ? j.records : [];
             entry.historyStatus = j.data_status || 'unavailable';
             if (entry.historyStatus === 'historical') sawHistorical = true;
@@ -1153,7 +1321,18 @@ async function fetchMarketIntelForCrops(cropIds = []) {
     sourceRegistry.market = {
       statusKey: 'status_live',
       chipKey: 'source_chip_market_live',
-      sourceName: 'Agmarknet (data.gov.in) & CEDA Historical API',
+      sourceName: 'Agmarknet (data.gov.in) & CEDA API',
+      sourceUrl: 'https://data.gov.in/',
+      reportingDate: latestReportingDate,
+      retrievedAt,
+      licence: 'GODL (Agmarknet) / CEDA Terms'
+    };
+  } else if (sawDelayed) {
+    appState.marketMode = 'delayed';
+    sourceRegistry.market = {
+      statusKey: 'status_delayed',
+      chipKey: 'source_chip_delayed',
+      sourceName: 'Agmarknet / CEDA (Delayed market report)',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: latestReportingDate,
       retrievedAt,
@@ -1181,11 +1360,22 @@ async function fetchMarketIntelForCrops(cropIds = []) {
       retrievedAt,
       licence: 'GODL / CEDA Terms'
     };
+  } else if (localCache && localCache.byCrop) {
+    applyMarketFallbackCache(localCache);
   } else {
     appState.marketMode = 'unavailable';
+    sourceRegistry.market = {
+      statusKey: 'status_unavailable',
+      chipKey: 'source_chip_unavailable',
+      sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka via Node.js backend',
+      sourceUrl: 'https://data.gov.in/',
+      reportingDate: '',
+      retrievedAt,
+      licence: 'Government Open Data License - India (GODL)'
+    };
   }
 
-  if (appState.marketMode !== 'unavailable') {
+  if (appState.marketMode !== 'unavailable' && appState.marketMode !== 'cached') {
     writeStorageJSON(MARKET_CACHE_KEY, {
       byCrop: fetchedByCrop,
       retrievedAt,
@@ -1237,6 +1427,11 @@ function renderMarketNotice() {
   if (appState.marketMode === 'unavailable') {
     el.textContent = t.market_unavailable_notice;
     el.hidden = false;
+  } else if (appState.marketMode === 'delayed') {
+    el.textContent = formatTemplate(t.mandi_delayed_banner, {
+      date: sourceRegistry.market.reportingDate || (t.source_not_available || '')
+    });
+    el.hidden = false;
   } else if (appState.marketMode === 'cached') {
     el.textContent = formatTemplate(t.market_cached_notice, {
       date: appState.marketUpdatedAt || (t.source_not_available || '')
@@ -1251,12 +1446,15 @@ function evaluateSoilHealthNote() {
   const t = getLangPack();
   const shc = appState.soilHealthCard || {};
   if (!t) return '';
-  const hasAny = [shc.n, shc.p, shc.k, shc.ph].some((v) => v !== '' && v !== null && v !== undefined);
+  const hasAny = [shc.n, shc.p, shc.k, shc.ph, shc.oc].some(
+    (v) => v !== '' && v !== null && v !== undefined
+  );
   if (!hasAny) return '';
 
   const parts = [
     formatTemplate(t.shc_summary_tpl, {
       ph: shc.ph || '—',
+      oc: shc.oc || '—',
       n: shc.n || '—',
       p: shc.p || '—',
       k: shc.k || '—'
@@ -1268,6 +1466,54 @@ function evaluateSoilHealthNote() {
     else if (phVal > 8.2) parts.push(t.shc_ph_high);
   }
   return parts.join(' ');
+}
+
+function renderSoilHealthInterpreter() {
+  const box = document.getElementById('soil-health-interpreter');
+  const t = getLangPack();
+  if (!box || !t) return;
+
+  const report = interpretSoilHealth(appState.soilHealthCard, appState.soil);
+  if (!report.hasAnyInput) {
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+
+  const m = report.metrics;
+  const entries = [
+    { key: 'ph', data: m.ph, unit: '', prefix: 'ph' },
+    { key: 'oc', data: m.oc, unit: '%', prefix: 'oc' },
+    { key: 'n', data: m.n, unit: ' kg/ha', prefix: 'n' },
+    { key: 'p', data: m.p, unit: ' kg/ha', prefix: 'p' },
+    { key: 'k', data: m.k, unit: ' kg/ha', prefix: 'k' }
+  ].filter((item) => item.data !== null);
+
+  const cardsHtml = entries
+    .map((item) => {
+      const label = (t.soil_interp_param && t.soil_interp_param[item.key]) || item.key.toUpperCase();
+      const levelLabel = (t.soil_interp_levels && t.soil_interp_levels[item.data.level]) || item.data.level;
+      const adviceKey = `${item.prefix}_${item.data.level}`;
+      const adviceText = (t.soil_interp_advice && t.soil_interp_advice[adviceKey]) || '';
+      const severityClass =
+        item.data.severity === 'warning' ? 'is-warning' : item.data.severity === 'info' ? 'is-info' : 'is-ok';
+      return `
+        <div class="soil-metric-item">
+          <strong>${escapeHtml(label)}: ${escapeHtml(String(item.data.value))}${escapeHtml(item.unit)}</strong>
+          <span class="soil-level-text ${severityClass}">${escapeHtml(levelLabel)}</span>
+          <span class="field-hint">${escapeHtml(adviceText)}</span>
+        </div>
+      `;
+    })
+    .join('');
+
+  const bottomNote = report.expertNeeded ? t.soil_interp_expert_warn : t.soil_interp_safe_note;
+  box.innerHTML = `
+    <div class="dash-label">${escapeHtml(t.soil_interp_heading || 'Soil Health Card Reading')}</div>
+    <div class="soil-metrics-row">${cardsHtml}</div>
+    <p class="field-hint">${escapeHtml(bottomNote || '')}</p>
+  `;
+  box.hidden = false;
 }
 
 function evaluateCropIntelligence(scoredItem) {
@@ -1310,7 +1556,8 @@ function evaluateCropIntelligence(scoredItem) {
     landSizeAcres: appState.landSize
   });
 
-  return {
+  const soilCompat = assessCropSoilCompatibility(crop.id, appState.soilHealthCard, appState.soil);
+  const baseObj = {
     ...scoredItem,
     harvestInfo,
     dailyRecords: marketEntry.dailyRecords || [],
@@ -1322,7 +1569,20 @@ function evaluateCropIntelligence(scoredItem) {
     backtestInfo,
     assumption,
     effectivePrice,
-    profit
+    profit,
+    soilCompat
+  };
+
+  const confidenceInfo = buildCropConfidenceAndRisks(baseObj, {
+    soilCompat,
+    weatherForecast: appState.weatherForecast,
+    weatherMode: appState.weatherMode,
+    irrigationMethod: appState.irrigationMethod
+  });
+
+  return {
+    ...baseObj,
+    confidenceInfo
   };
 }
 
@@ -1488,6 +1748,84 @@ function updateProfitFiguresInDOM(card, intel, t) {
   }
 }
 
+function formatRiskLine(riskObj, t) {
+  if (!riskObj || !t || !t.risk_codes) return '';
+  const tpl = t.risk_codes[riskObj.code];
+  if (!tpl) return riskObj.code;
+  return formatTemplate(tpl, {
+    mm: riskObj.mm ?? '',
+    range: riskObj.range ?? '',
+    level: riskObj.level ?? '',
+    cv: riskObj.cv ?? ''
+  });
+}
+
+function getRankExplanationText(recommendations, index, t) {
+  const item = recommendations[index];
+  if (!item || !t || recommendations.length < 2) return '';
+
+  const getCropName = (rec) =>
+    (t.crops && t.crops[rec.crop.id] && t.crops[rec.crop.id].name) ||
+    (rec.crop.names && rec.crop.names[appState.lang]) ||
+    rec.crop.id;
+
+  if (index === 0) {
+    const nextItem = recommendations[1];
+    const cmp = compareRankReasons(item, nextItem);
+    if (!cmp) return '';
+    const otherName = getCropName(nextItem);
+    if (cmp.reasonType === 'higher_estimated_profit') {
+      return formatTemplate(t.rank_why_higher_profit, {
+        other: otherName,
+        diff: formatINR(cmp.profitDiffINR)
+      });
+    }
+    if (cmp.reasonType === 'complete_profit_first') {
+      return formatTemplate(t.rank_why_profit_complete, { other: otherName });
+    }
+    if (cmp.reasonType === 'higher_suitability') {
+      return formatTemplate(t.rank_why_higher_suitability, {
+        other: otherName,
+        diff: cmp.scoreDiff
+      });
+    }
+    if (cmp.reasonType === 'closer_rainfall') {
+      return formatTemplate(t.rank_why_closer_rain, {
+        other: otherName,
+        diff: formatIndianNumber(cmp.rainGapDiffMm)
+      });
+    }
+    return formatTemplate(t.rank_why_closer_water, { other: otherName });
+  }
+
+  const prevItem = recommendations[index - 1];
+  const cmp = compareRankReasons(prevItem, item);
+  if (!cmp) return '';
+  const prevName = getCropName(prevItem);
+  if (cmp.reasonType === 'higher_estimated_profit') {
+    return formatTemplate(t.rank_below_higher_profit, {
+      other: prevName,
+      diff: formatINR(cmp.profitDiffINR)
+    });
+  }
+  if (cmp.reasonType === 'complete_profit_first') {
+    return formatTemplate(t.rank_below_profit_complete, { other: prevName });
+  }
+  if (cmp.reasonType === 'higher_suitability') {
+    return formatTemplate(t.rank_below_higher_suitability, {
+      other: prevName,
+      diff: cmp.scoreDiff
+    });
+  }
+  if (cmp.reasonType === 'closer_rainfall') {
+    return formatTemplate(t.rank_below_closer_rain, {
+      other: prevName,
+      diff: formatIndianNumber(cmp.rainGapDiffMm)
+    });
+  }
+  return formatTemplate(t.rank_below_closer_water, { other: prevName });
+}
+
 function renderResults(recommendations) {
   const grid = document.getElementById('results-grid');
   const summary = document.getElementById('results-summary');
@@ -1554,6 +1892,7 @@ function renderResults(recommendations) {
       const {
         crop,
         score,
+        breakdown,
         reason,
         harvestInfo,
         dailyRecords,
@@ -1562,7 +1901,8 @@ function renderResults(recommendations) {
         riskInfo,
         backtestInfo,
         assumption,
-        profit
+        profit,
+        confidenceInfo
       } = item;
       const cropInfo = (t.crops && t.crops[crop.id]) || {
         name: (crop.names && crop.names[appState.lang]) || (crop.names && crop.names.en) || crop.id,
@@ -1577,21 +1917,33 @@ function renderResults(recommendations) {
 
       const rankText = index === 0 ? t.rank_best : formatTemplate(t.rank_other, { rank: index + 1 });
       const matchText = formatTemplate(t.match_suffix, { score });
+      const breakdownText = breakdown
+        ? formatTemplate(t.breakdown_tpl, {
+            soil: breakdown.soilScore,
+            season: breakdown.seasonScore,
+            rain: breakdown.rainfallScore,
+            water: breakdown.waterScore
+          })
+        : '';
+      const rankWhyText = getRankExplanationText(recommendations, index, t);
       const harvestMonthLabel = harvestInfo
         ? formatHarvestMonthLabel(harvestInfo.harvestYear, harvestInfo.harvestMonth, appState.lang)
         : '—';
 
-      // Daily market price formatting (honest status label; never 'live' for old dates)
       const latestRec = dailyRecords && dailyRecords[0];
-      const dailyStatusKey = latestRec ? `status_${latestRec.data_status || 'historical'}` : 'status_unavailable';
-      const dailyStatusClass = latestRec ? `is-${latestRec.data_status || 'historical'}` : '';
+      const recStatus = latestRec
+        ? latestRec.is_delayed || latestRec.data_status === 'delayed'
+          ? 'delayed'
+          : latestRec.data_status || 'historical'
+        : 'unavailable';
+      const dailyStatusKey = latestRec ? `status_${recStatus}` : 'status_unavailable';
+      const dailyStatusClass = latestRec ? `is-${recStatus}` : '';
       const mspInfo = crop.mspINR;
       const mspText =
         mspInfo && mspInfo.value
           ? `${formatINR(mspInfo.value)}/qtl (${mspInfo.year})`
           : t.msp_none_crop;
 
-      // Risk formatting
       let riskBadgeText = t.risk_insufficient;
       let riskBadgeClass = 'is-insufficient';
       if (riskInfo && riskInfo.level === 'low') {
@@ -1605,7 +1957,6 @@ function renderResults(recommendations) {
         riskBadgeClass = 'is-high';
       }
 
-      // Backtest formatting
       const backtestText =
         backtestInfo && backtestInfo.available
           ? formatTemplate(t.backtest_result_tpl, {
@@ -1614,7 +1965,6 @@ function renderResults(recommendations) {
             })
           : t.backtest_insufficient;
 
-      // Harvest forecast formatting
       let estimateHTML = `<p class="field-hint">${t.estimate_insufficient}</p>`;
       if (harvestEstimate && harvestEstimate.available) {
         const methodTextKey =
@@ -1648,6 +1998,21 @@ function renderResults(recommendations) {
           ? `<span class="status-tag is-verified">${t.badge_farmer_edited}</span>`
           : `<span class="status-tag is-unverified">${t.badge_unverified_assumption}</span>`;
 
+      const risksList = (confidenceInfo && confidenceInfo.risks) || [];
+      const risksHtml =
+        risksList.length > 0
+          ? `<ul class="crop-risk-list">${risksList
+              .map((r) => `<li>${escapeHtml(formatRiskLine(r, t))}</li>`)
+              .join('')}</ul>`
+          : `<p class="crop-risk-ok">${escapeHtml(t.risk_none_major || '')}</p>`;
+
+      const confLevelKey = (confidenceInfo && confidenceInfo.confidenceLevel) || 'basic';
+      const confLevelText =
+        (t.confidence_levels && t.confidence_levels[confLevelKey]) || confLevelKey;
+      const missingNames = ((confidenceInfo && confidenceInfo.missingInfo) || [])
+        .map((code) => (t.missing_items && t.missing_items[code]) || code)
+        .join(' · ');
+
       card.innerHTML = `
         <span class="rank-pill">${rankText}</span>
 
@@ -1671,14 +2036,29 @@ function renderResults(recommendations) {
           >
             <div class="match-bar-fill" style="width: ${score}%;"></div>
           </div>
+          ${breakdownText ? `<p class="score-breakdown-line">${escapeHtml(breakdownText)}</p>` : ''}
+          <p class="field-hint">${escapeHtml(t.suitability_vs_yield_note || '')}</p>
         </div>
 
+        ${rankWhyText ? `<p class="rank-compare-note">${escapeHtml(rankWhyText)}</p>` : ''}
         <p class="crop-reason">${reason}</p>
 
         <div class="crop-meta">
           <span><strong>${t.label_duration}</strong> ${cropInfo.duration}</span>
           <span><strong>${t.label_harvest_month}</strong> ${harvestMonthLabel}</span>
           <span><strong>${t.label_tip}</strong> ${cropInfo.tip}</span>
+        </div>
+
+        <!-- Potential Risks & Data Confidence -->
+        <div class="intel-block">
+          <div class="intel-head">
+            <span class="intel-title">${escapeHtml(t.risk_heading || 'Potential Risks')}</span>
+          </div>
+          ${risksHtml}
+          <div class="crop-confidence-line">
+            <strong>${escapeHtml(t.confidence_label || 'Data Confidence')}:</strong> ${escapeHtml(confLevelText)}
+            ${missingNames ? ` · <strong>${escapeHtml(t.missing_info_label || 'Missing:')}</strong> ${escapeHtml(missingNames)}` : ''}
+          </div>
         </div>
 
         <!-- Mandi Price & Verified MSP -->
@@ -1692,8 +2072,9 @@ function renderResults(recommendations) {
               latestRec
                 ? `<span><strong>${t.label_modal_price}</strong> ${formatINR(latestRec.modal_price)}/qtl</span>
                    <span><strong>${t.label_price_range}</strong> ${formatINR(latestRec.min_price)} – ${formatINR(latestRec.max_price)}/qtl</span>
-                   <span><strong>${t.label_mandi_market}</strong> ${latestRec.market || '—'}, ${latestRec.district || '—'}</span>
-                   <span><strong>${t.label_report_date}</strong> ${latestRec.reporting_date || '—'} (${latestRec.source || 'Agmarknet'})</span>`
+                   <span><strong>${t.label_mandi_market}</strong> ${escapeHtml(latestRec.market || '—')}, ${escapeHtml(latestRec.district || '—')}</span>
+                   <span><strong>${t.label_variety || 'Variety:'}</strong> ${escapeHtml(latestRec.variety || t.variety_unspecified || 'Not specified')}</span>
+                   <span><strong>${t.label_report_date}</strong> ${escapeHtml(latestRec.reporting_date || '—')} (${escapeHtml(latestRec.source || 'Agmarknet')})</span>`
                 : `<span>${t.status_unavailable}</span>`
             }
             <span><strong>${t.label_verified_msp}</strong> ${mspText}</span>
@@ -1763,6 +2144,9 @@ function renderResults(recommendations) {
         </div>
 
         <div class="result-footer-row">
+          <button type="button" class="btn btn-outline-dark btn-compact crop-guide-btn" data-crop-detail="${crop.id}">
+            ${escapeHtml(t.btn_view_crop_guide || 'View Crop Guide')}
+          </button>
           ${
             showListenBtn
               ? `<button type="button" class="listen-btn${isSpeaking ? ' is-speaking' : ''}" aria-label="${t.btn_listen}: ${cropInfo.name}">
@@ -1778,7 +2162,13 @@ function renderResults(recommendations) {
         renderPriceChart(card.querySelector('.price-chart-canvas'), item, t);
       }
 
-      // Live editable assumption handlers without breaking input focus
+      const guideBtn = card.querySelector('.crop-guide-btn');
+      if (guideBtn) {
+        guideBtn.addEventListener('click', () => {
+          openCropDetailDialog(crop.id);
+        });
+      }
+
       card.querySelectorAll('.profit-input').forEach((inp) => {
         inp.addEventListener('input', (e) => {
           const cid = e.target.dataset.cropId;
@@ -1786,7 +2176,15 @@ function renderResults(recommendations) {
           if (!appState.cropAssumptions[cid]) appState.cropAssumptions[cid] = {};
           appState.cropAssumptions[cid][field] = e.target.value;
           saveCropAssumptions();
-          const refreshed = evaluateCropIntelligence({ crop, score, reason, metrics: item.metrics });
+          const refreshed = evaluateCropIntelligence({
+            crop,
+            score,
+            breakdown,
+            reason,
+            metrics: item.metrics,
+            rainfallDistance: item.rainfallDistance,
+            waterDiff: item.waterDiff
+          });
           updateProfitFiguresInDOM(card, refreshed, t);
         });
         inp.addEventListener('change', () => {
@@ -1798,7 +2196,15 @@ function renderResults(recommendations) {
       if (listenBtn) {
         listenBtn.addEventListener('click', () => {
           const modalText = latestRec ? `${formatINR(latestRec.modal_price)}/qtl` : t.status_unavailable;
-          const refreshed = evaluateCropIntelligence({ crop, score, reason, metrics: item.metrics });
+          const refreshed = evaluateCropIntelligence({
+            crop,
+            score,
+            breakdown,
+            reason,
+            metrics: item.metrics,
+            rainfallDistance: item.rainfallDistance,
+            waterDiff: item.waterDiff
+          });
           const profitSpeech =
             refreshed.profit && refreshed.profit.complete
               ? `${formatTemplate(t.label_total_profit, { acres: appState.landSize })}: ${formatINR(refreshed.profit.totalProfit)}.`
@@ -1854,15 +2260,239 @@ function renderCropChips() {
     const cropInfo = (t.crops && t.crops[crop.id]) || {
       name: (crop.names && crop.names[appState.lang]) || (crop.names && crop.names.en) || crop.id
     };
-    const chip = document.createElement('span');
-    chip.className = 'crop-chip';
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'crop-chip crop-chip-btn';
     chip.setAttribute('role', 'listitem');
+    chip.setAttribute('data-crop-detail', crop.id);
     chip.innerHTML = `
       <span class="chip-dot" style="background-color: ${crop.colour};" aria-hidden="true"></span>
-      <span>${cropInfo.name}</span>
+      <span>${escapeHtml(cropInfo.name)}</span>
     `;
+    chip.addEventListener('click', () => {
+      openCropDetailDialog(crop.id);
+    });
     container.appendChild(chip);
   });
+}
+
+function openCropDetailDialog(cropId) {
+  const dialog = document.getElementById('crop-detail-dialog');
+  const t = getLangPack();
+  const crop = CROPS.find((c) => c.id === cropId);
+  if (!dialog || !t || !crop) return;
+
+  activeCropDetailId = cropId;
+
+  const cropInfo = (t.crops && t.crops[crop.id]) || {
+    name: (crop.names && crop.names[appState.lang]) || (crop.names && crop.names.en) || crop.id,
+    duration: crop.duration,
+    tip: ''
+  };
+  const waterLabel = (t.water_levels && t.water_levels[crop.waterNeed]) || String(crop.waterNeed);
+  const rainText = `${crop.rainfallRange.min}–${crop.rainfallRange.max} ${t.unit_mm || 'mm'}`;
+
+  const swatchEl = document.getElementById('crop-detail-swatch');
+  const titleEl = document.getElementById('crop-detail-title');
+  const subtitleEl = document.getElementById('crop-detail-subtitle');
+  const bodyEl = document.getElementById('crop-detail-body');
+  const listenBtn = document.getElementById('crop-detail-listen-btn');
+
+  if (swatchEl) swatchEl.style.backgroundColor = crop.colour;
+  if (titleEl) titleEl.textContent = cropInfo.name;
+  if (subtitleEl) {
+    subtitleEl.textContent = formatTemplate(t.detail_subtitle_tpl, {
+      duration: cropInfo.duration,
+      water: waterLabel,
+      rain: rainText
+    });
+  }
+
+  const scoredRaw = scoreCrop(crop, {
+    soil: appState.soil,
+    season: appState.season,
+    rainfall: appState.rainfall,
+    water: appState.water
+  });
+  const intel = evaluateCropIntelligence(scoredRaw);
+  const soilCompat = intel.soilCompat || assessCropSoilCompatibility(crop.id, appState.soilHealthCard, appState.soil);
+  const conf = intel.confidenceInfo || {};
+
+  const suitableSoilsText = crop.suitableSoils
+    .map((s) => (t.soils && t.soils[s]) || s)
+    .join(', ');
+  const suitableSeasonsText = crop.seasons
+    .map((se) => (t.seasons && t.seasons[se]) || se)
+    .join(' / ');
+  const harvestMonthLabel = intel.harvestInfo
+    ? formatHarvestMonthLabel(intel.harvestInfo.harvestYear, intel.harvestInfo.harvestMonth, appState.lang)
+    : '—';
+
+  const calendarStages =
+    (CALENDAR_DATA && CALENDAR_DATA.crops && CALENDAR_DATA.crops[crop.id]) ||
+    (CALENDAR_DATA && CALENDAR_DATA.defaultStages) ||
+    [];
+  const calendarHtml = calendarStages.length
+    ? `<div class="crop-stage-list">${calendarStages
+        .map(
+          (st) => `
+          <div class="crop-stage-row">
+            <span>${escapeHtml(st.title)}</span>
+            <span class="crop-stage-days">${escapeHtml(
+              formatTemplate(t.detail_stage_day_tpl, { start: st.startDay, end: st.endDay })
+            )}</span>
+          </div>`
+        )
+        .join('')}</div>`
+    : `<p class="field-hint">${escapeHtml(t.detail_calendar_disclaimer || '')}</p>`;
+
+  const irrigCrop = IRRIGATION_DATA && IRRIGATION_DATA.crops && IRRIGATION_DATA.crops[crop.id];
+  let irrigationHtml = `<p class="field-hint">${escapeHtml(
+    formatTemplate(t.detail_irrigation_generic, { water: waterLabel })
+  )}</p>`;
+  if (irrigCrop) {
+    const dripLine = irrigCrop.dripSuitable ? t.detail_irrigation_drip_yes : t.detail_irrigation_drip_no;
+    const stageRows = Object.entries(irrigCrop.stages || {})
+      .map(([k, desc]) => {
+        const sLabel = (t.detail_irrigation_stages && t.detail_irrigation_stages[k]) || k;
+        return `<span><strong>${escapeHtml(sLabel)}:</strong> ${escapeHtml(desc)}</span>`;
+      })
+      .join('');
+    const practices = (irrigCrop.waterSavingPractices || []).join(' · ');
+    irrigationHtml = `
+      <div class="intel-kv-list">
+        <span><strong>${escapeHtml(dripLine)}</strong></span>
+        ${stageRows}
+        ${practices ? `<span><strong>${escapeHtml(t.detail_irrigation_practices_label)}</strong> ${escapeHtml(practices)}</span>` : ''}
+      </div>
+    `;
+  }
+
+  const mspInfo = crop.mspINR;
+  const mspText =
+    mspInfo && mspInfo.value
+      ? `${formatINR(mspInfo.value)}/qtl (${mspInfo.year})`
+      : t.msp_none_crop;
+  const latestRec = intel.dailyRecords && intel.dailyRecords[0];
+
+  const phStatusMsg =
+    (t.detail_ph_status && t.detail_ph_status[soilCompat.phStatus]) || soilCompat.phStatus;
+  const risksList = conf.risks || [];
+  const risksHtml =
+    risksList.length > 0
+      ? `<ul class="crop-risk-list">${risksList
+          .map((r) => `<li>${escapeHtml(formatRiskLine(r, t))}</li>`)
+          .join('')}</ul>`
+      : `<p class="crop-risk-ok">${escapeHtml(t.risk_none_major || '')}</p>`;
+
+  const missingNames = (conf.missingInfo || [])
+    .map((code) => (t.missing_items && t.missing_items[code]) || code)
+    .join(' · ');
+
+  if (bodyEl) {
+    bodyEl.innerHTML = `
+      <div class="crop-detail-grid">
+        <section class="crop-detail-section">
+          <h4>${escapeHtml(t.detail_overview_heading)}</h4>
+          <div class="intel-kv-list">
+            <span><strong>${escapeHtml(t.detail_soils_label)}</strong> ${escapeHtml(suitableSoilsText)}</span>
+            <span><strong>${escapeHtml(t.detail_seasons_label)}</strong> ${escapeHtml(suitableSeasonsText)}</span>
+            <span><strong>${escapeHtml(t.detail_rainfall_label)}</strong> ${escapeHtml(rainText)}</span>
+            <span><strong>${escapeHtml(t.detail_water_label)}</strong> ${escapeHtml(waterLabel)}</span>
+            <span><strong>${escapeHtml(t.label_tip)}</strong> ${escapeHtml(cropInfo.tip)}</span>
+          </div>
+        </section>
+
+        <section class="crop-detail-section">
+          <h4>${escapeHtml(t.detail_suitability_heading)} — ${scoredRaw.score}%</h4>
+          <p class="score-breakdown-line">${escapeHtml(
+            formatTemplate(t.breakdown_tpl, {
+              soil: scoredRaw.breakdown.soilScore,
+              season: scoredRaw.breakdown.seasonScore,
+              rain: scoredRaw.breakdown.rainfallScore,
+              water: scoredRaw.breakdown.waterScore
+            })
+          )}</p>
+          <p class="crop-reason">${escapeHtml(scoredRaw.reason)}</p>
+          <span><strong>${escapeHtml(t.label_harvest_month)}</strong> ${escapeHtml(harvestMonthLabel)}</span>
+          <p class="field-hint">${escapeHtml(t.suitability_vs_yield_note || '')}</p>
+        </section>
+
+        <section class="crop-detail-section">
+          <h4>${escapeHtml(t.detail_soil_compat_heading)}</h4>
+          <div class="intel-kv-list">
+            <span><strong>${escapeHtml(t.detail_ph_preferred)}</strong> ${escapeHtml(soilCompat.preferredPhRange)}</span>
+            ${soilCompat.phVal !== null ? `<span><strong>${escapeHtml(t.detail_ph_your_val)}</strong> ${escapeHtml(String(soilCompat.phVal))}</span>` : ''}
+            <span>${escapeHtml(phStatusMsg)}</span>
+            ${soilCompat.nitrogenFixer ? `<span class="field-hint">${escapeHtml(t.detail_n_fixer_note)}</span>` : ''}
+          </div>
+        </section>
+
+        <section class="crop-detail-section">
+          <h4>${escapeHtml(t.detail_market_heading)}</h4>
+          <div class="intel-kv-list">
+            <span><strong>${escapeHtml(t.label_verified_msp)}</strong> ${escapeHtml(mspText)}</span>
+            ${
+              latestRec
+                ? `<span><strong>${escapeHtml(t.label_modal_price)}</strong> ${formatINR(latestRec.modal_price)}/qtl (${escapeHtml(latestRec.market || '')}, ${escapeHtml(latestRec.reporting_date || '')})</span>`
+                : `<span><strong>${escapeHtml(t.label_modal_price)}</strong> ${escapeHtml(t.status_unavailable)}</span>`
+            }
+          </div>
+        </section>
+      </div>
+
+      <section class="crop-detail-section">
+        <h4>${escapeHtml(t.detail_calendar_heading)}</h4>
+        ${calendarHtml}
+        <p class="field-hint">${escapeHtml(t.detail_calendar_disclaimer)}</p>
+      </section>
+
+      <section class="crop-detail-section">
+        <h4>${escapeHtml(t.detail_irrigation_heading)}</h4>
+        ${irrigationHtml}
+      </section>
+
+      <section class="crop-detail-section">
+        <h4>${escapeHtml(t.detail_risks_missing_heading)}</h4>
+        ${risksHtml}
+        ${missingNames ? `<p class="crop-confidence-line"><strong>${escapeHtml(t.missing_info_label)}</strong> ${escapeHtml(missingNames)}</p>` : ''}
+      </section>
+    `;
+  }
+
+  if (listenBtn) {
+    const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
+    const hasVoice = Boolean(getVoiceForSpeechLang(speechLang));
+    listenBtn.hidden = !hasVoice;
+    listenBtn.onclick = () => {
+      const speechText = formatTemplate(t.detail_speech_tpl, {
+        crop: cropInfo.name,
+        duration: cropInfo.duration,
+        water: waterLabel,
+        tip: cropInfo.tip,
+        phRange: soilCompat.preferredPhRange,
+        msp: mspText
+      });
+      speakText(speechText, null);
+    };
+  }
+
+  if (typeof dialog.showModal === 'function') {
+    if (!dialog.open) dialog.showModal();
+  } else {
+    dialog.setAttribute('open', '');
+  }
+}
+
+function closeCropDetailDialog() {
+  const dialog = document.getElementById('crop-detail-dialog');
+  activeCropDetailId = null;
+  if (!dialog) return;
+  if (typeof dialog.close === 'function' && dialog.open) {
+    dialog.close();
+  } else {
+    dialog.removeAttribute('open');
+  }
 }
 
 function applyLanguage(lang) {
@@ -1911,6 +2541,7 @@ function applyLanguage(lang) {
   syncLandSizeUI();
   updateSourceChips();
   renderWeatherUI();
+  renderSoilHealthInterpreter();
 
   if (appState.recommendations.length > 0) {
     appState.recommendations = appState.recommendations.map((item) => ({
@@ -1920,8 +2551,19 @@ function applyLanguage(lang) {
   }
   renderResults(appState.recommendations);
   renderCropChips();
+  populateMandiDistrictSelect();
+  renderMandiQuickChips();
+  renderMandiDashboard();
   updateDashboardSummary();
   syncVoiceAssistantUI();
+  renderStage2();
+  renderStage3();
+  renderStage4();
+
+  if (activeCropDetailId) {
+    const dlg = document.getElementById('crop-detail-dialog');
+    if (dlg && dlg.open) openCropDetailDialog(activeCropDetailId);
+  }
 }
 
 function runRecommendation(scrollToResults = false, skipMarketFetch = false) {
@@ -1946,9 +2588,13 @@ function runRecommendation(scrollToResults = false, skipMarketFetch = false) {
   appState.recommendations = topSuitable;
   appState.excludedRecommendations = excluded;
 
+  renderSoilHealthInterpreter();
   renderResults(topSuitable);
   renderCropChips();
   updateDashboardSummary();
+  renderStage2();
+  renderStage3();
+  renderStage4();
 
   if (!skipMarketFetch && suitable.length > 0) {
     fetchMarketIntelForCrops(suitable.map((item) => item.crop.id));
@@ -2001,6 +2647,9 @@ function syncFormControlsFromState() {
   const soilSelect = document.getElementById('soil-select');
   if (soilSelect) soilSelect.value = appState.soil;
 
+  const irrigationSelect = document.getElementById('irrigation-select');
+  if (irrigationSelect) irrigationSelect.value = appState.irrigationMethod || '';
+
   document.querySelectorAll('[data-season]').forEach((btn) => {
     const active = btn.dataset.season === appState.season;
     btn.classList.toggle('is-active', active);
@@ -2019,15 +2668,30 @@ function syncFormControlsFromState() {
   const sowingInput = document.getElementById('sowing-date-input');
   if (sowingInput) sowingInput.value = appState.sowingDate;
 
+  const s4Qty = document.getElementById('stage4-qty-qtl');
+  const s4Price = document.getElementById('stage4-price-qtl');
+  const s4Transport = document.getElementById('stage4-transport-inr');
+  const s4Fees = document.getElementById('stage4-fees-inr');
+  const s4Storage = document.getElementById('stage4-storage-inr');
+  const s4Cat = document.getElementById('stage4-category-select');
+  if (s4Qty) s4Qty.value = String(appState.stage4.qtyQtl ?? 20);
+  if (s4Price) s4Price.value = appState.stage4.priceQtl !== undefined ? String(appState.stage4.priceQtl) : '';
+  if (s4Transport) s4Transport.value = String(appState.stage4.transportINR ?? 0);
+  if (s4Fees) s4Fees.value = String(appState.stage4.feesINR ?? 0);
+  if (s4Storage) s4Storage.value = String(appState.stage4.storageINR ?? 0);
+  if (s4Cat) s4Cat.value = appState.stage4.farmerCategory || 'small';
+
   const shc = appState.soilHealthCard || {};
   const shcN = document.getElementById('shc-n');
   const shcP = document.getElementById('shc-p');
   const shcK = document.getElementById('shc-k');
   const shcPh = document.getElementById('shc-ph');
+  const shcOc = document.getElementById('shc-oc');
   if (shcN) shcN.value = shc.n ?? '';
   if (shcP) shcP.value = shc.p ?? '';
   if (shcK) shcK.value = shc.k ?? '';
   if (shcPh) shcPh.value = shc.ph ?? '';
+  if (shcOc) shcOc.value = shc.oc ?? '';
 }
 
 /* ==========================================================================
@@ -2264,6 +2928,1402 @@ function initVoiceAssistant() {
   syncVoiceAssistantUI();
 }
 
+/* ==========================================================================
+   9C. APMC MANDI PRICES & MARKET COMPARISON DASHBOARD
+   ========================================================================== */
+const KARNATAKA_MANDI_PRIORITY = [
+  'Mandya',
+  'Mysuru',
+  'Hassan',
+  'Tumakuru',
+  'Bengaluru Rural',
+  'Chikkamagaluru',
+  'Kolar'
+];
+
+function getKarnatakaMandiDistricts() {
+  const rawList =
+    VERIFIED_DISTRICTS.karnataka && Array.isArray(VERIFIED_DISTRICTS.karnataka)
+      ? VERIFIED_DISTRICTS.karnataka.map((d) => d.name)
+      : (DISTRICTS_BY_STATE.karnataka || []).filter((d) => d !== 'Other');
+  const seen = new Set();
+  const ordered = [];
+  for (const p of KARNATAKA_MANDI_PRIORITY) {
+    if (rawList.includes(p) && !seen.has(p)) {
+      ordered.push(p);
+      seen.add(p);
+    }
+  }
+  for (const d of rawList) {
+    if (!seen.has(d)) {
+      ordered.push(d);
+      seen.add(d);
+    }
+  }
+  return ordered;
+}
+
+function resolveCropByQuery(query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return null;
+  return (
+    CROPS.find((c) => {
+      if (c.id.toLowerCase() === q) return true;
+      const names = c.names ? Object.values(c.names) : [];
+      return names.some((n) => String(n).toLowerCase() === q);
+    }) ||
+    CROPS.find((c) => {
+      const en = (c.names && c.names.en) || c.id;
+      return en.toLowerCase().includes(q) || q.includes(en.toLowerCase());
+    }) ||
+    null
+  );
+}
+
+function populateMandiDistrictSelect() {
+  const sel = document.getElementById('mandi-district-select');
+  const t = getLangPack();
+  if (!sel) return;
+
+  const districts = getKarnatakaMandiDistricts();
+  const current = appState.mandiBoard.district;
+  sel.innerHTML = '';
+
+  const allOpt = document.createElement('option');
+  allOpt.value = '';
+  allOpt.textContent = (t && t.mandi_all_districts) || 'All Karnataka Districts (Nearby Compare)';
+  sel.appendChild(allOpt);
+
+  districts.forEach((d) => {
+    const opt = document.createElement('option');
+    opt.value = d;
+    opt.textContent = d;
+    sel.appendChild(opt);
+  });
+
+  if (current === '' || districts.includes(current)) {
+    sel.value = current;
+  } else {
+    sel.value = 'Mandya';
+    appState.mandiBoard.district = 'Mandya';
+  }
+}
+
+async function refreshMandiMarketOptions(records = []) {
+  const sel = document.getElementById('mandi-market-select');
+  const t = getLangPack();
+  if (!sel) return;
+
+  const apiBase = getMarketApiBase();
+  const district = appState.mandiBoard.district;
+  const commodity = appState.mandiBoard.commodity;
+  const marketSet = new Set();
+
+  if (apiBase !== null && (typeof navigator === 'undefined' || navigator.onLine)) {
+    try {
+      const qp = new URLSearchParams({ state: 'Karnataka' });
+      if (district) qp.set('district', district);
+      if (commodity) qp.set('commodity', commodity);
+      const r = await fetch(`${apiBase}/api/markets/apmc?${qp.toString()}`, { cache: 'no-cache' });
+      if (r.ok) {
+        const j = await r.json();
+        (j.markets || []).forEach((m) => {
+          if (m) marketSet.add(String(m).trim());
+        });
+      }
+    } catch (_) {}
+  }
+
+  (records || []).forEach((rec) => {
+    if (rec && rec.market) marketSet.add(String(rec.market).trim());
+  });
+
+  const prev = appState.mandiBoard.market;
+  sel.innerHTML = '';
+  const allOpt = document.createElement('option');
+  allOpt.value = '';
+  allOpt.textContent = (t && t.mandi_all_markets) || 'All Markets';
+  sel.appendChild(allOpt);
+
+  Array.from(marketSet)
+    .sort((a, b) => a.localeCompare(b))
+    .forEach((m) => {
+      const opt = document.createElement('option');
+      opt.value = m;
+      opt.textContent = m;
+      sel.appendChild(opt);
+    });
+
+  if (prev && marketSet.has(prev)) {
+    sel.value = prev;
+  } else {
+    sel.value = '';
+    appState.mandiBoard.market = '';
+  }
+}
+
+function renderMandiQuickChips() {
+  const wrap = document.getElementById('mandi-quick-crops');
+  const t = getLangPack();
+  if (!wrap || !t) return;
+
+  const currentLow = String(appState.mandiBoard.commodity || '').trim().toLowerCase();
+  wrap.innerHTML = '';
+
+  CROPS.forEach((crop) => {
+    const enName = (crop.names && crop.names.en) || crop.id;
+    const localName =
+      (t.crops && t.crops[crop.id] && t.crops[crop.id].name) ||
+      (crop.names && crop.names[appState.lang]) ||
+      enName;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mandi-quick-btn';
+    if (enName.toLowerCase() === currentLow || crop.id.toLowerCase() === currentLow) {
+      btn.classList.add('is-active');
+    }
+    btn.textContent = localName;
+    btn.addEventListener('click', () => {
+      const inp = document.getElementById('mandi-crop-input');
+      if (inp) inp.value = enName;
+      appState.mandiBoard.commodity = enName;
+      renderMandiQuickChips();
+      loadMandiDashboard({ compareNearby: false });
+    });
+    wrap.appendChild(btn);
+  });
+}
+
+function renderMandiMspStrip(commodityQuery) {
+  const strip = document.getElementById('mandi-msp-strip');
+  const textEl = document.getElementById('mandi-msp-text');
+  const t = getLangPack();
+  if (!strip || !textEl || !t) return;
+
+  const crop = resolveCropByQuery(commodityQuery);
+  if (!crop || !crop.mspINR) {
+    strip.hidden = true;
+    return;
+  }
+  const cname = (t.crops && t.crops[crop.id] && t.crops[crop.id].name) || (crop.names && crop.names.en) || crop.id;
+  if (crop.mspINR.value) {
+    textEl.textContent = `${cname}: ${formatINR(crop.mspINR.value)}/qtl (${crop.mspINR.year}) — ${crop.mspINR.source}`;
+  } else {
+    textEl.textContent = `${cname}: ${t.msp_none_crop}`;
+  }
+  strip.hidden = false;
+}
+
+function renderMandiTrendChart(historyRecords, historyMessage, t) {
+  const wrap = document.getElementById('mandi-trend-wrap');
+  const noteEl = document.getElementById('mandi-trend-note');
+  const badgeEl = document.getElementById('mandi-trend-badge');
+  const canvas = document.getElementById('mandi-trend-canvas');
+  if (!wrap || !noteEl || !canvas || !t) return;
+
+  const existing = chartInstances.get('mandi-board');
+  if (existing) {
+    existing.destroy();
+    chartInstances.delete('mandi-board');
+  }
+
+  const minMonths =
+    (MARKET_CONFIG.forecastMethod && MARKET_CONFIG.forecastMethod.minHistoryMonthsForChart) || 3;
+  const summary = summarizeHistoricalPrices(historyRecords || []);
+
+  if (!summary.hasData || summary.months.length < minMonths || typeof window === 'undefined' || typeof window.Chart !== 'function') {
+    wrap.hidden = true;
+    if (badgeEl) badgeEl.hidden = true;
+    noteEl.textContent = formatTemplate(t.mandi_trend_note_insufficient, {
+      reason: historyMessage || ''
+    }).trim();
+    return;
+  }
+
+  const recentMonths = summary.months.slice(-24);
+  const labels = recentMonths.map((m) => m.monthKey);
+  const data = recentMonths.map((m) => m.avgModal);
+
+  noteEl.textContent = formatTemplate(t.mandi_trend_note_ok, {
+    start: recentMonths[0].monthKey,
+    end: recentMonths[recentMonths.length - 1].monthKey,
+    count: recentMonths.length
+  });
+  if (badgeEl) {
+    badgeEl.textContent = `${formatINR(summary.historicalAverage)}/qtl avg`;
+    badgeEl.className = 'status-tag is-historical';
+    badgeEl.hidden = false;
+  }
+
+  wrap.hidden = false;
+  const chart = new window.Chart(canvas.getContext('2d'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: `${appState.mandiBoard.commodity || 'Crop'} (₹/qtl)`,
+          data,
+          borderColor: '#1E5B2B',
+          backgroundColor: 'rgba(168, 240, 74, 0.25)',
+          borderWidth: 2,
+          tension: 0.25,
+          pointRadius: 2.5,
+          fill: true
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: true, labels: { boxWidth: 10, font: { size: 11 } } }
+      },
+      scales: {
+        x: { ticks: { maxTicksLimit: 8, font: { size: 10 } } },
+        y: { ticks: { font: { size: 10 } } }
+      }
+    }
+  });
+  chartInstances.set('mandi-board', chart);
+}
+
+function renderMandiDashboard() {
+  const t = getLangPack();
+  if (!t) return;
+
+  const mb = appState.mandiBoard;
+  const banner = document.getElementById('mandi-status-banner');
+  const compareBox = document.getElementById('mandi-compare-summary');
+  const pricesWrap = document.getElementById('mandi-prices-wrap');
+  const tbody = document.getElementById('mandi-table-body');
+  const mobileCards = document.getElementById('mandi-mobile-cards');
+
+  renderMandiMspStrip(mb.commodity);
+
+  if (banner) {
+    if (mb.loading) {
+      banner.textContent = formatTemplate(t.mandi_loading_banner, { crop: mb.commodity || '—' });
+      banner.hidden = false;
+    } else if (mb.records.length > 0 && (mb.isDelayed || mb.dailyStatus === 'delayed')) {
+      banner.textContent = formatTemplate(t.mandi_delayed_banner, {
+        date: mb.reportingDate || mb.records[0].reporting_date || '—'
+      });
+      banner.hidden = false;
+    } else if (mb.records.length > 0 && mb.dailyStatus === 'cached') {
+      banner.textContent = formatTemplate(t.market_cached_notice, {
+        date: mb.reportingDate || '—'
+      });
+      banner.hidden = false;
+    } else if (mb.records.length === 0 && mb.dailyStatus !== 'unavailable') {
+      banner.textContent = formatTemplate(t.mandi_no_records_banner, {
+        crop: mb.commodity || '—',
+        loc: mb.district || (t.states && t.states.karnataka) || 'Karnataka'
+      });
+      banner.hidden = false;
+    } else if (mb.dailyStatus === 'unavailable') {
+      banner.textContent = formatTemplate(t.mandi_unavailable_banner, {
+        reason: mb.message || t.market_unavailable_notice
+      });
+      banner.hidden = false;
+    } else {
+      banner.hidden = true;
+    }
+  }
+
+  // Market comparison summary across distinct APMC markets
+  if (compareBox) {
+    const byMarket = new Map();
+    for (const r of mb.records) {
+      if (!r || !Number.isFinite(Number(r.modal_price)) || Number(r.modal_price) <= 0) continue;
+      const mKey = String(r.market || r.district || '').trim();
+      if (!mKey || byMarket.has(mKey)) continue;
+      byMarket.set(mKey, {
+        market: r.market || r.district,
+        district: r.district || '',
+        modal: Number(r.modal_price),
+        date: r.reporting_date || ''
+      });
+    }
+    const uniqueMarkets = Array.from(byMarket.values());
+    if (uniqueMarkets.length >= 2) {
+      uniqueMarkets.sort((a, b) => b.modal - a.modal);
+      const best = uniqueMarkets[0];
+      const low = uniqueMarkets[uniqueMarkets.length - 1];
+      const spread = best.modal - low.modal;
+      compareBox.innerHTML = `
+        <div class="mandi-compare-stat">
+          <span class="shc-mini-label">${escapeHtml(t.mandi_compare_highest)}</span>
+          <strong>${formatINR(best.modal)}/qtl</strong>
+          <span class="field-hint">${escapeHtml(best.market)}${best.district ? `, ${escapeHtml(best.district)}` : ''}</span>
+        </div>
+        <div class="mandi-compare-stat">
+          <span class="shc-mini-label">${escapeHtml(t.mandi_compare_lowest)}</span>
+          <strong>${formatINR(low.modal)}/qtl</strong>
+          <span class="field-hint">${escapeHtml(low.market)}${low.district ? `, ${escapeHtml(low.district)}` : ''}</span>
+        </div>
+        <div class="mandi-compare-stat">
+          <span class="shc-mini-label">${escapeHtml(t.mandi_compare_spread)}</span>
+          <strong>${formatINR(spread)}/qtl</strong>
+          <span class="field-hint">${uniqueMarkets.length} APMCs</span>
+        </div>
+      `;
+      compareBox.hidden = false;
+    } else {
+      compareBox.hidden = true;
+      compareBox.innerHTML = '';
+    }
+  }
+
+  if (pricesWrap && tbody && mobileCards) {
+    tbody.innerHTML = '';
+    mobileCards.innerHTML = '';
+
+    if (mb.records.length === 0) {
+      pricesWrap.hidden = true;
+    } else {
+      mb.records.forEach((rec) => {
+        const isDelayed = Boolean(rec.is_delayed || rec.data_status === 'delayed');
+        const statusKey = isDelayed ? 'status_delayed' : `status_${rec.data_status || 'live'}`;
+        const statusClass = isDelayed ? 'is-delayed' : `is-${rec.data_status || 'live'}`;
+        const varietyText = rec.variety || t.variety_unspecified || 'Not specified';
+        const minText = rec.min_price !== null && rec.min_price !== undefined ? formatINR(rec.min_price) : '—';
+        const maxText = rec.max_price !== null && rec.max_price !== undefined ? formatINR(rec.max_price) : '—';
+        const modalText = rec.modal_price !== null && rec.modal_price !== undefined ? formatINR(rec.modal_price) : '—';
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong>${escapeHtml(rec.commodity || mb.commodity)}</strong></td>
+          <td>${escapeHtml(rec.market || '—')}</td>
+          <td>${escapeHtml(rec.district || '—')}</td>
+          <td>${escapeHtml(varietyText)}</td>
+          <td>
+            <span>${escapeHtml(rec.reporting_date || '—')}</span>
+            <span class="status-tag ${statusClass}">${escapeHtml(t[statusKey] || rec.data_status)}</span>
+          </td>
+          <td>${escapeHtml(minText)}</td>
+          <td>${escapeHtml(maxText)}</td>
+          <td class="mandi-modal-cell">${escapeHtml(modalText)}</td>
+          <td>${escapeHtml(rec.source || 'Agmarknet')}</td>
+        `;
+        tbody.appendChild(tr);
+
+        const mCard = document.createElement('div');
+        mCard.className = 'mandi-mobile-card';
+        mCard.innerHTML = `
+          <div class="mandi-mobile-head">
+            <strong>${escapeHtml(rec.market || '—')} (${escapeHtml(rec.district || '—')})</strong>
+            <span class="status-tag ${statusClass}">${escapeHtml(t[statusKey] || rec.data_status)}</span>
+          </div>
+          <div><strong>${escapeHtml(rec.commodity || mb.commodity)}</strong> · ${escapeHtml(t.label_variety)} ${escapeHtml(varietyText)}</div>
+          <div class="mandi-modal-cell">${escapeHtml(t.label_modal_price)} ${escapeHtml(modalText)}/qtl · ${escapeHtml(t.label_price_range)} ${escapeHtml(minText)}–${escapeHtml(maxText)}</div>
+          <div class="field-hint">${escapeHtml(t.label_report_date)} ${escapeHtml(rec.reporting_date || '—')} · ${escapeHtml(rec.source || 'Agmarknet')}</div>
+        `;
+        mobileCards.appendChild(mCard);
+      });
+      pricesWrap.hidden = false;
+    }
+  }
+
+  renderMandiTrendChart(mb.historyRecords, mb.historyMessage, t);
+}
+
+async function loadMandiDashboard({ compareNearby = false } = {}) {
+  const cropInput = document.getElementById('mandi-crop-input');
+  const distSel = document.getElementById('mandi-district-select');
+  const marketSel = document.getElementById('mandi-market-select');
+
+  const commodity = (cropInput && cropInput.value.trim()) || 'Ragi';
+  if (compareNearby && distSel) {
+    distSel.value = '';
+    if (marketSel) marketSel.value = '';
+  }
+
+  const district = distSel ? distSel.value : appState.mandiBoard.district;
+  const market = compareNearby ? '' : marketSel ? marketSel.value : '';
+
+  appState.mandiBoard.commodity = commodity;
+  appState.mandiBoard.district = district;
+  appState.mandiBoard.market = market;
+  appState.mandiBoard.compareNearby = compareNearby;
+  appState.mandiBoard.loading = true;
+  renderMandiQuickChips();
+  renderMandiDashboard();
+
+  const apiBase = getMarketApiBase();
+  if (apiBase === null || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    appState.mandiBoard.loading = false;
+    appState.mandiBoard.records = [];
+    appState.mandiBoard.historyRecords = [];
+    appState.mandiBoard.dailyStatus = 'unavailable';
+    appState.mandiBoard.message = (getLangPack() && getLangPack().offline_banner) || 'Offline';
+    renderMandiDashboard();
+    return;
+  }
+
+  const qp = new URLSearchParams({ state: 'Karnataka', commodity, limit: '50' });
+  if (district) qp.set('district', district);
+  if (market) qp.set('market', market);
+
+  const hp = new URLSearchParams({ state: 'Karnataka', commodity });
+  if (district) hp.set('district', district);
+  if (market) hp.set('market', market);
+
+  const [dailyRes, histRes] = await Promise.all([
+    fetch(`${apiBase}/api/markets/prices?${qp.toString()}`, { cache: 'no-cache' })
+      .then(async (r) => ({ ok: r.ok, body: await r.json().catch(() => null) }))
+      .catch(() => ({ ok: false, body: null })),
+    fetch(`${apiBase}/api/markets/prices/history?${hp.toString()}`, { cache: 'no-cache' })
+      .then(async (r) => ({ ok: r.ok, body: await r.json().catch(() => null) }))
+      .catch(() => ({ ok: false, body: null }))
+  ]);
+
+  appState.mandiBoard.loading = false;
+  if (dailyRes.body) {
+    appState.mandiBoard.records = Array.isArray(dailyRes.body.records) ? dailyRes.body.records : [];
+    appState.mandiBoard.dailyStatus = dailyRes.body.data_status || 'unavailable';
+    appState.mandiBoard.isDelayed = Boolean(dailyRes.body.is_delayed || dailyRes.body.data_status === 'delayed');
+    appState.mandiBoard.reportingDate = dailyRes.body.reporting_date || '';
+    appState.mandiBoard.message = dailyRes.body.message || '';
+  } else {
+    appState.mandiBoard.records = [];
+    appState.mandiBoard.dailyStatus = 'unavailable';
+    appState.mandiBoard.isDelayed = false;
+    appState.mandiBoard.message = 'Could not reach AgroGuide market backend.';
+  }
+
+  if (histRes.body) {
+    appState.mandiBoard.historyRecords = Array.isArray(histRes.body.records) ? histRes.body.records : [];
+    appState.mandiBoard.historyStatus = histRes.body.data_status || 'unavailable';
+    appState.mandiBoard.historyMessage = histRes.body.message || '';
+  } else {
+    appState.mandiBoard.historyRecords = [];
+    appState.mandiBoard.historyStatus = 'unavailable';
+    appState.mandiBoard.historyMessage = '';
+  }
+
+  await refreshMandiMarketOptions(appState.mandiBoard.records);
+  renderMandiDashboard();
+  updateDashboardSummary();
+  renderStage3();
+  renderStage4();
+}
+
+/* ==========================================================================
+   9D. PHASE 2: STAGE 2 — DURING CULTIVATION RENDERING & HANDLERS
+   ========================================================================== */
+function formatShortLocalDate(isoStr, lang = appState.lang) {
+  if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr || '—';
+  try {
+    const [y, m, d] = isoStr.split('-').map(Number);
+    const locale = lang === 'kn' ? 'kn-IN' : lang === 'hi' ? 'hi-IN' : 'en-IN';
+    return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(
+      new Date(Date.UTC(y, m - 1, d))
+    );
+  } catch (_) {
+    return isoStr;
+  }
+}
+
+function resolveStage2Crop() {
+  if (!CROPS.length) return null;
+  const chosen = appState.stage2.cropId
+    ? CROPS.find((c) => c.id === appState.stage2.cropId)
+    : null;
+  if (chosen) return chosen;
+
+  const topRec =
+    appState.recommendations && appState.recommendations[0] && appState.recommendations[0].crop;
+  if (topRec) return topRec;
+
+  return CROPS[0];
+}
+
+function populateStage2CropSelect(t) {
+  const sel = document.getElementById('stage2-crop-select');
+  if (!sel || !CROPS.length) return;
+
+  const activeCrop = resolveStage2Crop();
+  const topId =
+    appState.recommendations && appState.recommendations[0] && appState.recommendations[0].crop
+      ? appState.recommendations[0].crop.id
+      : '';
+
+  sel.innerHTML = '';
+  CROPS.forEach((crop) => {
+    const opt = document.createElement('option');
+    opt.value = crop.id;
+    const cropName =
+      (t && t.crops && t.crops[crop.id] && t.crops[crop.id].name) ||
+      (crop.names && crop.names[appState.lang]) ||
+      (crop.names && crop.names.en) ||
+      crop.id;
+    opt.textContent =
+      crop.id === topId && t && t.stage2_top_match_suffix
+        ? `${cropName} (${t.stage2_top_match_suffix})`
+        : cropName;
+    sel.appendChild(opt);
+  });
+
+  if (activeCrop) sel.value = activeCrop.id;
+}
+
+function getLocalizedStage2Speech(cropName, cal, irrig, t) {
+  const dayText =
+    cal.daysSinceSowing < 0
+      ? formatTemplate(t.stage2_day_before_tpl, { days: Math.abs(cal.daysSinceSowing) })
+      : formatTemplate(t.stage2_day_elapsed_tpl, { days: cal.daysSinceSowing });
+
+  let stageDesc = '';
+  if (cal.currentStage) {
+    stageDesc = cal.currentStage.title;
+  } else if (cal.phaseStatus === 'pre_sowing') {
+    stageDesc = t.stage2_phase_pre_sowing;
+  } else if (cal.phaseStatus === 'harvest_window') {
+    stageDesc = t.stage2_phase_harvest_ready;
+  } else if (cal.nextStage) {
+    stageDesc = formatTemplate(t.stage2_phase_between_tpl, {
+      stage: cal.nextStage.title,
+      day: cal.nextStage.startDay
+    });
+  }
+
+  let irrigSummary = t.stage2_irrig_msg_unavailable;
+  if (irrig.weatherAction === 'hold_rain_expected') {
+    irrigSummary = formatTemplate(t.stage2_irrig_msg_hold, {
+      rain: irrig.totalRain7d,
+      threshold: irrig.thresholdMm
+    });
+  } else if (irrig.weatherAction === 'irrigate_dry_spell') {
+    irrigSummary = formatTemplate(t.stage2_irrig_msg_dry, {
+      rain: irrig.totalRain7d
+    });
+  } else if (irrig.weatherAction === 'monitor_normal') {
+    irrigSummary = formatTemplate(t.stage2_irrig_msg_normal, {
+      rain: irrig.totalRain7d
+    });
+  }
+
+  return formatTemplate(t.stage2_speech_tpl, {
+    crop: cropName,
+    day: dayText,
+    stage: stageDesc,
+    irrigation: irrigSummary
+  });
+}
+
+function renderStage2() {
+  const t = getLangPack();
+  const crop = resolveStage2Crop();
+  if (!t || !crop) return;
+
+  populateStage2CropSelect(t);
+
+  const sowInput = document.getElementById('stage2-sowing-date');
+  if (sowInput && sowInput.value !== appState.sowingDate) {
+    sowInput.value = appState.sowingDate;
+  }
+
+  const cropName =
+    (t.crops && t.crops[crop.id] && t.crops[crop.id].name) ||
+    (crop.names && crop.names[appState.lang]) ||
+    (crop.names && crop.names.en) ||
+    crop.id;
+
+  const cal = computeGrowthCalendar(crop.id, appState.sowingDate, CALENDAR_DATA, getTodayISO());
+  const irrig = evaluateIrrigationAdvice({
+    crop,
+    irrigationData: IRRIGATION_DATA,
+    irrigationMethod: appState.irrigationMethod,
+    soilType: appState.soil,
+    daysSinceSowing: cal.daysSinceSowing,
+    weatherForecast: appState.weatherForecast,
+    weatherMode: appState.weatherMode
+  });
+  const shcReport = interpretSoilHealth(appState.soilHealthCard, appState.soil);
+  const symReport = evaluateSymptomChecklist(
+    appState.stage2.selectedSymptoms,
+    DISEASES_DATA,
+    shcReport
+  );
+
+  // Day Tracker summary
+  const dayBadgeEl = document.getElementById('stage2-day-badge');
+  const stageNameEl = document.getElementById('stage2-current-stage-name');
+  if (dayBadgeEl) {
+    dayBadgeEl.textContent =
+      cal.daysSinceSowing < 0
+        ? formatTemplate(t.stage2_day_before_tpl, { days: Math.abs(cal.daysSinceSowing) })
+        : formatTemplate(t.stage2_day_elapsed_tpl, { days: cal.daysSinceSowing });
+  }
+  if (stageNameEl) {
+    if (cal.currentStage) {
+      stageNameEl.textContent = formatTemplate(t.stage2_phase_current_tpl, {
+        stage: cal.currentStage.title
+      });
+    } else if (cal.phaseStatus === 'pre_sowing') {
+      stageNameEl.textContent = t.stage2_phase_pre_sowing;
+    } else if (cal.phaseStatus === 'harvest_window') {
+      stageNameEl.textContent = t.stage2_phase_harvest_ready;
+    } else if (cal.nextStage) {
+      stageNameEl.textContent = formatTemplate(t.stage2_phase_between_tpl, {
+        stage: cal.nextStage.title,
+        day: cal.nextStage.startDay
+      });
+    } else {
+      stageNameEl.textContent = '—';
+    }
+  }
+
+  // Growth Calendar Card
+  const calTypeTag = document.getElementById('stage2-cal-type-tag');
+  if (calTypeTag) {
+    calTypeTag.textContent = cal.isFallbackSchedule
+      ? t.stage2_cal_tag_generic
+      : formatTemplate(t.stage2_cal_tag_crop, { crop: cropName });
+    calTypeTag.className = 'status-tag is-cached';
+  }
+
+  const calProgressEl = document.getElementById('stage2-calendar-progress');
+  if (calProgressEl) {
+    const startLabel = formatShortLocalDate(cal.sowingDateISO, appState.lang);
+    const lastStage = cal.stages[cal.stages.length - 1];
+    const endLabel = lastStage ? formatShortLocalDate(lastStage.endDateISO, appState.lang) : '—';
+    calProgressEl.innerHTML = `
+      <div class="stage2-progress-head">
+        <span>${escapeHtml(formatTemplate(t.stage2_cal_progress_tpl, { pct: cal.progressPct }))}</span>
+        <span>${escapeHtml(startLabel)} → ${escapeHtml(endLabel)}</span>
+      </div>
+      <div class="stage2-progress-track" role="progressbar" aria-valuenow="${cal.progressPct}" aria-valuemin="0" aria-valuemax="100">
+        <div class="stage2-progress-fill" style="width: ${cal.progressPct}%;"></div>
+      </div>
+    `;
+  }
+
+  const calListEl = document.getElementById('stage2-calendar-stages');
+  if (calListEl) {
+    calListEl.innerHTML = cal.stages
+      .map((st) => {
+        const statusClass =
+          st.status === 'current' ? 'is-current' : st.status === 'done' ? 'is-done' : '';
+        const statusTagClass =
+          st.status === 'current'
+            ? 'is-live'
+            : st.status === 'done'
+            ? 'is-verified'
+            : '';
+        const statusLabel =
+          (t.stage2_stage_statuses && t.stage2_stage_statuses[st.status]) || st.status;
+        const dateRange = `${formatShortLocalDate(st.startDateISO, appState.lang)} – ${formatShortLocalDate(st.endDateISO, appState.lang)}`;
+        const dayRange = formatTemplate(t.detail_stage_day_tpl, {
+          start: st.startDay,
+          end: st.endDay
+        });
+
+        return `
+          <div class="stage2-stage-row ${statusClass}" role="listitem">
+            <div class="stage2-stage-main">
+              <span class="stage2-stage-title">${escapeHtml(st.title)}</span>
+              <span class="field-hint">${escapeHtml(dayRange)} · ${escapeHtml(dateRange)}</span>
+            </div>
+            <div class="stage2-stage-meta">
+              <span class="status-tag ${statusTagClass}">${escapeHtml(statusLabel)}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  // Irrigation Advisor Card
+  const irrigTagEl = document.getElementById('stage2-irrig-weather-tag');
+  if (irrigTagEl) {
+    if (irrig.weatherMode === 'live') {
+      irrigTagEl.textContent = t.source_chip_live;
+      irrigTagEl.className = 'status-tag is-live';
+    } else if (irrig.weatherMode === 'cached') {
+      irrigTagEl.textContent = t.source_chip_cached;
+      irrigTagEl.className = 'status-tag is-cached';
+    } else {
+      irrigTagEl.textContent = t.source_chip_unavailable;
+      irrigTagEl.className = 'status-tag';
+    }
+  }
+
+  const irrigDecisionEl = document.getElementById('stage2-irrig-decision');
+  if (irrigDecisionEl) {
+    let badgeText = t.stage2_irrig_badge_monitor;
+    let badgeClass = 'is-sow';
+    let msgText = '';
+
+    if (irrig.weatherAction === 'hold_rain_expected') {
+      badgeText = t.stage2_irrig_badge_hold;
+      badgeClass = 'is-sow';
+      msgText = formatTemplate(t.stage2_irrig_msg_hold, {
+        rain: irrig.totalRain7d,
+        threshold: irrig.thresholdMm
+      });
+    } else if (irrig.weatherAction === 'irrigate_dry_spell') {
+      badgeText = t.stage2_irrig_badge_dry;
+      badgeClass = 'is-wait';
+      msgText = formatTemplate(t.stage2_irrig_msg_dry, {
+        rain: irrig.totalRain7d
+      });
+    } else if (irrig.weatherAction === 'monitor_normal') {
+      badgeText = t.stage2_irrig_badge_monitor;
+      badgeClass = 'is-sow';
+      msgText = formatTemplate(t.stage2_irrig_msg_normal, {
+        rain: irrig.totalRain7d
+      });
+    } else {
+      badgeText = t.source_chip_unavailable;
+      badgeClass = 'is-wait';
+      msgText = t.stage2_irrig_msg_unavailable;
+    }
+
+    const heatNote = irrig.highHeatStress
+      ? `<p class="sow-warning">${escapeHtml(
+          formatTemplate(t.stage2_irrig_heat_note, { temp: irrig.maxTemp7d })
+        )}</p>`
+      : '';
+
+    irrigDecisionEl.innerHTML = `
+      <div class="sow-advisory-top">
+        <span class="dash-label">${escapeHtml(t.stage2_irrig_decision_label)}</span>
+        <span class="sow-badge ${badgeClass}">${escapeHtml(badgeText)}</span>
+      </div>
+      <p class="sow-reason">${escapeHtml(msgText)}</p>
+      ${heatNote}
+    `;
+  }
+
+  const irrigDetailsEl = document.getElementById('stage2-irrig-details');
+  if (irrigDetailsEl) {
+    const activeStageLabel =
+      (t.detail_irrigation_stages && t.detail_irrigation_stages[irrig.irrigationStage]) ||
+      irrig.irrigationStage;
+    const soilLabel = (t.soils && t.soils[appState.soil]) || appState.soil;
+    const soilNote =
+      irrig.soilRetentionType === 'high_retention'
+        ? formatTemplate(t.stage2_irrig_soil_heavy, { soil: soilLabel })
+        : irrig.soilRetentionType === 'fast_draining'
+        ? formatTemplate(t.stage2_irrig_soil_light, { soil: soilLabel })
+        : formatTemplate(t.stage2_irrig_soil_balanced, { soil: soilLabel });
+
+    const dripNote = irrig.dripMethodMismatch
+      ? `<p class="sow-warning">${escapeHtml(
+          formatTemplate(t.stage2_irrig_drip_mismatch, { crop: cropName })
+        )}</p>`
+      : irrig.dripStatus === 'suitable'
+      ? `<span><strong>${escapeHtml(t.detail_irrigation_drip_yes)}</strong></span>`
+      : irrig.dripStatus === 'basin_preferred'
+      ? `<span><strong>${escapeHtml(t.detail_irrigation_drip_no)}</strong></span>`
+      : '';
+
+    const practices = irrig.waterSavingPractices.length
+      ? `<span><strong>${escapeHtml(t.detail_irrigation_practices_label)}</strong> ${escapeHtml(
+          irrig.waterSavingPractices.join(' · ')
+        )}</span>`
+      : '';
+
+    irrigDetailsEl.innerHTML = `
+      <div class="intel-head">
+        <span class="intel-title">${escapeHtml(
+          formatTemplate(t.stage2_irrig_active_stage_tpl, { stage: activeStageLabel })
+        )}</span>
+      </div>
+      <div class="intel-kv-list">
+        <span>${escapeHtml(soilNote)}</span>
+        ${dripNote}
+        ${practices}
+      </div>
+    `;
+  }
+
+  const irrigStagesEl = document.getElementById('stage2-irrig-stages');
+  if (irrigStagesEl) {
+    const waterLabel = (t.water_levels && t.water_levels[crop.waterNeed]) || String(crop.waterNeed);
+    if (irrig.stages) {
+      irrigStagesEl.innerHTML = Object.entries(irrig.stages)
+        .map(([k, desc]) => {
+          const sLabel = (t.detail_irrigation_stages && t.detail_irrigation_stages[k]) || k;
+          const isCurrent = k === irrig.irrigationStage;
+          return `<span>${isCurrent ? '▶ ' : ''}<strong>${escapeHtml(sLabel)}:</strong> ${escapeHtml(desc)}</span>`;
+        })
+        .join('');
+    } else {
+      irrigStagesEl.innerHTML = `<p class="field-hint">${escapeHtml(
+        formatTemplate(t.detail_irrigation_generic, { water: waterLabel })
+      )}</p>`;
+    }
+  }
+
+  // Safe Symptom Checklist
+  document.querySelectorAll('#stage2-symptom-form .symptom-checkbox').forEach((cb) => {
+    cb.checked = appState.stage2.selectedSymptoms.includes(cb.value);
+  });
+
+  const symResultsEl = document.getElementById('stage2-symptom-results');
+  if (symResultsEl) {
+    if (symReport.selectedCount === 0) {
+      symResultsEl.innerHTML = `<p class="field-hint">${escapeHtml(t.stage2_sym_none_selected)}</p>`;
+    } else {
+      symResultsEl.innerHTML = symReport.findings
+        .map((finding) => {
+          const symPack =
+            (t.stage2_sym_guides && t.stage2_sym_guides[finding.symptomId]) || {};
+          const title = symPack.title || finding.symptomId;
+          const causes = Array.isArray(symPack.causes) ? symPack.causes : [];
+          const steps = Array.isArray(symPack.steps) ? symPack.steps : [];
+
+          let soilNoteHtml = '';
+          if (finding.soilCrossNote === 'low_n_or_oc') {
+            soilNoteHtml = `<p class="sow-warning">${escapeHtml(t.stage2_sym_shc_low_n)}</p>`;
+          } else if (finding.soilCrossNote === 'ph_imbalance') {
+            soilNoteHtml = `<p class="sow-warning">${escapeHtml(t.stage2_sym_shc_ph)}</p>`;
+          }
+
+          return `
+            <div class="stage2-finding-card">
+              <div class="intel-head">
+                <span class="intel-title">${escapeHtml(title)}</span>
+                <span class="status-tag">${escapeHtml(t.status_sample)}</span>
+              </div>
+              ${
+                causes.length
+                  ? `<div class="intel-kv-list"><strong>${escapeHtml(
+                      t.stage2_sym_causes_label
+                    )}</strong> ${escapeHtml(causes.join(' · '))}</div>`
+                  : ''
+              }
+              ${soilNoteHtml}
+              ${
+                steps.length
+                  ? `<div>
+                      <strong class="shc-mini-label">${escapeHtml(t.stage2_sym_steps_label)}</strong>
+                      <ul class="stage2-finding-list">
+                        ${steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}
+                      </ul>
+                    </div>`
+                  : ''
+              }
+            </div>
+          `;
+        })
+        .join('');
+    }
+  }
+
+  // Listen button visibility & handler
+  const listenBtn = document.getElementById('stage2-listen-btn');
+  if (listenBtn) {
+    const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
+    const hasVoice = Boolean(getVoiceForSpeechLang(speechLang));
+    listenBtn.hidden = !hasVoice;
+    listenBtn.onclick = () => {
+      speakText(getLocalizedStage2Speech(cropName, cal, irrig, t), null);
+    };
+  }
+}
+
+/* ==========================================================================
+   9E. PHASE 3: STAGE 3 (BEFORE HARVEST) & STAGE 4 (AFTER HARVEST)
+   ========================================================================== */
+function getActiveDailyMarketRecordsForCrop(crop) {
+  if (!crop) return [];
+  const entry = appState.marketDataByCrop && appState.marketDataByCrop[crop.id];
+  if (entry && Array.isArray(entry.dailyRecords) && entry.dailyRecords.length > 0) {
+    return entry.dailyRecords;
+  }
+  const boardCrop = resolveCropByQuery(appState.mandiBoard.commodity);
+  if (
+    boardCrop &&
+    boardCrop.id === crop.id &&
+    Array.isArray(appState.mandiBoard.records) &&
+    appState.mandiBoard.records.length > 0
+  ) {
+    return appState.mandiBoard.records;
+  }
+  return [];
+}
+
+function populateStage3CropSelect(t) {
+  const sel = document.getElementById('stage3-crop-select');
+  if (!sel || !CROPS.length) return;
+
+  const activeCrop = resolveStage2Crop();
+  const topId =
+    appState.recommendations && appState.recommendations[0] && appState.recommendations[0].crop
+      ? appState.recommendations[0].crop.id
+      : '';
+
+  sel.innerHTML = '';
+  CROPS.forEach((crop) => {
+    const opt = document.createElement('option');
+    opt.value = crop.id;
+    const cropName =
+      (t && t.crops && t.crops[crop.id] && t.crops[crop.id].name) ||
+      (crop.names && crop.names[appState.lang]) ||
+      (crop.names && crop.names.en) ||
+      crop.id;
+    opt.textContent =
+      crop.id === topId && t && t.stage2_top_match_suffix
+        ? `${cropName} (${t.stage2_top_match_suffix})`
+        : cropName;
+    sel.appendChild(opt);
+  });
+
+  if (activeCrop) sel.value = activeCrop.id;
+}
+
+async function fetchStage3NearbyApmcForCrop(crop) {
+  if (!crop) return;
+  const apiBase = getMarketApiBase();
+  const stateName = getStateDisplayName(appState.state);
+  const commodityName = (crop.names && crop.names.en) || crop.id;
+
+  if (apiBase === null || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    renderStage3();
+    renderStage4();
+    return;
+  }
+
+  try {
+    const qp = new URLSearchParams({ state: stateName, commodity: commodityName, limit: '20' });
+    const r = await fetch(`${apiBase}/api/markets/prices?${qp.toString()}`, { cache: 'no-cache' });
+    const j = await r.json().catch(() => null);
+    if (r.ok && j && Array.isArray(j.records)) {
+      const prev = appState.marketDataByCrop[crop.id] || {
+        dailyRecords: [],
+        historyRecords: [],
+        dailyStatus: 'unavailable',
+        historyStatus: 'unavailable'
+      };
+      appState.marketDataByCrop[crop.id] = {
+        ...prev,
+        dailyRecords: j.records,
+        dailyStatus: j.data_status || prev.dailyStatus
+      };
+    }
+  } catch (_) {}
+
+  renderStage3();
+  renderStage4();
+}
+
+function renderStage3() {
+  const t = getLangPack();
+  const crop = resolveStage2Crop();
+  if (!t || !crop) return;
+
+  populateStage3CropSelect(t);
+
+  const cropName =
+    (t.crops && t.crops[crop.id] && t.crops[crop.id].name) ||
+    (crop.names && crop.names[appState.lang]) ||
+    (crop.names && crop.names.en) ||
+    crop.id;
+
+  const readiness = evaluateHarvestReadiness({
+    crop,
+    sowingDateISO: appState.sowingDate,
+    weatherForecast: appState.weatherForecast,
+    weatherMode: appState.weatherMode,
+    referenceDateISO: getTodayISO()
+  });
+
+  const records = getActiveDailyMarketRecordsForCrop(crop);
+  const marketSummary = summarizeNearbyMarketOptions({ records, crop });
+
+  // Harvest Window header badge
+  const badgeEl = document.getElementById('stage3-harvest-badge');
+  const windowLabelEl = document.getElementById('stage3-harvest-window-label');
+  if (badgeEl) {
+    if (readiness.readinessStatus === 'not_sown_yet') {
+      badgeEl.textContent = formatTemplate(t.stage2_day_before_tpl, {
+        days: Math.abs(readiness.daysSinceSowing)
+      });
+    } else if (readiness.readinessStatus === 'in_harvest_window') {
+      badgeEl.textContent = t.stage3_badge_ready_window;
+    } else if (readiness.readinessStatus === 'overdue_check') {
+      badgeEl.textContent = t.stage3_badge_overdue;
+    } else if (readiness.readinessStatus === 'approaching_window') {
+      badgeEl.textContent = formatTemplate(t.stage3_badge_days_left_tpl, {
+        days: readiness.daysToWindowStart
+      });
+    } else {
+      badgeEl.textContent = formatTemplate(t.stage3_badge_days_left_tpl, {
+        days: readiness.daysToWindowStart
+      });
+    }
+  }
+  if (windowLabelEl) {
+    windowLabelEl.textContent = formatTemplate(t.stage3_window_dates_tpl, {
+      start: formatShortLocalDate(readiness.windowStartISO, appState.lang),
+      expected: formatShortLocalDate(readiness.expectedISO, appState.lang),
+      end: formatShortLocalDate(readiness.windowEndISO, appState.lang)
+    });
+  }
+
+  // Drying Weather tag & card
+  const wTag = document.getElementById('stage3-weather-tag');
+  if (wTag) {
+    if (readiness.weatherMode === 'live') {
+      wTag.textContent = t.source_chip_live;
+      wTag.className = 'status-tag is-live';
+    } else if (readiness.weatherMode === 'cached') {
+      wTag.textContent = t.source_chip_cached;
+      wTag.className = 'status-tag is-cached';
+    } else {
+      wTag.textContent = t.source_chip_unavailable;
+      wTag.className = 'status-tag';
+    }
+  }
+
+  const wBox = document.getElementById('stage3-weather-window');
+  let weatherSpeechText = t.stage3_weather_unavail;
+  if (wBox) {
+    let wBadge = t.source_chip_unavailable;
+    let wClass = 'is-wait';
+    let wReason = t.stage3_weather_unavail;
+
+    if (readiness.weatherStatus === 'dry_favorable') {
+      wBadge = t.stage3_weather_dry_badge;
+      wClass = 'is-sow';
+      wReason = formatTemplate(t.stage3_weather_dry_msg, { rain: readiness.totalRain7d });
+    } else if (readiness.weatherStatus === 'rain_delay_risk') {
+      wBadge = t.stage3_weather_rain_badge;
+      wClass = 'is-wait';
+      wReason = formatTemplate(t.stage3_weather_rain_msg, {
+        rain: readiness.totalRain7d,
+        maxRain: readiness.maxDailyRain
+      });
+    } else if (readiness.weatherStatus === 'moderate_watch') {
+      wBadge = t.stage3_weather_mod_badge;
+      wClass = 'is-sow';
+      wReason = formatTemplate(t.stage3_weather_mod_msg, { rain: readiness.totalRain7d });
+    }
+    weatherSpeechText = wReason;
+
+    wBox.innerHTML = `
+      <div class="sow-advisory-top">
+        <span class="dash-label">${escapeHtml(t.stage3_weather_window_label)}</span>
+        <span class="sow-badge ${wClass}">${escapeHtml(wBadge)}</span>
+      </div>
+      <p class="sow-reason">${escapeHtml(wReason)}</p>
+    `;
+  }
+
+  const matBox = document.getElementById('stage3-maturity-checklist');
+  if (matBox) {
+    const signs =
+      (t.stage3_maturity_signs && t.stage3_maturity_signs[crop.id]) ||
+      (t.stage3_maturity_signs && t.stage3_maturity_signs.default) ||
+      [];
+    matBox.innerHTML = `
+      <div class="intel-head">
+        <span class="intel-title">${escapeHtml(
+          formatTemplate(t.stage3_maturity_heading_tpl, { crop: cropName })
+        )}</span>
+      </div>
+      <ul class="stage2-finding-list">
+        ${signs.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}
+      </ul>
+      <p class="field-hint">${escapeHtml(t.stage3_storage_note)}</p>
+    `;
+  }
+
+  // MSP & Nearby APMC summary
+  const mspStrip = document.getElementById('stage3-msp-summary');
+  if (mspStrip) {
+    const mspText =
+      marketSummary.mspValue && marketSummary.mspValue > 0
+        ? formatTemplate(t.stage3_msp_val_tpl, {
+            msp: formatINR(marketSummary.mspValue),
+            year: marketSummary.mspYear
+          })
+        : t.msp_none_crop;
+    mspStrip.innerHTML = `
+      <span class="status-tag is-verified">${escapeHtml(t.mandi_msp_badge)}</span>
+      <span class="mandi-msp-text">${escapeHtml(mspText)}</span>
+    `;
+  }
+
+  const mktBox = document.getElementById('stage3-market-compare');
+  if (mktBox) {
+    if (!marketSummary.hasMarketRecords) {
+      mktBox.innerHTML = `
+        <p class="field-hint">${escapeHtml(
+          formatTemplate(t.stage3_market_unavailable, { crop: cropName })
+        )}</p>
+      `;
+    } else {
+      let mspGapHtml = '';
+      if (marketSummary.vsMspINR !== null) {
+        if (marketSummary.vsMspINR >= 0) {
+          mspGapHtml = `<span class="crop-risk-ok">${escapeHtml(
+            formatTemplate(t.stage3_above_msp_tpl, {
+              diff: formatINR(marketSummary.vsMspINR)
+            })
+          )}</span>`;
+        } else {
+          mspGapHtml = `<span class="sow-warning">${escapeHtml(
+            formatTemplate(t.stage3_below_msp_tpl, {
+              diff: formatINR(Math.abs(marketSummary.vsMspINR))
+            })
+          )}</span>`;
+        }
+      }
+
+      const rowsHtml = marketSummary.sortedMarkets
+        .slice(0, 5)
+        .map((m) => {
+          const statusLabel = m.is_delayed ? t.status_delayed : t.status_live;
+          const statusClass = m.is_delayed ? 'is-delayed' : 'is-live';
+          return `
+            <div class="stage3-market-row">
+              <div>
+                <strong>${escapeHtml(m.market)}</strong>${m.district ? ` (${escapeHtml(m.district)})` : ''}
+                <div class="field-hint">${escapeHtml(m.reporting_date || '—')} · ${escapeHtml(m.source)}</div>
+              </div>
+              <div class="stage2-stage-meta">
+                <strong>${formatINR(m.modal_price)}/qtl</strong>
+                <span class="status-tag ${statusClass}">${escapeHtml(statusLabel)}</span>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      mktBox.innerHTML = `
+        <div class="intel-head">
+          <span class="intel-title">${escapeHtml(
+            formatTemplate(t.stage3_best_market_tpl, {
+              market: marketSummary.bestMarket.market,
+              price: formatINR(marketSummary.bestMarket.modal_price)
+            })
+          )}</span>
+          ${
+            marketSummary.marketCount >= 2
+              ? `<span class="status-tag">${escapeHtml(
+                  formatTemplate(t.stage3_spread_tpl, {
+                    spread: formatINR(marketSummary.spreadINR)
+                  })
+                )}</span>`
+              : ''
+          }
+        </div>
+        ${mspGapHtml}
+        <div class="stage3-market-list">${rowsHtml}</div>
+      `;
+    }
+  }
+
+  const listenBtn = document.getElementById('stage3-listen-btn');
+  if (listenBtn) {
+    const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
+    const hasVoice = Boolean(getVoiceForSpeechLang(speechLang));
+    listenBtn.hidden = !hasVoice;
+    listenBtn.onclick = () => {
+      const mktSpeech = marketSummary.hasMarketRecords
+        ? formatTemplate(t.stage3_best_market_tpl, {
+            market: marketSummary.bestMarket.market,
+            price: formatINR(marketSummary.bestMarket.modal_price)
+          })
+        : formatTemplate(t.stage3_market_unavailable, { crop: cropName });
+      const text = formatTemplate(t.stage3_speech_tpl, {
+        crop: cropName,
+        window: badgeEl ? badgeEl.textContent : '',
+        weather: weatherSpeechText,
+        market: mktSpeech
+      });
+      speakText(text, null);
+    };
+  }
+}
+
+function renderStage4() {
+  const t = getLangPack();
+  const crop = resolveStage2Crop();
+  if (!t || !crop) return;
+
+  const cropName =
+    (t.crops && t.crops[crop.id] && t.crops[crop.id].name) ||
+    (crop.names && crop.names[appState.lang]) ||
+    (crop.names && crop.names.en) ||
+    crop.id;
+
+  const records = getActiveDailyMarketRecordsForCrop(crop);
+  const marketSummary = summarizeNearbyMarketOptions({ records, crop });
+  const mspVal = crop.mspINR && crop.mspINR.value ? Number(crop.mspINR.value) : null;
+
+  // Optional 1-tap Govt MSP button
+  const useMspBtn = document.getElementById('stage4-use-msp-btn');
+  const priceInput = document.getElementById('stage4-price-qtl');
+  if (useMspBtn) {
+    if (mspVal && mspVal > 0) {
+      useMspBtn.textContent = formatTemplate(t.stage4_use_msp_btn_tpl, {
+        msp: formatINR(mspVal)
+      });
+      useMspBtn.hidden = false;
+      useMspBtn.onclick = () => {
+        appState.stage4.priceQtl = mspVal;
+        if (priceInput) priceInput.value = String(mspVal);
+        saveFarmerProfile();
+        renderStage4();
+      };
+    } else {
+      useMspBtn.hidden = true;
+    }
+  }
+
+  // Populate placeholder from verified APMC rate if available
+  if (priceInput) {
+    priceInput.placeholder =
+      marketSummary.bestMarket && marketSummary.bestMarket.modal_price
+        ? String(marketSummary.bestMarket.modal_price)
+        : mspVal
+        ? String(mspVal)
+        : 'e.g. 3400';
+  }
+
+  const effectiveRate =
+    appState.stage4.priceQtl !== '' && Number(appState.stage4.priceQtl) > 0
+      ? Number(appState.stage4.priceQtl)
+      : marketSummary.bestMarket && marketSummary.bestMarket.modal_price
+      ? Number(marketSummary.bestMarket.modal_price)
+      : 0;
+
+  const netCalc = calculateNetSaleComparison({
+    quantityQtl: appState.stage4.qtyQtl,
+    pricePerQtl: effectiveRate,
+    transportCostINR: appState.stage4.transportINR,
+    mandiFeeINR: appState.stage4.feesINR,
+    storageCostINR: appState.stage4.storageINR,
+    markets: marketSummary.sortedMarkets
+  });
+
+  const netBox = document.getElementById('stage4-net-results');
+  if (netBox) {
+    if (!netCalc.hasValidInputs) {
+      netBox.innerHTML = `<p class="field-hint">${escapeHtml(t.stage4_enter_rate_prompt)}</p>`;
+    } else {
+      const rateSourceNote =
+        appState.stage4.priceQtl !== '' && Number(appState.stage4.priceQtl) > 0
+          ? t.stage4_rate_source_entered
+          : formatTemplate(t.stage4_rate_source_apmc_tpl, {
+              market: marketSummary.bestMarket ? marketSummary.bestMarket.market : ''
+            });
+
+      netBox.innerHTML = `
+        <p class="field-hint">${escapeHtml(rateSourceNote)}</p>
+        <div class="stage4-net-summary">
+          <div class="stage4-net-metric">
+            <span class="shc-mini-label">${escapeHtml(t.stage4_gross_label)}</span>
+            <strong>${formatINR(netCalc.grossRevenueINR)}</strong>
+          </div>
+          <div class="stage4-net-metric">
+            <span class="shc-mini-label">${escapeHtml(t.stage4_costs_label)}</span>
+            <strong>− ${formatINR(netCalc.totalPostHarvestCostINR)}</strong>
+          </div>
+          <div class="stage4-net-metric is-highlight">
+            <span class="shc-mini-label">${escapeHtml(t.stage4_net_label)}</span>
+            <strong>${formatINR(netCalc.netProceedsINR)}</strong>
+            <span class="field-hint">${escapeHtml(
+              formatTemplate(t.stage4_net_per_qtl_tpl, {
+                rate: formatINR(netCalc.netPerQtlINR)
+              })
+            )}</span>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  const mktNetWrap = document.getElementById('stage4-market-net-table');
+  if (mktNetWrap) {
+    if (netCalc.marketComparisons.length > 0 && netCalc.quantityQtl > 0) {
+      mktNetWrap.innerHTML = `
+        <strong class="shc-mini-label">${escapeHtml(
+          formatTemplate(t.stage4_market_net_heading_tpl, { qty: netCalc.quantityQtl })
+        )}</strong>
+        ${netCalc.marketComparisons
+          .map(
+            (mc) => `
+          <div class="stage3-market-row">
+            <span><strong>${escapeHtml(mc.market)}</strong> (${formatINR(mc.modal_price)}/qtl)</span>
+            <strong>${formatINR(mc.netProceedsINR)} ${escapeHtml(t.stage4_net_short)}</strong>
+          </div>`
+          )
+          .join('')}
+      `;
+      mktNetWrap.hidden = false;
+    } else {
+      mktNetWrap.hidden = true;
+      mktNetWrap.innerHTML = '';
+    }
+  }
+
+  // Government Support Schemes
+  const schemesBox = document.getElementById('stage4-schemes-list');
+  if (schemesBox) {
+    const filtered = filterRelevantSchemes(SCHEMES_DATA, {
+      stateKey: appState.state,
+      farmerCategory: appState.stage4.farmerCategory
+    });
+
+    schemesBox.innerHTML = filtered.schemes
+      .map((sch) => {
+        const sLoc = (t.stage4_scheme_items && t.stage4_scheme_items[sch.id]) || {};
+        const name = sLoc.name || sch.name;
+        const benefit = sLoc.benefit || sch.benefit;
+        const eligibility = sLoc.eligibility || sch.eligibility;
+        const docs = Array.isArray(sLoc.documents) ? sLoc.documents : sch.documents || [];
+        const apply = sLoc.howToApply || sch.howToApply;
+        return `
+          <article class="stage4-scheme-card">
+            <div class="intel-head">
+              <span class="stage4-scheme-title">${escapeHtml(name)}</span>
+              <span class="status-tag is-unverified">${escapeHtml(t.stage4_schemes_verify_tag)}</span>
+            </div>
+            <p class="stage4-scheme-meta"><strong>${escapeHtml(t.stage4_scheme_benefit_label)}</strong> ${escapeHtml(benefit)}</p>
+            <p class="stage4-scheme-meta"><strong>${escapeHtml(t.stage4_scheme_elig_label)}</strong> ${escapeHtml(eligibility)}</p>
+            <p class="field-hint"><strong>${escapeHtml(t.stage4_scheme_docs_label)}</strong> ${escapeHtml(docs.join(', '))}</p>
+            <p class="field-hint">${escapeHtml(apply)}</p>
+            <div>
+              <a href="${escapeHtml(sch.officialUrl)}" target="_blank" rel="noopener noreferrer" class="text-link">
+                ${escapeHtml(t.stage4_scheme_visit_portal)} (${escapeHtml(sch.officialUrl.replace(/^https?:\/\//, '').replace(/\/$/, ''))}) ↗
+              </a>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+  }
+
+  const listenBtn = document.getElementById('stage4-listen-btn');
+  if (listenBtn) {
+    const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
+    const hasVoice = Boolean(getVoiceForSpeechLang(speechLang));
+    listenBtn.hidden = !hasVoice;
+    listenBtn.onclick = () => {
+      const calcText = netCalc.hasValidInputs
+        ? formatTemplate(t.stage4_speech_net_tpl, {
+            qty: netCalc.quantityQtl,
+            gross: formatINR(netCalc.grossRevenueINR),
+            costs: formatINR(netCalc.totalPostHarvestCostINR),
+            net: formatINR(netCalc.netProceedsINR)
+          })
+        : t.stage4_enter_rate_prompt;
+      const text = formatTemplate(t.stage4_speech_tpl, {
+        crop: cropName,
+        calc: calcText
+      });
+      speakText(text, null);
+    };
+  }
+}
+
 async function initApp() {
   initOfflineSupport();
   initLanguageSwitcher();
@@ -2287,6 +4347,17 @@ async function initApp() {
   if (sourceDialog) {
     sourceDialog.addEventListener('click', (e) => {
       if (e.target === sourceDialog) closeSourceDialog();
+    });
+  }
+
+  const cropDetailDialog = document.getElementById('crop-detail-dialog');
+  const cropDetailCloseX = document.getElementById('crop-detail-close-x');
+  const cropDetailCloseBtn = document.getElementById('crop-detail-close-btn');
+  if (cropDetailCloseX) cropDetailCloseX.addEventListener('click', closeCropDetailDialog);
+  if (cropDetailCloseBtn) cropDetailCloseBtn.addEventListener('click', closeCropDetailDialog);
+  if (cropDetailDialog) {
+    cropDetailDialog.addEventListener('click', (e) => {
+      if (e.target === cropDetailDialog) closeCropDetailDialog();
     });
   }
 
@@ -2317,6 +4388,12 @@ async function initApp() {
       updateDashboardSummary();
       runRecommendation(false, false);
       fetchWeatherForecast();
+      if (appState.state === 'karnataka' && getKarnatakaMandiDistricts().includes(appState.district)) {
+        appState.mandiBoard.district = appState.district;
+        appState.mandiBoard.market = '';
+        populateMandiDistrictSelect();
+        loadMandiDashboard({ compareNearby: false });
+      }
     });
   }
 
@@ -2369,12 +4446,16 @@ async function initApp() {
               loc: forecast.locationLabel
             })
           : t.dash_weather_unavailable;
+      const dashMarketEl = document.getElementById('dash-market-summary');
+      const marketSummaryText =
+        (dashMarketEl && dashMarketEl.textContent && dashMarketEl.textContent.trim()) ||
+        t.dash_market_unavailable;
       const text = formatTemplate(t.dash_speech_tpl, {
         district: appState.district,
         state: (t.states && t.states[appState.state]) || appState.state,
         acres: appState.landSize,
         weather: weatherText,
-        market: t.dash_market_unavailable
+        market: marketSummaryText
       });
       speakText(text, null);
     });
@@ -2451,6 +4532,18 @@ async function initApp() {
     soilSelect.addEventListener('change', (e) => {
       appState.soil = e.target.value;
       saveFarmerProfile();
+      renderSoilHealthInterpreter();
+      renderStage2();
+    });
+  }
+
+  const irrigationSelect = document.getElementById('irrigation-select');
+  if (irrigationSelect) {
+    irrigationSelect.addEventListener('change', (e) => {
+      appState.irrigationMethod = e.target.value;
+      saveFarmerProfile();
+      runRecommendation(false, true);
+      renderStage2();
     });
   }
 
@@ -2511,13 +4604,112 @@ async function initApp() {
 
   // Part 4 Sowing Date, Optional Soil Health Card & Market Refresh controls
   const sowingInput = document.getElementById('sowing-date-input');
+  const stage2SowInput = document.getElementById('stage2-sowing-date');
   if (sowingInput) {
     sowingInput.addEventListener('change', (e) => {
       if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) {
         appState.sowingDate = e.target.value;
+        if (stage2SowInput) stage2SowInput.value = e.target.value;
         saveFarmerProfile();
         runRecommendation(false, true);
+        renderStage2();
+        renderStage3();
       }
+    });
+  }
+
+  // Stage 2 Crop Selector, Sowing Date Sync & Symptom Checkboxes
+  const stage2CropSelect = document.getElementById('stage2-crop-select');
+  const stage3CropSelect = document.getElementById('stage3-crop-select');
+  if (stage2CropSelect) {
+    stage2CropSelect.addEventListener('change', (e) => {
+      appState.stage2.cropId = e.target.value;
+      saveFarmerProfile();
+      renderStage2();
+      renderStage3();
+      renderStage4();
+    });
+  }
+
+  if (stage3CropSelect) {
+    stage3CropSelect.addEventListener('change', (e) => {
+      appState.stage2.cropId = e.target.value;
+      saveFarmerProfile();
+      renderStage2();
+      renderStage3();
+      renderStage4();
+    });
+  }
+
+  if (stage2SowInput) {
+    stage2SowInput.addEventListener('change', (e) => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) {
+        appState.sowingDate = e.target.value;
+        if (sowingInput) sowingInput.value = e.target.value;
+        saveFarmerProfile();
+        runRecommendation(false, true);
+        renderStage2();
+        renderStage3();
+      }
+    });
+  }
+
+  const stage2SymptomForm = document.getElementById('stage2-symptom-form');
+  if (stage2SymptomForm) {
+    stage2SymptomForm.addEventListener('change', () => {
+      const checked = Array.from(
+        stage2SymptomForm.querySelectorAll('.symptom-checkbox:checked')
+      ).map((cb) => cb.value);
+      appState.stage2.selectedSymptoms = checked;
+      saveFarmerProfile();
+      renderStage2();
+    });
+  }
+
+  // Stage 3 Nearby APMC check & full board jump
+  const stage3RefreshApmcBtn = document.getElementById('stage3-refresh-apmc-btn');
+  if (stage3RefreshApmcBtn) {
+    stage3RefreshApmcBtn.addEventListener('click', () => {
+      fetchStage3NearbyApmcForCrop(resolveStage2Crop());
+    });
+  }
+  const stage3OpenMandiLink = document.getElementById('stage3-open-mandi-link');
+  if (stage3OpenMandiLink) {
+    stage3OpenMandiLink.addEventListener('click', () => {
+      const crop = resolveStage2Crop();
+      const cropInput = document.getElementById('mandi-crop-input');
+      if (crop && cropInput) {
+        cropInput.value = (crop.names && crop.names.en) || crop.id;
+        loadMandiDashboard({ compareNearby: true });
+      }
+    });
+  }
+
+  // Stage 4 Net Sale Calculator & Schemes Category Controls
+  [
+    ['stage4-qty-qtl', 'qtyQtl'],
+    ['stage4-price-qtl', 'priceQtl'],
+    ['stage4-transport-inr', 'transportINR'],
+    ['stage4-fees-inr', 'feesINR'],
+    ['stage4-storage-inr', 'storageINR']
+  ].forEach(([elId, fieldKey]) => {
+    const el = document.getElementById(elId);
+    if (el) {
+      el.addEventListener('input', (e) => {
+        const raw = e.target.value;
+        appState.stage4[fieldKey] = raw === '' ? '' : Math.max(0, Number(raw) || 0);
+        saveFarmerProfile();
+        renderStage4();
+      });
+    }
+  });
+
+  const stage4CatSelect = document.getElementById('stage4-category-select');
+  if (stage4CatSelect) {
+    stage4CatSelect.addEventListener('change', (e) => {
+      appState.stage4.farmerCategory = e.target.value;
+      saveFarmerProfile();
+      renderStage4();
     });
   }
 
@@ -2535,13 +4727,17 @@ async function initApp() {
     ['shc-n', 'n'],
     ['shc-p', 'p'],
     ['shc-k', 'k'],
-    ['shc-ph', 'ph']
+    ['shc-ph', 'ph'],
+    ['shc-oc', 'oc']
   ].forEach(([id, key]) => {
     const el = document.getElementById(id);
     if (el) {
       el.addEventListener('input', (e) => {
         appState.soilHealthCard[key] = e.target.value;
         saveFarmerProfile();
+        renderSoilHealthInterpreter();
+        runRecommendation(false, true);
+        renderStage2();
       });
     }
   });
@@ -2562,13 +4758,61 @@ async function initApp() {
     });
   }
 
+  // Mandi Dashboard filters & nearby comparison handlers
+  const mandiForm = document.getElementById('mandi-filter-form');
+  const mandiDistrictSel = document.getElementById('mandi-district-select');
+  const mandiMarketSel = document.getElementById('mandi-market-select');
+  const mandiCompareBtn = document.getElementById('mandi-compare-btn');
+
+  if (mandiForm) {
+    mandiForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      loadMandiDashboard({ compareNearby: false });
+    });
+  }
+  if (mandiDistrictSel) {
+    mandiDistrictSel.addEventListener('change', () => {
+      if (mandiMarketSel) mandiMarketSel.value = '';
+      appState.mandiBoard.market = '';
+      loadMandiDashboard({ compareNearby: false });
+    });
+  }
+  if (mandiMarketSel) {
+    mandiMarketSel.addEventListener('change', () => {
+      loadMandiDashboard({ compareNearby: false });
+    });
+  }
+  if (mandiCompareBtn) {
+    mandiCompareBtn.addEventListener('click', () => {
+      loadMandiDashboard({ compareNearby: true });
+    });
+  }
+
   initVoiceAssistant();
-  await Promise.all([loadCropsData(), loadDistrictsData(), loadMarketConfig()]);
+  await Promise.all([
+    loadCropsData(),
+    loadDistrictsData(),
+    loadMarketConfig(),
+    loadCalendarData(),
+    loadIrrigationData(),
+    loadDiseasesData(),
+    loadSchemesData()
+  ]);
   populateDistrictSelect(appState.state, appState.district);
+  if (appState.state === 'karnataka' && getKarnatakaMandiDistricts().includes(appState.district)) {
+    appState.mandiBoard.district = appState.district;
+  }
+  populateMandiDistrictSelect();
+  renderMandiQuickChips();
   syncFormControlsFromState();
+  renderSoilHealthInterpreter();
   runRecommendation(false, false);
   applyLanguage(appState.lang);
+  renderStage2();
+  renderStage3();
+  renderStage4();
   fetchWeatherForecast();
+  loadMandiDashboard({ compareNearby: false });
 }
 
 if (typeof document !== 'undefined') {

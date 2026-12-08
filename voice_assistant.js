@@ -40,6 +40,24 @@ const INTENT_RULES = [
       'ಬೆಳೆ', 'ಮಣ್ಣು', 'ಜಮೀನು', 'ಭೂಮಿ', 'ಸೂಕ್ತ', 'ಯಾವ ಬೆಳೆ',
       'फसल', 'मिट्टी', 'जमीन', 'ज़मीन', 'सही फसल', 'कौन सी फसल', 'अच्छी फसल'
     ]
+  },
+  {
+    intent: 'harvest',
+    targetSectionId: 'stage-before-harvest',
+    keywords: [
+      'harvest', 'reap', 'dry', 'maturity',
+      'ಕಟಾವು', 'ಒಣಗಿಸು',
+      'कटाई', 'कब काटें', 'सुखाना'
+    ]
+  },
+  {
+    intent: 'schemes',
+    targetSectionId: 'stage-after-harvest',
+    keywords: [
+      'scheme', 'subsidy', 'insurance', 'pm kisan', 'pmfby', 'pm-kisan',
+      'ಯೋಜನೆ', 'ಸಹಾಯಧನ', 'ವಿಮೆ',
+      'योजना', 'सब्सिडी', 'बीमा', 'किसान सम्मान'
+    ]
   }
 ];
 
@@ -170,7 +188,7 @@ export function buildVoiceAssistantAnswer(intent, ctx) {
             : t.msp_none_crop;
         return {
           intent,
-          targetSectionId: 'results',
+          targetSectionId: 'mandi-dashboard',
           text: formatTemplate(t.voice_ans_price_live_tpl, {
             crop: cname,
             modal: formatINR(latest.modal_price),
@@ -193,7 +211,7 @@ export function buildVoiceAssistantAnswer(intent, ctx) {
           : t.msp_none_crop;
       return {
         intent,
-        targetSectionId: 'results',
+        targetSectionId: 'mandi-dashboard',
         text: formatTemplate(t.voice_ans_price_unavail_tpl, {
           crop: cname,
           msp
@@ -203,8 +221,24 @@ export function buildVoiceAssistantAnswer(intent, ctx) {
 
     return {
       intent,
-      targetSectionId: 'results',
+      targetSectionId: 'mandi-dashboard',
       text: t.market_unavailable_notice
+    };
+  }
+
+  if (intent === 'harvest') {
+    return {
+      intent,
+      targetSectionId: 'stage-before-harvest',
+      text: t.voice_ans_harvest_guide || ''
+    };
+  }
+
+  if (intent === 'schemes') {
+    return {
+      intent,
+      targetSectionId: 'stage-after-harvest',
+      text: t.voice_ans_schemes_guide || ''
     };
   }
 
