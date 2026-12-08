@@ -65,11 +65,9 @@
 
       <div id="nav-menu" class="nav-menu">
         <ul class="nav-links">
-          <li><a href="#dashboard" class="nav-link" data-i18n="nav_home">Home</a></li>
-          <li><a href="#stage-before" class="nav-link is-active" data-i18n="nav_stage_before">1. Before Cultivation</a></li>
-          <li><a href="#stage-during" class="nav-link" data-i18n="nav_stage_during">2. During Cultivation</a></li>
-          <li><a href="#stage-before-harvest" class="nav-link" data-i18n="nav_stage_before_harvest">3. Before Harvest</a></li>
-          <li><a href="#stage-after-harvest" class="nav-link" data-i18n="nav_stage_after_harvest">4. After Harvest</a></li>
+          <li><a href="#hero" class="nav-link is-active" data-i18n="nav_home">Home</a></li>
+          <li><a href="#crop-finder-anchor" class="nav-link" data-i18n="nav_cta">Find Crop</a></li>
+          <li><a href="#farm-profile" class="nav-link" data-i18n="nav_my_farm">My Farm</a></li>
         </ul>
 
         <div class="nav-actions">
@@ -78,7 +76,6 @@
             <option value="kn">ಕನ್ನಡ</option>
             <option value="hi">हिन्दी</option>
           </select>
-          <a href="#stage-before" class="btn btn-lime nav-cta" data-i18n="nav_cta">Find Crop</a>
         </div>
       </div>
     </nav>
@@ -91,13 +88,13 @@
     <section id="hero" class="hero-banner" aria-labelledby="hero-title">
       <div class="container hero-inner">
         <p class="hero-eyebrow" data-i18n="hero_eyebrow">AgroGuide – From Seed to Sale</p>
-        <h1 id="hero-title" class="hero-headline" data-i18n="hero_headline">Grow the Right Crop for Your Land</h1>
+        <h1 id="hero-title" class="hero-headline" data-i18n="hero_headline">Your Hard Work Deserves a Better Harvest.</h1>
         <p class="hero-subtitle" data-i18n="hero_subtitle">
-          Simple crop, weather, and market guidance for small and marginal farmers — works offline in your language.
+          Smart crop recommendations and practical farming guidance to help farmers make better decisions.
         </p>
         <div class="hero-actions">
-          <a href="#stage-before" class="btn btn-lime" data-i18n="hero_btn_find">1. Before Cultivation</a>
-          <a href="#dashboard" class="btn btn-outline-light" data-i18n="hero_btn_dashboard">Farm Dashboard</a>
+          <a href="#crop-finder-anchor" class="btn btn-lime" data-i18n="hero_btn_find">Find Crop</a>
+          <a href="#farm-profile" class="btn btn-outline-light" data-i18n="hero_btn_dashboard">My Farm</a>
         </div>
       </div>
     </section>
@@ -136,9 +133,6 @@
           <div class="card dash-card">
             <div class="dash-card-head">
               <span class="dash-label" data-i18n="dash_weather_label">Weather Summary</span>
-              <button type="button" id="dash-weather-chip" class="source-chip" data-source-id="weather" data-i18n="source_chip_unavailable">
-                Unavailable
-              </button>
             </div>
             <p id="dash-weather-summary" class="dash-muted" data-i18n="dash_weather_unavailable">
               Weather forecast could not be loaded right now.
@@ -148,9 +142,6 @@
           <div class="card dash-card">
             <div class="dash-card-head">
               <span class="dash-label" data-i18n="dash_market_label">Latest Mandi Prices</span>
-              <button type="button" id="dash-market-chip" class="source-chip" data-source-id="market" data-i18n="source_chip_unavailable">
-                Unavailable
-              </button>
             </div>
             <p id="dash-market-summary" class="dash-muted" data-i18n="dash_market_unavailable">
               Daily APMC market prices are not connected yet.
@@ -231,33 +222,21 @@
         <h3 class="subsection-title" data-i18n="journey_heading">4 Farming Stages</h3>
         <div class="journey-grid">
           <a href="#stage-before" class="card journey-card is-active-stage">
-            <div class="journey-top">
-              <span class="stage-status is-live" data-i18n="stage_active_badge">Available now</span>
-            </div>
             <h4 class="journey-title" data-i18n="stage1_title">1. Before Cultivation</h4>
             <p class="journey-desc" data-i18n="stage1_desc">Match crops to your soil, season, rainfall, and water supply.</p>
           </a>
 
           <a href="#stage-during" class="card journey-card is-active-stage">
-            <div class="journey-top">
-              <span class="stage-status is-live" data-i18n="stage_active_badge">Available now</span>
-            </div>
             <h4 class="journey-title" data-i18n="stage2_title">2. During Cultivation</h4>
             <p class="journey-desc" data-i18n="stage2_desc">Crop calendar, irrigation guidance, and leaf symptom checks.</p>
           </a>
 
           <a href="#stage-before-harvest" class="card journey-card is-active-stage">
-            <div class="journey-top">
-              <span class="stage-status is-live" data-i18n="stage_active_badge">Available now</span>
-            </div>
             <h4 class="journey-title" data-i18n="stage3_title">3. Before Harvest</h4>
             <p class="journey-desc" data-i18n="stage3_desc">Harvest timing and nearby APMC market comparisons.</p>
           </a>
 
           <a href="#stage-after-harvest" class="card journey-card is-active-stage">
-            <div class="journey-top">
-              <span class="stage-status is-live" data-i18n="stage_active_badge">Available now</span>
-            </div>
             <h4 class="journey-title" data-i18n="stage4_title">4. After Harvest</h4>
             <p class="journey-desc" data-i18n="stage4_desc">Net earnings after transport and government support schemes.</p>
           </a>
@@ -360,9 +339,6 @@
                   <strong data-i18n="weather_location_label">Forecast location:</strong>
                   <span id="weather-loc-display">Mandya, Karnataka</span>
                 </p>
-                <p class="field-hint" data-i18n="weather_location_note">
-                  District centre may differ from your exact field. Enter your village or town if needed.
-                </p>
               </div>
               <form id="weather-loc-form" class="weather-loc-form" novalidate>
                 <input
@@ -431,18 +407,13 @@
           </div>
         </div>
 
-        <div class="section-header-row finder-header-row">
+        <div id="crop-finder-anchor" class="section-header-row finder-header-row">
           <div>
             <span class="stage-eyebrow" data-i18n="finder_badge">1. Before Cultivation</span>
             <h2 id="finder-heading" class="section-title" data-i18n="finder_heading">Find My Crop</h2>
             <p class="section-desc" data-i18n="finder_desc">
               Enter your soil, season, rainfall, and water supply to see the top 3 suitable crops.
             </p>
-          </div>
-          <div class="section-actions">
-            <button type="button" id="crops-source-chip" class="source-chip" data-source-id="crops" data-i18n="source_chip_sample">
-              Sample data
-            </button>
           </div>
         </div>
 
@@ -458,7 +429,6 @@
                 <option value="sandy" data-i18n="soils.sandy">Sandy</option>
                 <option value="clay_loam" data-i18n="soils.clay_loam">Clay loam</option>
               </select>
-              <p class="field-hint" data-i18n="hint_soil">Choose the main soil type in your plot.</p>
               <details id="soil-guide-details" class="soil-guide-details">
                 <summary class="text-link soil-guide-summary" data-i18n="soil_guide_toggle">How to find your soil type &amp; get a free Soil Health Card</summary>
                 <div class="soil-guide-body">
@@ -528,13 +498,11 @@
                   High
                 </button>
               </div>
-              <p class="field-hint" data-i18n="hint_water">Includes canal, borewell, and farm pond water.</p>
             </div>
 
             <div class="form-group">
               <label for="sowing-date-input" class="form-label" data-i18n="label_sowing_date">Planned Sowing Date</label>
               <input type="date" id="sowing-date-input" name="sowingDate" class="form-input" />
-              <p class="field-hint" data-i18n="hint_sowing_date">Used to estimate each suitable crop's harvest month.</p>
             </div>
 
             <div class="form-group">
@@ -547,7 +515,6 @@
                 <option value="farm_pond" data-i18n="irrigation_opts.farm_pond">Farm pond / Tank</option>
                 <option value="drip_sprinkler" data-i18n="irrigation_opts.drip_sprinkler">Drip / Sprinkler</option>
               </select>
-              <p class="field-hint" data-i18n="hint_irrigation_source">Helps flag water-shortage risks without blocking recommendations if unknown.</p>
             </div>
 
             <div class="form-group shc-full-col">
@@ -579,7 +546,6 @@
                   <input type="number" id="shc-k" class="form-input shc-input" min="0" max="1500" step="1" placeholder="—" />
                 </div>
               </div>
-              <p id="shc-note" class="field-hint" data-i18n="hint_shc">Optional Soil Health Card values add nutrient interpretation without forcing lab data or altering suitability rules.</p>
               <div id="soil-health-interpreter" class="soil-interpreter-card" role="region" aria-live="polite" hidden></div>
             </div>
           </div>
@@ -612,12 +578,21 @@
           </div>
 
           <div id="results-market-notice" class="weather-notice" role="status" aria-live="polite" hidden></div>
-          <p id="results-rules-note" class="rules-note" data-i18n="results_rules_note">
-            Suitability-first rule: Crops below 55% suitability are excluded regardless of price. Price risk requires at least 3 years of harvest-month history (CV &lt; 10% Low, 10–20% Medium, &gt; 20% High).
-          </p>
 
           <div id="results-grid" class="results-grid" role="list"></div>
           <div id="excluded-crops-note" class="excluded-note" hidden></div>
+
+          <details id="scoring-how-details" class="scoring-how-details">
+            <summary class="scoring-how-summary" data-i18n="scoring_how_title">How is this recommendation calculated?</summary>
+            <div class="scoring-how-body">
+              <p data-i18n="scoring_how_desc">
+                Each crop is scored out of 100 points: Soil fit (30 pts), Season fit (30 pts), Annual rainfall match (25 pts), and Water availability (15 pts). Crops scoring below 55% suitability are excluded so market prices never promote an unsuitable crop.
+              </p>
+              <p id="results-rules-note" class="field-hint" data-i18n="results_rules_note">
+                Suitability-first rule: Crops below 55% suitability are excluded regardless of price. Price risk requires at least 3 years of harvest-month history (CV &lt; 10% Low, 10–20% Medium, &gt; 20% High).
+              </p>
+            </div>
+          </details>
         </div>
 
         <!-- APMC MANDI PRICES & MARKET COMPARISON DASHBOARD -->
@@ -634,11 +609,31 @@
               <button type="button" id="mandi-board-source-chip" class="source-chip" data-source-id="market" data-i18n="source_chip_unavailable">
                 Unavailable
               </button>
+              <button type="button" id="admin-upload-open-btn" class="btn btn-outline-dark btn-compact" data-i18n="admin_upload_open_btn">
+                Admin CSV Upload
+              </button>
             </div>
           </div>
 
           <div class="card mandi-card">
             <form id="mandi-filter-form" class="mandi-filter-grid" novalidate>
+              <div class="form-group">
+                <label for="mandi-state-select" class="form-label" data-i18n="mandi_label_state">State</label>
+                <select id="mandi-state-select" class="form-select">
+                  <option value="Karnataka" data-i18n="states.karnataka">Karnataka</option>
+                  <option value="Maharashtra" data-i18n="states.maharashtra">Maharashtra</option>
+                  <option value="Andhra Pradesh" data-i18n="states.andhra_pradesh">Andhra Pradesh</option>
+                  <option value="Telangana" data-i18n="states.telangana">Telangana</option>
+                  <option value="Tamil Nadu" data-i18n="states.tamil_nadu">Tamil Nadu</option>
+                  <option value="" data-i18n="mandi_all_states">All States</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="mandi-district-select" class="form-label" data-i18n="mandi_label_district">District</label>
+                <select id="mandi-district-select" class="form-select"></select>
+              </div>
+
               <div class="form-group">
                 <label for="mandi-crop-input" class="form-label" data-i18n="mandi_label_crop">Search Crop / Commodity</label>
                 <input
@@ -667,11 +662,6 @@
               </div>
 
               <div class="form-group">
-                <label for="mandi-district-select" class="form-label" data-i18n="mandi_label_district">District (Karnataka Priority)</label>
-                <select id="mandi-district-select" class="form-select"></select>
-              </div>
-
-              <div class="form-group">
                 <label for="mandi-market-select" class="form-label" data-i18n="mandi_label_market">APMC Market</label>
                 <select id="mandi-market-select" class="form-select"></select>
               </div>
@@ -690,12 +680,20 @@
             <div id="mandi-quick-crops" class="mandi-quick-crops" aria-label="Quick crop selection"></div>
 
             <!-- Honest Loading / Delayed / Unavailable Status Banner -->
-            <div id="mandi-status-banner" class="weather-notice" role="status" aria-live="polite" hidden></div>
+            <div class="mandi-status-row">
+              <div id="mandi-status-banner" class="weather-notice" role="status" aria-live="polite" hidden></div>
+              <button type="button" id="mandi-retry-btn" class="btn btn-outline-dark btn-compact" data-i18n="mandi_btn_retry" hidden>
+                Retry
+              </button>
+            </div>
 
             <!-- Separate Verified Official MSP/FRP Reference (Never presented as APMC price) -->
             <div id="mandi-msp-strip" class="mandi-msp-strip" hidden>
               <span class="status-tag is-verified" data-i18n="mandi_msp_badge">Official Govt MSP / FRP (Not APMC rate)</span>
               <span id="mandi-msp-text" class="mandi-msp-text"></span>
+              <p class="mandi-msp-explain field-hint" data-i18n="mandi_msp_explain">
+                MSP is the government-announced Minimum Support Price for eligible crops; APMC modal price is the reported mandi selling price and must not be substituted for each other.
+              </p>
             </div>
 
             <!-- Market Comparison Summary (shown when 2+ markets are returned) -->
@@ -724,11 +722,29 @@
               <div id="mandi-mobile-cards" class="mandi-mobile-cards"></div>
             </div>
 
-            <!-- Historical Trend Chart (only shown when >= 3 months of real CEDA history exist) -->
-            <div id="mandi-trend-section" class="mandi-trend-section">
+            <!-- Historical Trend Chart (only shown when >= 3 months of verified historical records exist) -->
+            <div id="mandi-trend-section" class="mandi-trend-section" hidden>
               <div class="intel-head">
                 <h3 class="intel-title" data-i18n="mandi_trend_heading">Historical Price Trend</h3>
                 <span id="mandi-trend-badge" class="status-tag" hidden></span>
+              </div>
+              <div class="mandi-trend-filters">
+                <div class="form-group">
+                  <label for="mandi-hist-from" class="shc-mini-label" data-i18n="mandi_hist_from_label">From Date</label>
+                  <input type="date" id="mandi-hist-from" class="form-input mandi-date-input" />
+                </div>
+                <div class="form-group">
+                  <label for="mandi-hist-to" class="shc-mini-label" data-i18n="mandi_hist_to_label">To Date</label>
+                  <input type="date" id="mandi-hist-to" class="form-input mandi-date-input" />
+                </div>
+                <div class="mandi-trend-filter-btns">
+                  <button type="button" id="mandi-hist-apply-btn" class="btn btn-outline-dark btn-compact" data-i18n="mandi_hist_apply_btn">
+                    Update Trend
+                  </button>
+                  <button type="button" id="mandi-hist-reset-btn" class="btn btn-outline-dark btn-compact" data-i18n="mandi_hist_reset_btn">
+                    Reset Dates
+                  </button>
+                </div>
               </div>
               <p id="mandi-trend-note" class="field-hint"></p>
               <div id="mandi-trend-wrap" class="chart-wrap mandi-chart-wrap" hidden>
@@ -761,9 +777,6 @@
             </p>
           </div>
           <div class="section-actions">
-            <button type="button" id="stage2-source-chip" class="source-chip" data-source-id="cultivation" data-i18n="source_chip_sample">
-              Sample data
-            </button>
             <button type="button" id="stage2-listen-btn" class="listen-btn" hidden>
               <span aria-hidden="true">🔊</span>
               <span data-i18n="btn_listen">Listen</span>
@@ -777,13 +790,11 @@
             <div class="form-group">
               <label for="stage2-crop-select" class="form-label" data-i18n="stage2_label_crop">Active Crop</label>
               <select id="stage2-crop-select" class="form-select"></select>
-              <p class="field-hint" data-i18n="stage2_hint_crop">Defaults to your top recommended crop, or pick any crop you planted.</p>
             </div>
 
             <div class="form-group">
               <label for="stage2-sowing-date" class="form-label" data-i18n="stage2_label_sowing_date">Sowing Date</label>
               <input type="date" id="stage2-sowing-date" class="form-input" />
-              <p class="field-hint" data-i18n="stage2_hint_sowing_date">Synced with your Stage 1 sowing date above.</p>
             </div>
 
             <div class="stage2-day-summary">
@@ -799,11 +810,7 @@
           <div class="card stage2-card" aria-labelledby="stage2-cal-heading">
             <div class="dash-card-head">
               <h3 id="stage2-cal-heading" class="card-title" data-i18n="stage2_cal_heading">Crop Growth Calendar</h3>
-              <span id="stage2-cal-type-tag" class="status-tag">Sample</span>
             </div>
-            <p class="field-hint" data-i18n="stage2_cal_disclaimer">
-              Sample starter schedule — exact stage days depend on local variety and rainfall. Verify with your local KVK.
-            </p>
 
             <div id="stage2-calendar-progress" class="stage2-progress-wrap"></div>
             <div id="stage2-calendar-stages" class="stage2-calendar-list" role="list"></div>
@@ -831,7 +838,10 @@
                 Select visible field signs below for safe cultural first steps and Soil Health Card cross-checks.
               </p>
             </div>
-            <span class="status-tag is-warn" data-i18n="stage2_sym_nondiag_tag">Illustrative only · Not a diagnosis</span>
+            <div class="section-actions">
+              <span id="stage2-sym-crop-tag" class="status-tag is-verified"></span>
+              <span class="status-tag is-warn" data-i18n="stage2_sym_nondiag_tag">Reference guide · Not a diagnosis</span>
+            </div>
           </div>
 
           <div id="stage2-symptom-form" class="stage2-symptom-grid" role="group" aria-labelledby="stage2-sym-heading">
@@ -894,9 +904,6 @@
             </p>
           </div>
           <div class="section-actions">
-            <button type="button" id="stage3-source-chip" class="source-chip" data-source-id="market" data-i18n="source_chip_unavailable">
-              Unavailable
-            </button>
             <button type="button" id="stage3-listen-btn" class="listen-btn" hidden>
               <span aria-hidden="true">🔊</span>
               <span data-i18n="btn_listen">Listen</span>
@@ -964,9 +971,6 @@
             </p>
           </div>
           <div class="section-actions">
-            <button type="button" id="stage4-source-chip" class="source-chip" data-source-id="schemes" data-i18n="source_chip_sample">
-              Sample data
-            </button>
             <button type="button" id="stage4-listen-btn" class="listen-btn" hidden>
               <span aria-hidden="true">🔊</span>
               <span data-i18n="btn_listen">Listen</span>
@@ -979,39 +983,39 @@
           <div class="card stage2-card" aria-labelledby="stage4-calc-heading">
             <div class="dash-card-head">
               <h3 id="stage4-calc-heading" class="card-title" data-i18n="stage4_calc_heading">Net Earnings After Transport &amp; Mandi Costs</h3>
-              <span class="status-tag" data-i18n="stage4_calc_tag">Your field inputs</span>
             </div>
             <p class="field-hint" data-i18n="stage4_calc_desc">
-              Enter your harvested weight and actual transport or mandi charges. Nothing is guessed or fabricated.
+              Enter your harvested weight and actual transport or mandi charges.
             </p>
 
             <div class="stage4-form-grid">
               <div class="form-group">
-                <label for="stage4-qty-qtl" class="form-label" data-i18n="stage4_label_qty">Harvested Quantity (Quintals)</label>
+                <label for="stage4-qty-qtl" class="form-label" data-i18n="stage4_label_qty">Quantity (quintals)</label>
                 <input type="number" id="stage4-qty-qtl" class="form-input" min="0.5" max="10000" step="0.5" value="20" inputmode="decimal" />
               </div>
 
               <div class="form-group">
-                <div class="label-row">
-                  <label for="stage4-price-qtl" class="form-label" data-i18n="stage4_label_rate">Sale Rate (₹/Quintal)</label>
-                  <button type="button" id="stage4-use-msp-btn" class="text-link stage4-inline-btn" hidden></button>
-                </div>
+                <label for="stage4-price-qtl" class="form-label" data-i18n="stage4_label_rate">Sale price per unit (₹ / quintal)</label>
                 <input type="number" id="stage4-price-qtl" class="form-input" min="0" max="100000" step="10" placeholder="e.g. 3400" inputmode="decimal" />
+                <div class="stage4-rate-actions">
+                  <button type="button" id="stage4-use-msp-btn" class="btn btn-outline-dark btn-compact" hidden></button>
+                  <button type="button" id="stage4-use-apmc-btn" class="btn btn-outline-dark btn-compact" hidden></button>
+                </div>
               </div>
 
               <div class="form-group">
-                <label for="stage4-transport-inr" class="form-label" data-i18n="stage4_label_transport">Transport Cost (₹)</label>
-                <input type="number" id="stage4-transport-inr" class="form-input" min="0" max="500000" step="50" value="0" inputmode="decimal" />
+                <label for="stage4-transport-inr" class="form-label" data-i18n="stage4_label_transport">Transportation cost (₹)</label>
+                <input type="number" id="stage4-transport-inr" class="form-input" min="0" max="500000" step="50" placeholder="0" inputmode="decimal" />
               </div>
 
               <div class="form-group">
-                <label for="stage4-fees-inr" class="form-label" data-i18n="stage4_label_fees">Loading / Weighing / Mandi Fee (₹)</label>
-                <input type="number" id="stage4-fees-inr" class="form-input" min="0" max="500000" step="50" value="0" inputmode="decimal" />
+                <label for="stage4-fees-inr" class="form-label" data-i18n="stage4_label_fees">Labour / mandi cost (₹)</label>
+                <input type="number" id="stage4-fees-inr" class="form-input" min="0" max="500000" step="50" placeholder="0" inputmode="decimal" />
               </div>
 
               <div class="form-group stage4-full-col">
-                <label for="stage4-storage-inr" class="form-label" data-i18n="stage4_label_storage">Sacks / Temporary Storage Cost (₹, optional)</label>
-                <input type="number" id="stage4-storage-inr" class="form-input" min="0" max="500000" step="50" value="0" inputmode="decimal" />
+                <label for="stage4-storage-inr" class="form-label" data-i18n="stage4_label_storage">Other expenses (₹, optional)</label>
+                <input type="number" id="stage4-storage-inr" class="form-input" min="0" max="500000" step="50" placeholder="0" inputmode="decimal" />
               </div>
             </div>
 
@@ -1023,7 +1027,6 @@
           <div class="card stage2-card" aria-labelledby="stage4-schemes-heading">
             <div class="dash-card-head">
               <h3 id="stage4-schemes-heading" class="card-title" data-i18n="stage4_schemes_heading">Government Schemes &amp; Insurance</h3>
-              <span class="status-tag is-unverified" data-i18n="stage4_schemes_verify_tag">To verify on portal</span>
             </div>
 
             <div class="stage4-scheme-filter">
@@ -1114,6 +1117,71 @@
       <div class="source-dialog-actions">
         <button type="button" id="crop-detail-close-btn" class="btn btn-deep-green" data-i18n="source_close_btn">Close</button>
       </div>
+    </div>
+  </dialog>
+
+  <!-- =========================================================
+       AUTHENTICATED OFFICIAL MANDI CSV UPLOAD DIALOG
+       ========================================================= -->
+  <dialog id="admin-upload-dialog" class="source-dialog admin-upload-dialog" aria-labelledby="admin-upload-title">
+    <div class="source-dialog-inner admin-dialog-inner">
+      <div class="source-dialog-head">
+        <div>
+          <h3 id="admin-upload-title" class="card-title" data-i18n="admin_dialog_title">Official APMC CSV Upload</h3>
+          <p class="field-hint" data-i18n="admin_dialog_desc">
+            Upload verified AGMARKNET, data.gov.in, or e-NAM daily/historical CSV files so farmers can view prices even when external portals are unreachable.
+          </p>
+        </div>
+        <button type="button" id="admin-close-x" class="icon-close-btn" aria-label="Close">✕</button>
+      </div>
+
+      <div id="admin-storage-summary" class="admin-storage-box"></div>
+      <div id="admin-status-msg" class="weather-notice" role="status" aria-live="polite" hidden></div>
+
+      <!-- First-run passcode setup (only shown when no server passcode is set yet) -->
+      <form id="admin-setup-form" class="admin-form-pane" hidden>
+        <p class="field-hint" data-i18n="admin_setup_intro">
+          Set an admin passcode for this server instance (at least 6 characters) to enable official CSV uploads.
+        </p>
+        <div class="form-group">
+          <label for="admin-setup-pass" class="form-label" data-i18n="admin_passcode_label">Admin Passcode</label>
+          <input type="password" id="admin-setup-pass" class="form-input" minlength="6" maxlength="128" required />
+        </div>
+        <button type="submit" class="btn btn-deep-green" data-i18n="admin_setup_btn">Save Passcode &amp; Unlock</button>
+      </form>
+
+      <!-- Sign-in form -->
+      <form id="admin-login-form" class="admin-form-pane" hidden>
+        <div class="form-group">
+          <label for="admin-login-pass" class="form-label" data-i18n="admin_passcode_label">Admin Passcode</label>
+          <input type="password" id="admin-login-pass" class="form-input" required />
+        </div>
+        <button type="submit" class="btn btn-deep-green" data-i18n="admin_login_btn">Sign In</button>
+      </form>
+
+      <!-- Authenticated CSV upload panel -->
+      <form id="admin-upload-form" class="admin-form-pane" hidden>
+        <div class="form-group">
+          <label for="admin-source-select" class="form-label" data-i18n="admin_source_label">Official Data Source</label>
+          <select id="admin-source-select" class="form-select">
+            <option value="agmarknet_csv">AGMARKNET Official CSV</option>
+            <option value="data_gov_in_csv">data.gov.in Daily Mandi CSV</option>
+            <option value="enam_csv">e-NAM Official Portal CSV</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="admin-csv-file" class="form-label" data-i18n="admin_file_label">Select CSV File (₹/Quintal records)</label>
+          <input type="file" id="admin-csv-file" class="form-input" accept=".csv,text/csv" required />
+        </div>
+
+        <div class="admin-action-row">
+          <button type="submit" id="admin-submit-csv-btn" class="btn btn-lime" data-i18n="admin_upload_submit">Upload &amp; Publish Records</button>
+          <button type="button" id="admin-clear-btn" class="btn btn-outline-dark btn-compact" data-i18n="admin_clear_btn">Clear Stored Data</button>
+          <button type="button" id="admin-clear-confirm-btn" class="btn btn-outline-dark btn-compact is-danger" hidden data-i18n="admin_clear_confirm_btn">Confirm Clear All</button>
+          <button type="button" id="admin-logout-btn" class="btn btn-outline-dark btn-compact" data-i18n="admin_logout_btn">Lock Admin</button>
+        </div>
+      </form>
     </div>
   </dialog>
 

@@ -1,5 +1,5 @@
 // AgroGuide Service Worker — Offline cache for app shell, translations, and static datasets
-const CACHE_NAME = 'agroguide-phase3-v8';
+const CACHE_NAME = 'agroguide-phase4-v11';
 const STATIC_ASSETS = [
   './',
   './index.html',

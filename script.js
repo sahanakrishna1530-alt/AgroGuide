@@ -164,11 +164,11 @@ const sourceRegistry = {
   market: {
     statusKey: 'status_unavailable',
     chipKey: 'source_chip_unavailable',
-    sourceName: 'Agmarknet / CEDA (Part 2 backend pending)',
+    sourceName: 'Agmarknet (data.gov.in) & Official CSV',
     sourceUrl: 'https://data.gov.in/',
     reportingDate: '',
     retrievedAt: '',
-    licence: 'Government Open Data Licence (to verify in Part 2)'
+    licence: 'Government Open Data Licence (India)'
   },
   cultivation: {
     statusKey: 'status_sample',
@@ -182,7 +182,7 @@ const sourceRegistry = {
   schemes: {
     statusKey: 'status_sample',
     chipKey: 'source_chip_sample',
-    sourceName: 'data/schemes.json (Central & Karnataka Farmer Portals — To Verify)',
+    sourceName: 'data/schemes.json (Official Central & Karnataka Farmer Portals)',
     sourceUrl: 'https://pmkisan.gov.in/',
     reportingDate: '2026-12-01',
     retrievedAt: '',
@@ -480,14 +480,18 @@ const appState = {
   weatherMode: 'unavailable', // 'live' | 'cached' | 'unavailable'
   mandiBoard: {
     commodity: 'Ragi',
+    state: 'Karnataka',
     district: 'Mandya',
     market: '',
+    dateFrom: '',
+    dateTo: '',
     records: [],
     historyRecords: [],
     dailyStatus: 'unavailable',
     historyStatus: 'unavailable',
     reportingDate: '',
     isDelayed: false,
+    isOffline: false,
     message: '',
     historyMessage: '',
     loading: false,
@@ -500,9 +504,10 @@ const appState = {
   stage4: {
     qtyQtl: 20,
     priceQtl: '',
-    transportINR: 0,
-    feesINR: 0,
-    storageINR: 0,
+    rateSource: 'entered',
+    transportINR: '',
+    feesINR: '',
+    storageINR: '',
     farmerCategory: 'small'
   }
 };
@@ -564,9 +569,19 @@ function loadSavedProfile() {
   if (saved.stage4 && typeof saved.stage4 === 'object') {
     if (Number(saved.stage4.qtyQtl) > 0) appState.stage4.qtyQtl = Number(saved.stage4.qtyQtl);
     if (saved.stage4.priceQtl !== undefined) appState.stage4.priceQtl = saved.stage4.priceQtl;
-    if (Number(saved.stage4.transportINR) >= 0) appState.stage4.transportINR = Number(saved.stage4.transportINR);
-    if (Number(saved.stage4.feesINR) >= 0) appState.stage4.feesINR = Number(saved.stage4.feesINR);
-    if (Number(saved.stage4.storageINR) >= 0) appState.stage4.storageINR = Number(saved.stage4.storageINR);
+    if (typeof saved.stage4.rateSource === 'string') appState.stage4.rateSource = saved.stage4.rateSource;
+    appState.stage4.transportINR =
+      saved.stage4.transportINR !== '' && Number(saved.stage4.transportINR) > 0
+        ? Number(saved.stage4.transportINR)
+        : '';
+    appState.stage4.feesINR =
+      saved.stage4.feesINR !== '' && Number(saved.stage4.feesINR) > 0
+        ? Number(saved.stage4.feesINR)
+        : '';
+    appState.stage4.storageINR =
+      saved.stage4.storageINR !== '' && Number(saved.stage4.storageINR) > 0
+        ? Number(saved.stage4.storageINR)
+        : '';
     if (typeof saved.stage4.farmerCategory === 'string') appState.stage4.farmerCategory = saved.stage4.farmerCategory;
   }
 }
@@ -1178,6 +1193,16 @@ function getCropAssumption(cropId, cropObj) {
 }
 
 function getMarketApiBase() {
+  if (typeof document !== 'undefined') {
+    const metaBase = document.querySelector('meta[name="agroguide-api-base"]');
+    const content = metaBase && metaBase.getAttribute('content');
+    if (content && /^https?:\/\//i.test(content.trim())) {
+      return content.trim().replace(/\/+$/, '');
+    }
+  }
+  if (typeof window !== 'undefined' && typeof window.__AGROGUIDE_API_BASE__ === 'string' && window.__AGROGUIDE_API_BASE__.trim()) {
+    return window.__AGROGUIDE_API_BASE__.trim().replace(/\/+$/, '');
+  }
   if (typeof window === 'undefined' || !window.location) return null;
   if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
     return '';
@@ -1185,10 +1210,35 @@ function getMarketApiBase() {
   return null;
 }
 
+async function fetchMarketJson(url, timeoutMs = 8000) {
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const tid = ctrl && typeof window !== 'undefined' ? window.setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const resp = await fetch(url, {
+      cache: 'no-cache',
+      headers: { Accept: 'application/json' },
+      signal: ctrl ? ctrl.signal : undefined
+    });
+    if (tid) window.clearTimeout(tid);
+    const ctype = (resp.headers && resp.headers.get && resp.headers.get('content-type')) || '';
+    if (!ctype.toLowerCase().includes('application/json')) {
+      return { ok: false, status: resp.status, body: null, networkError: true };
+    }
+    const body = await resp.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return { ok: false, status: resp.status, body: null, networkError: true };
+    }
+    return { ok: resp.ok, status: resp.status, body, networkError: false };
+  } catch (_) {
+    if (tid) window.clearTimeout(tid);
+    return { ok: false, status: 0, body: null, networkError: true };
+  }
+}
+
 async function fetchMarketIntelForCrops(cropIds = []) {
   const t = getLangPack();
   const apiBase = getMarketApiBase();
-  const stateName = getStateDisplayName(appState.state);
+  const stateName = appState.state === 'other' ? '' : getStateDisplayName(appState.state);
   const districtName = appState.district === 'Other' ? '' : appState.district;
   const targetCrops = (cropIds || [])
     .map((id) => CROPS.find((c) => c.id === id))
@@ -1196,7 +1246,7 @@ async function fetchMarketIntelForCrops(cropIds = []) {
 
   const localCache = readStorageJSON(MARKET_CACHE_KEY, null);
 
-  if (apiBase === null || typeof navigator !== 'undefined' && !navigator.onLine) {
+  if (apiBase === null || (typeof navigator !== 'undefined' && !navigator.onLine)) {
     applyMarketFallbackCache(localCache);
     renderMarketNotice();
     updateSourceChips();
@@ -1205,19 +1255,8 @@ async function fetchMarketIntelForCrops(cropIds = []) {
     return;
   }
 
-  let health = null;
-  try {
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const tid = ctrl ? window.setTimeout(() => ctrl.abort(), 3000) : null;
-    const healthResp = await fetch(`${apiBase}/api/health`, {
-      cache: 'no-cache',
-      signal: ctrl ? ctrl.signal : undefined
-    });
-    if (tid) window.clearTimeout(tid);
-    if (healthResp.ok) health = await healthResp.json();
-  } catch (_) {
-    health = null;
-  }
+  const healthRes = await fetchMarketJson(`${apiBase}/api/health`, 3500);
+  const health = healthRes.ok ? healthRes.body : null;
 
   if (!health) {
     applyMarketFallbackCache(localCache);
@@ -1228,12 +1267,17 @@ async function fetchMarketIntelForCrops(cropIds = []) {
     return;
   }
 
+  const hasStoredOfficial = Boolean(
+    health.stored_official_records && Number(health.stored_official_records.count) > 0
+  );
   const canDaily = Boolean(
+    hasStoredOfficial ||
     (health.providers && health.providers.agmarknet_data_gov_in && health.providers.agmarknet_data_gov_in.configured) ||
     (health.providers && health.providers.ceda_ashoka && health.providers.ceda_ashoka.configured) ||
     (health.cache && health.cache.has_daily)
   );
   const canHistory = Boolean(
+    hasStoredOfficial ||
     (health.providers && health.providers.ceda_ashoka && health.providers.ceda_ashoka.configured) ||
     (health.cache && health.cache.has_history)
   );
@@ -1247,7 +1291,7 @@ async function fetchMarketIntelForCrops(cropIds = []) {
       sourceRegistry.market = {
         statusKey: 'status_unavailable',
         chipKey: 'source_chip_unavailable',
-        sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka via Node.js backend',
+        sourceName: 'Agmarknet (data.gov.in) & Official CSV',
         sourceUrl: 'https://data.gov.in/',
         reportingDate: '',
         retrievedAt: '',
@@ -1274,38 +1318,36 @@ async function fetchMarketIntelForCrops(cropIds = []) {
       const entry = { dailyRecords: [], historyRecords: [], dailyStatus: 'unavailable', historyStatus: 'unavailable' };
 
       if (canDaily) {
-        try {
-          const qp = new URLSearchParams({ commodity: commodityName, state: stateName, limit: '5' });
-          if (districtName) qp.set('district', districtName);
-          const r = await fetch(`${apiBase}/api/markets/prices?${qp.toString()}`, { cache: 'no-cache' });
-          const j = await r.json().catch(() => null);
-          if (r.ok && j) {
-            entry.dailyRecords = Array.isArray(j.records) ? j.records : [];
-            entry.dailyStatus = j.data_status || 'unavailable';
-            if (entry.dailyStatus === 'live') sawLive = true;
-            if (entry.dailyStatus === 'delayed') sawDelayed = true;
-            if (entry.dailyStatus === 'historical') sawHistorical = true;
-            if (entry.dailyStatus === 'cached') sawCached = true;
-            if (entry.dailyRecords[0] && entry.dailyRecords[0].reporting_date) {
-              latestReportingDate = entry.dailyRecords[0].reporting_date;
-            }
+        const qp = new URLSearchParams({ commodity: commodityName, limit: '5' });
+        if (stateName) qp.set('state', stateName);
+        if (districtName) qp.set('district', districtName);
+        const dailyRes = await fetchMarketJson(`${apiBase}/api/markets/prices?${qp.toString()}`);
+        const j = dailyRes.body;
+        if (dailyRes.ok && j) {
+          entry.dailyRecords = Array.isArray(j.records) ? j.records : [];
+          entry.dailyStatus = j.data_status || 'unavailable';
+          if (entry.dailyStatus === 'live') sawLive = true;
+          else if (entry.dailyStatus === 'delayed' || (entry.dailyStatus === 'stored' && j.is_delayed)) sawDelayed = true;
+          else if (entry.dailyStatus === 'historical' || entry.dailyStatus === 'stored') sawHistorical = true;
+          else if (entry.dailyStatus === 'cached') sawCached = true;
+          if (entry.dailyRecords[0] && entry.dailyRecords[0].reporting_date) {
+            latestReportingDate = entry.dailyRecords[0].reporting_date;
           }
-        } catch (_) {}
+        }
       }
 
       if (canHistory) {
-        try {
-          const hp = new URLSearchParams({ commodity: commodityName, state: stateName });
-          if (districtName) hp.set('district', districtName);
-          const r = await fetch(`${apiBase}/api/markets/prices/history?${hp.toString()}`, { cache: 'no-cache' });
-          const j = await r.json().catch(() => null);
-          if (r.ok && j) {
-            entry.historyRecords = Array.isArray(j.records) ? j.records : [];
-            entry.historyStatus = j.data_status || 'unavailable';
-            if (entry.historyStatus === 'historical') sawHistorical = true;
-            if (entry.historyStatus === 'cached') sawCached = true;
-          }
-        } catch (_) {}
+        const hp = new URLSearchParams({ commodity: commodityName });
+        if (stateName) hp.set('state', stateName);
+        if (districtName) hp.set('district', districtName);
+        const histRes = await fetchMarketJson(`${apiBase}/api/markets/prices/history?${hp.toString()}`);
+        const j = histRes.body;
+        if (histRes.ok && j) {
+          entry.historyRecords = Array.isArray(j.records) ? j.records : [];
+          entry.historyStatus = j.data_status || 'unavailable';
+          if (entry.historyStatus === 'historical' || entry.historyStatus === 'stored') sawHistorical = true;
+          if (entry.historyStatus === 'cached') sawCached = true;
+        }
       }
 
       fetchedByCrop[crop.id] = entry;
@@ -1321,44 +1363,44 @@ async function fetchMarketIntelForCrops(cropIds = []) {
     sourceRegistry.market = {
       statusKey: 'status_live',
       chipKey: 'source_chip_market_live',
-      sourceName: 'Agmarknet (data.gov.in) & CEDA API',
+      sourceName: 'Agmarknet (data.gov.in) & Official CSV',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: latestReportingDate,
       retrievedAt,
-      licence: 'GODL (Agmarknet) / CEDA Terms'
+      licence: 'Government Open Data License - India (GODL)'
     };
   } else if (sawDelayed) {
     appState.marketMode = 'delayed';
     sourceRegistry.market = {
       statusKey: 'status_delayed',
       chipKey: 'source_chip_delayed',
-      sourceName: 'Agmarknet / CEDA (Delayed market report)',
+      sourceName: 'Agmarknet / Official Market Report (Delayed)',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: latestReportingDate,
       retrievedAt,
-      licence: 'GODL (Agmarknet) / CEDA Terms'
+      licence: 'Government Open Data License - India (GODL)'
     };
   } else if (sawHistorical) {
     appState.marketMode = 'historical';
     sourceRegistry.market = {
       statusKey: 'status_historical',
       chipKey: 'source_chip_historical',
-      sourceName: 'Agmarknet / CEDA Historical Market Data',
-      sourceUrl: 'https://ceda.ashoka.edu.in/',
+      sourceName: 'Agmarknet / Official Historical Market Records',
+      sourceUrl: 'https://data.gov.in/',
       reportingDate: latestReportingDate || (t && t.status_historical) || 'Historical',
       retrievedAt,
-      licence: 'GODL / CEDA Terms'
+      licence: 'Government Open Data License - India (GODL)'
     };
   } else if (sawCached) {
     appState.marketMode = 'cached';
     sourceRegistry.market = {
       statusKey: 'status_cached',
       chipKey: 'source_chip_cached',
-      sourceName: 'Agmarknet / CEDA (Server cache)',
+      sourceName: 'Agmarknet (Server cache)',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: latestReportingDate,
       retrievedAt,
-      licence: 'GODL / CEDA Terms'
+      licence: 'Government Open Data License - India (GODL)'
     };
   } else if (localCache && localCache.byCrop) {
     applyMarketFallbackCache(localCache);
@@ -1367,7 +1409,7 @@ async function fetchMarketIntelForCrops(cropIds = []) {
     sourceRegistry.market = {
       statusKey: 'status_unavailable',
       chipKey: 'source_chip_unavailable',
-      sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka via Node.js backend',
+      sourceName: 'Agmarknet (data.gov.in) & Official CSV',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: '',
       retrievedAt,
@@ -1397,11 +1439,11 @@ function applyMarketFallbackCache(localCache) {
     sourceRegistry.market = {
       statusKey: 'status_cached',
       chipKey: 'source_chip_cached',
-      sourceName: 'Agmarknet / CEDA (Saved offline cache)',
+      sourceName: 'Agmarknet (Saved offline cache)',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: localCache.reportingDate || '',
       retrievedAt: localCache.retrievedAt || '',
-      licence: 'GODL / CEDA Terms'
+      licence: 'Government Open Data License - India (GODL)'
     };
   } else {
     appState.marketDataByCrop = {};
@@ -1410,7 +1452,7 @@ function applyMarketFallbackCache(localCache) {
     sourceRegistry.market = {
       statusKey: 'status_unavailable',
       chipKey: 'source_chip_unavailable',
-      sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka',
+      sourceName: 'Agmarknet (data.gov.in) & Official CSV',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: '',
       retrievedAt: '',
@@ -1826,6 +1868,67 @@ function getRankExplanationText(recommendations, index, t) {
   return formatTemplate(t.rank_below_closer_water, { other: prevName });
 }
 
+function buildConciseReasons(crop, input, metrics, t) {
+  const bullets = [];
+  const soilLabel = (t.soils && t.soils[input.soil]) || input.soil;
+  const seasonLabel = (t.seasons && t.seasons[input.season]) || input.season;
+  const userWaterLabel = (t.water_levels && t.water_levels[input.water]) || String(input.water);
+  const unit = t.unit_mm || 'mm';
+  const { min, max } = crop.rainfallRange;
+
+  if (metrics && metrics.soilExact) {
+    bullets.push(formatTemplate(t.result_reason_soil_fit, { soil: soilLabel }));
+  } else {
+    const prefSoils = crop.suitableSoils
+      .slice(0, 2)
+      .map((sId) => (t.soils && t.soils[sId]) || sId)
+      .join(t.reason_or || ' / ');
+    bullets.push(formatTemplate(t.result_reason_soil_alt, { soils: prefSoils }));
+  }
+
+  if (metrics && metrics.seasonExact) {
+    bullets.push(formatTemplate(t.result_reason_season_fit, { season: seasonLabel }));
+  } else {
+    const typSeasons = crop.seasons
+      .map((seId) => (t.seasons && t.seasons[seId]) || seId)
+      .join(t.reason_slash || ' / ');
+    bullets.push(formatTemplate(t.result_reason_season_alt, { seasons: typSeasons }));
+  }
+
+  if (metrics && metrics.rainfallDistance === 0) {
+    bullets.push(
+      formatTemplate(t.result_reason_rain_fit, {
+        rainfall: formatIndianNumber(input.rainfall),
+        min,
+        max,
+        unit
+      })
+    );
+  } else if (input.rainfall < min) {
+    bullets.push(
+      formatTemplate(t.result_reason_rain_low, {
+        rainfall: formatIndianNumber(input.rainfall),
+        min,
+        max,
+        unit
+      })
+    );
+  } else if (metrics && metrics.waterDiff === 0) {
+    bullets.push(formatTemplate(t.result_reason_water_fit, { water: userWaterLabel }));
+  } else {
+    bullets.push(
+      formatTemplate(t.result_reason_rain_high, {
+        rainfall: formatIndianNumber(input.rainfall),
+        min,
+        max,
+        unit
+      })
+    );
+  }
+
+  return bullets.slice(0, 3);
+}
+
 function renderResults(recommendations) {
   const grid = document.getElementById('results-grid');
   const summary = document.getElementById('results-summary');
@@ -1894,6 +1997,7 @@ function renderResults(recommendations) {
         score,
         breakdown,
         reason,
+        metrics,
         harvestInfo,
         dailyRecords,
         histSummary,
@@ -1909,23 +2013,19 @@ function renderResults(recommendations) {
         duration: crop.duration,
         tip: ''
       };
+      const isBest = index === 0;
       const isSpeaking = appState.speakingCropId === crop.id;
 
       const card = document.createElement('article');
-      card.className = 'card result-card';
+      card.className = isBest
+        ? 'card result-card is-best-match'
+        : 'card result-card is-secondary-match';
       card.setAttribute('role', 'listitem');
 
-      const rankText = index === 0 ? t.rank_best : formatTemplate(t.rank_other, { rank: index + 1 });
+      const rankText = isBest ? t.rank_best : formatTemplate(t.rank_other, { rank: index + 1 });
       const matchText = formatTemplate(t.match_suffix, { score });
-      const breakdownText = breakdown
-        ? formatTemplate(t.breakdown_tpl, {
-            soil: breakdown.soilScore,
-            season: breakdown.seasonScore,
-            rain: breakdown.rainfallScore,
-            water: breakdown.waterScore
-          })
-        : '';
-      const rankWhyText = getRankExplanationText(recommendations, index, t);
+      const waterLabel = (t.water_levels && t.water_levels[crop.waterNeed]) || String(crop.waterNeed);
+      const conciseReasons = buildConciseReasons(crop, appState, metrics, t);
       const harvestMonthLabel = harvestInfo
         ? formatHarvestMonthLabel(harvestInfo.harvestYear, harvestInfo.harvestMonth, appState.lang)
         : '—';
@@ -1934,6 +2034,8 @@ function renderResults(recommendations) {
       const recStatus = latestRec
         ? latestRec.is_delayed || latestRec.data_status === 'delayed'
           ? 'delayed'
+          : latestRec.data_status === 'stored'
+          ? 'historical'
           : latestRec.data_status || 'historical'
         : 'unavailable';
       const dailyStatusKey = latestRec ? `status_${recStatus}` : 'status_unavailable';
@@ -1965,7 +2067,7 @@ function renderResults(recommendations) {
             })
           : t.backtest_insufficient;
 
-      let estimateHTML = `<p class="field-hint">${t.estimate_insufficient}</p>`;
+      let estimateHTML = `<p class="field-hint">${escapeHtml(t.estimate_insufficient)}</p>`;
       if (harvestEstimate && harvestEstimate.available) {
         const methodTextKey =
           harvestEstimate.methodKey === 'method_harvest_yoy'
@@ -1974,15 +2076,15 @@ function renderResults(recommendations) {
             ? 'estimate_method_recent'
             : 'estimate_method_mean';
         estimateHTML = `
-          <div><strong>${t.label_harvest_estimate}</strong></div>
-          <div class="intel-price-big">${formatTemplate(t.estimate_range_tpl, {
+          <div><strong>${escapeHtml(t.label_harvest_estimate)}</strong></div>
+          <div class="intel-price-big">${escapeHtml(formatTemplate(t.estimate_range_tpl, {
             low: formatINR(harvestEstimate.low),
             expected: formatINR(harvestEstimate.expected),
             high: formatINR(harvestEstimate.high)
-          })}</div>
-          <div class="field-hint">${formatTemplate(t[methodTextKey], {
+          }))}</div>
+          <div class="field-hint">${escapeHtml(formatTemplate(t[methodTextKey], {
             period: harvestEstimate.periodLabel
-          })}</div>
+          }))}</div>
         `;
       }
 
@@ -1995,168 +2097,218 @@ function renderResults(recommendations) {
 
       const assumptionBadge =
         assumption.isYieldEdited || assumption.isCostEdited
-          ? `<span class="status-tag is-verified">${t.badge_farmer_edited}</span>`
-          : `<span class="status-tag is-unverified">${t.badge_unverified_assumption}</span>`;
+          ? `<span class="status-tag is-verified">${escapeHtml(t.badge_farmer_edited)}</span>`
+          : `<span class="status-tag is-unverified">${escapeHtml(t.badge_unverified_assumption)}</span>`;
 
       const risksList = (confidenceInfo && confidenceInfo.risks) || [];
-      const risksHtml =
-        risksList.length > 0
-          ? `<ul class="crop-risk-list">${risksList
-              .map((r) => `<li>${escapeHtml(formatRiskLine(r, t))}</li>`)
-              .join('')}</ul>`
-          : `<p class="crop-risk-ok">${escapeHtml(t.risk_none_major || '')}</p>`;
+      const topWarningLines = risksList.slice(0, 2).map((r) => formatRiskLine(r, t)).filter(Boolean);
+      const warningStripHtml =
+        topWarningLines.length > 0
+          ? `<div class="result-warning-strip" role="note">
+               <strong>${escapeHtml(t.risk_heading || 'Key checks')}</strong>
+               ${topWarningLines.map((line) => `<span>• ${escapeHtml(line)}</span>`).join('')}
+             </div>`
+          : '';
 
-      const confLevelKey = (confidenceInfo && confidenceInfo.confidenceLevel) || 'basic';
-      const confLevelText =
-        (t.confidence_levels && t.confidence_levels[confLevelKey]) || confLevelKey;
-      const missingNames = ((confidenceInfo && confidenceInfo.missingInfo) || [])
-        .map((code) => (t.missing_items && t.missing_items[code]) || code)
-        .join(' · ');
+      const breakdownLine = formatTemplate(t.breakdown_tpl, {
+        soil: breakdown.soilScore,
+        season: breakdown.seasonScore,
+        rain: breakdown.rainfallScore,
+        water: breakdown.waterScore
+      });
 
-      card.innerHTML = `
-        <span class="rank-pill">${rankText}</span>
+      const expandableIntelHtml = `
+        <details class="result-expand-details">
+          <summary class="result-expand-summary">${escapeHtml(t.result_quick_intel_toggle)}</summary>
+          <div class="result-expand-body">
+            ${warningStripHtml}
+            <div class="intel-block">
+              <div class="intel-kv-list">
+                <span><strong>${escapeHtml(t.label_harvest_month)}</strong> ${escapeHtml(harvestMonthLabel)}</span>
+                <span class="field-hint">${escapeHtml(breakdownLine)}</span>
+              </div>
+            </div>
 
-        <div class="crop-header">
-          <span class="crop-swatch" style="background-color: ${crop.colour};" aria-hidden="true"></span>
-          <h4 class="crop-name">${cropInfo.name}</h4>
-        </div>
+            <div class="intel-block">
+              <div class="intel-head">
+                <span class="intel-title">${escapeHtml(t.mandi_section_title)}</span>
+                <span class="status-tag ${dailyStatusClass}">${escapeHtml(t[dailyStatusKey] || t.status_unavailable)}</span>
+              </div>
+              <div class="intel-kv-list">
+                ${
+                  latestRec
+                    ? `<span><strong>${escapeHtml(t.label_modal_price)}</strong> ${formatINR(latestRec.modal_price)}/qtl</span>
+                       <span><strong>${escapeHtml(t.label_price_range)}</strong> ${formatINR(latestRec.min_price)} – ${formatINR(latestRec.max_price)}/qtl</span>
+                       <span><strong>${escapeHtml(t.label_mandi_market)}</strong> ${escapeHtml(latestRec.market || '—')}, ${escapeHtml(latestRec.district || '—')}</span>
+                       <span><strong>${escapeHtml(t.label_report_date)}</strong> ${escapeHtml(latestRec.reporting_date || '—')} (${escapeHtml(latestRec.source || 'Agmarknet')})</span>`
+                    : `<span>${escapeHtml(t.status_unavailable)}</span>`
+                }
+                <span><strong>${escapeHtml(t.label_verified_msp)}</strong> ${escapeHtml(mspText)}</span>
+              </div>
+            </div>
 
-        <div>
-          <div class="match-row">
-            <span>${t.label_suitability}</span>
-            <span class="match-percent">${matchText}</span>
+            <div class="intel-block">
+              <div class="intel-head">
+                <span class="intel-title">${escapeHtml(t.harvest_history_title)}</span>
+                <span class="risk-badge ${riskBadgeClass}">${escapeHtml(riskBadgeText)}</span>
+              </div>
+              <div class="intel-kv-list">
+                ${
+                  histSummary && histSummary.hasData
+                    ? `<span><strong>${escapeHtml(t.label_hist_avg)}</strong> ${formatINR(histSummary.historicalAverage)}/qtl · <strong>${escapeHtml(t.label_coverage)}</strong> ${escapeHtml(histSummary.firstMonthKey)} → ${escapeHtml(histSummary.lastMonthKey)}</span>
+                       <span><strong>${escapeHtml(t.label_yoy_change)}</strong> ${histSummary.yoyChangePct !== null ? `${histSummary.yoyChangePct > 0 ? '+' : ''}${histSummary.yoyChangePct}%` : '—'} · <strong>${escapeHtml(t.label_recent_trend)}</strong> ${histSummary.recentTrendPct !== null ? `${histSummary.recentTrendPct > 0 ? '+' : ''}${histSummary.recentTrendPct}%` : '—'}</span>`
+                    : ''
+                }
+                ${estimateHTML}
+                ${riskInfo.yearsCount > 0 ? `<span class="field-hint">${escapeHtml(formatTemplate(t.risk_explain_tpl, { years: riskInfo.yearsCount }))}</span>` : ''}
+                <span class="field-hint">${escapeHtml(backtestText)}</span>
+              </div>
+              ${showChart ? `<div class="chart-wrap"><canvas class="price-chart-canvas" aria-label="${escapeHtml(cropInfo.name)} historical price chart"></canvas></div>` : ''}
+            </div>
+
+            <div class="intel-block">
+              <div class="intel-head">
+                <span class="intel-title">${escapeHtml(t.profit_section_title)}</span>
+                ${assumptionBadge}
+              </div>
+              <div class="profit-inputs-grid">
+                <div>
+                  <label class="shc-mini-label">${escapeHtml(t.label_yield_input)}</label>
+                  <input type="number" step="0.5" min="0" class="form-input profit-input" data-assumption-field="yieldPerAcre" data-crop-id="${crop.id}" value="${assumption.yieldPerAcre}" placeholder="e.g. 16" />
+                </div>
+                <div>
+                  <label class="shc-mini-label">${escapeHtml(t.label_cost_input)}</label>
+                  <input type="number" step="500" min="0" class="form-input profit-input" data-assumption-field="costPerAcreINR" data-crop-id="${crop.id}" value="${assumption.costPerAcreINR}" placeholder="e.g. 22000" />
+                </div>
+                ${
+                  harvestEstimate && harvestEstimate.available
+                    ? ''
+                    : `<div class="profit-full-col">
+                         <label class="shc-mini-label">${escapeHtml(t.label_custom_price_input)}</label>
+                         <input type="number" step="50" min="0" class="form-input profit-input" data-assumption-field="customPriceINR" data-crop-id="${crop.id}" value="${assumption.customPriceINR}" placeholder="${mspInfo && mspInfo.value ? mspInfo.value : '3000'}" />
+                       </div>`
+                }
+              </div>
+              <div class="profit-figures">
+                <div>
+                  <span class="shc-mini-label">${escapeHtml(t.label_revenue_acre)}</span>
+                  <strong class="profit-val" data-profit-rev>${profit && profit.complete ? formatINR(profit.revenuePerAcre) : '—'}</strong>
+                </div>
+                <div>
+                  <span class="shc-mini-label">${escapeHtml(t.label_profit_acre)}</span>
+                  <strong class="profit-val" data-profit-acre>${profit && profit.complete ? formatINR(profit.profitPerAcre) : '—'}</strong>
+                </div>
+                <div class="profit-total-box">
+                  <span class="shc-mini-label">${escapeHtml(formatTemplate(t.label_total_profit, { acres: formatIndianNumber(appState.landSize) }))}</span>
+                  <strong class="profit-val" data-profit-total>${profit && profit.complete ? formatINR(profit.totalProfit) : '—'}</strong>
+                </div>
+              </div>
+              <p class="field-hint" data-profit-msg ${profit && profit.complete ? 'hidden' : ''}>${escapeHtml(t.profit_incomplete)}</p>
+              <p class="field-hint">${escapeHtml(t.profit_disclaimer)}</p>
+            </div>
           </div>
+        </details>
+      `;
+
+      const footerHtml = `
+        <div class="result-footer-row">
+          <button type="button" class="${isBest ? 'btn btn-deep-green' : 'btn btn-outline-dark btn-compact'} crop-guide-btn" data-crop-detail="${crop.id}">
+            ${escapeHtml(t.btn_view_crop_guide || 'View Growing Guide')}
+          </button>
+          ${
+            showListenBtn
+              ? `<button type="button" class="listen-btn${isSpeaking ? ' is-speaking' : ''}" aria-label="${escapeHtml(t.btn_listen)}: ${escapeHtml(cropInfo.name)}">
+                   <span aria-hidden="true">🔊</span>
+                   <span>${escapeHtml(isSpeaking ? t.btn_listening : t.btn_listen)}</span>
+                 </button>`
+              : ''
+          }
+        </div>
+      `;
+
+      if (isBest) {
+        card.innerHTML = `
+          <div class="result-top-row">
+            <span class="rank-pill">${escapeHtml(rankText)}</span>
+            <span class="match-percent">${escapeHtml(matchText)}</span>
+          </div>
+
+          <div class="crop-header">
+            <span class="crop-swatch" style="background-color: ${crop.colour};" aria-hidden="true"></span>
+            <h4 class="crop-name">${escapeHtml(cropInfo.name)}</h4>
+          </div>
+
           <div
             class="match-bar-track"
             role="progressbar"
             aria-valuenow="${score}"
             aria-valuemin="0"
             aria-valuemax="100"
-            aria-label="${cropInfo.name} ${matchText}"
+            aria-label="${escapeHtml(cropInfo.name)} ${escapeHtml(matchText)}"
           >
             <div class="match-bar-fill" style="width: ${score}%;"></div>
           </div>
-          ${breakdownText ? `<p class="score-breakdown-line">${escapeHtml(breakdownText)}</p>` : ''}
-          <p class="field-hint">${escapeHtml(t.suitability_vs_yield_note || '')}</p>
-        </div>
 
-        ${rankWhyText ? `<p class="rank-compare-note">${escapeHtml(rankWhyText)}</p>` : ''}
-        <p class="crop-reason">${reason}</p>
+          <div class="result-reasons-wrap">
+            <strong class="shc-mini-label">${escapeHtml(t.result_reasons_heading)}</strong>
+            <ul class="result-reasons-list">
+              ${conciseReasons.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}
+            </ul>
+          </div>
 
-        <div class="crop-meta">
-          <span><strong>${t.label_duration}</strong> ${cropInfo.duration}</span>
-          <span><strong>${t.label_harvest_month}</strong> ${harvestMonthLabel}</span>
-          <span><strong>${t.label_tip}</strong> ${cropInfo.tip}</span>
-        </div>
-
-        <!-- Potential Risks & Data Confidence -->
-        <div class="intel-block">
-          <div class="intel-head">
-            <span class="intel-title">${escapeHtml(t.risk_heading || 'Potential Risks')}</span>
-          </div>
-          ${risksHtml}
-          <div class="crop-confidence-line">
-            <strong>${escapeHtml(t.confidence_label || 'Data Confidence')}:</strong> ${escapeHtml(confLevelText)}
-            ${missingNames ? ` · <strong>${escapeHtml(t.missing_info_label || 'Missing:')}</strong> ${escapeHtml(missingNames)}` : ''}
-          </div>
-        </div>
-
-        <!-- Mandi Price & Verified MSP -->
-        <div class="intel-block">
-          <div class="intel-head">
-            <span class="intel-title">${t.mandi_section_title}</span>
-            <span class="status-tag ${dailyStatusClass}">${t[dailyStatusKey] || t.status_unavailable}</span>
-          </div>
-          <div class="intel-kv-list">
-            ${
-              latestRec
-                ? `<span><strong>${t.label_modal_price}</strong> ${formatINR(latestRec.modal_price)}/qtl</span>
-                   <span><strong>${t.label_price_range}</strong> ${formatINR(latestRec.min_price)} – ${formatINR(latestRec.max_price)}/qtl</span>
-                   <span><strong>${t.label_mandi_market}</strong> ${escapeHtml(latestRec.market || '—')}, ${escapeHtml(latestRec.district || '—')}</span>
-                   <span><strong>${t.label_variety || 'Variety:'}</strong> ${escapeHtml(latestRec.variety || t.variety_unspecified || 'Not specified')}</span>
-                   <span><strong>${t.label_report_date}</strong> ${escapeHtml(latestRec.reporting_date || '—')} (${escapeHtml(latestRec.source || 'Agmarknet')})</span>`
-                : `<span>${t.status_unavailable}</span>`
-            }
-            <span><strong>${t.label_verified_msp}</strong> ${mspText}</span>
-          </div>
-        </div>
-
-        <!-- Historical Trend, Harvest Estimate, Risk & Backtest -->
-        <div class="intel-block">
-          <div class="intel-head">
-            <span class="intel-title">${t.harvest_history_title}</span>
-            <span class="risk-badge ${riskBadgeClass}">${riskBadgeText}</span>
-          </div>
-          <div class="intel-kv-list">
-            ${
-              histSummary && histSummary.hasData
-                ? `<span><strong>${t.label_hist_avg}</strong> ${formatINR(histSummary.historicalAverage)}/qtl · <strong>${t.label_coverage}</strong> ${histSummary.firstMonthKey} → ${histSummary.lastMonthKey}</span>
-                   <span><strong>${t.label_yoy_change}</strong> ${histSummary.yoyChangePct !== null ? `${histSummary.yoyChangePct > 0 ? '+' : ''}${histSummary.yoyChangePct}%` : '—'} · <strong>${t.label_recent_trend}</strong> ${histSummary.recentTrendPct !== null ? `${histSummary.recentTrendPct > 0 ? '+' : ''}${histSummary.recentTrendPct}%` : '—'}</span>`
-                : ''
-            }
-            ${estimateHTML}
-            <span class="field-hint">${riskInfo.yearsCount > 0 ? formatTemplate(t.risk_explain_tpl, { years: riskInfo.yearsCount }) : ''}</span>
-            <span class="field-hint">${backtestText}</span>
-          </div>
-          ${showChart ? `<div class="chart-wrap"><canvas class="price-chart-canvas" aria-label="${cropInfo.name} historical price chart"></canvas></div>` : ''}
-        </div>
-
-        <!-- Editable Yield, Cost & Profit Calculator -->
-        <div class="intel-block">
-          <div class="intel-head">
-            <span class="intel-title">${t.profit_section_title}</span>
-            ${assumptionBadge}
-          </div>
-          <div class="profit-inputs-grid">
-            <div>
-              <label class="shc-mini-label">${t.label_yield_input}</label>
-              <input type="number" step="0.5" min="0" class="form-input profit-input" data-assumption-field="yieldPerAcre" data-crop-id="${crop.id}" value="${assumption.yieldPerAcre}" placeholder="e.g. 16" />
+          <div class="result-spotlight-meta">
+            <div class="result-meta-chip">
+              <strong>${escapeHtml(t.label_duration)}</strong>
+              <span>${escapeHtml(cropInfo.duration)}</span>
             </div>
-            <div>
-              <label class="shc-mini-label">${t.label_cost_input}</label>
-              <input type="number" step="500" min="0" class="form-input profit-input" data-assumption-field="costPerAcreINR" data-crop-id="${crop.id}" value="${assumption.costPerAcreINR}" placeholder="e.g. 22000" />
-            </div>
-            ${
-              harvestEstimate && harvestEstimate.available
-                ? ''
-                : `<div class="profit-full-col">
-                     <label class="shc-mini-label">${t.label_custom_price_input}</label>
-                     <input type="number" step="50" min="0" class="form-input profit-input" data-assumption-field="customPriceINR" data-crop-id="${crop.id}" value="${assumption.customPriceINR}" placeholder="${mspInfo && mspInfo.value ? mspInfo.value : '3000'}" />
-                   </div>`
-            }
-          </div>
-          <div class="profit-figures">
-            <div>
-              <span class="shc-mini-label">${t.label_revenue_acre}</span>
-              <strong class="profit-val" data-profit-rev>${profit && profit.complete ? formatINR(profit.revenuePerAcre) : '—'}</strong>
-            </div>
-            <div>
-              <span class="shc-mini-label">${t.label_profit_acre}</span>
-              <strong class="profit-val" data-profit-acre>${profit && profit.complete ? formatINR(profit.profitPerAcre) : '—'}</strong>
-            </div>
-            <div class="profit-total-box">
-              <span class="shc-mini-label">${formatTemplate(t.label_total_profit, { acres: formatIndianNumber(appState.landSize) })}</span>
-              <strong class="profit-val" data-profit-total>${profit && profit.complete ? formatINR(profit.totalProfit) : '—'}</strong>
+            <div class="result-meta-chip">
+              <strong>${escapeHtml(t.result_water_label)}</strong>
+              <span>${escapeHtml(waterLabel)}</span>
             </div>
           </div>
-          <p class="field-hint" data-profit-msg ${profit && profit.complete ? 'hidden' : ''}>${t.profit_incomplete}</p>
-          <p class="field-hint">${t.profit_disclaimer}</p>
-        </div>
 
-        <div class="result-footer-row">
-          <button type="button" class="btn btn-outline-dark btn-compact crop-guide-btn" data-crop-detail="${crop.id}">
-            ${escapeHtml(t.btn_view_crop_guide || 'View Crop Guide')}
-          </button>
-          ${
-            showListenBtn
-              ? `<button type="button" class="listen-btn${isSpeaking ? ' is-speaking' : ''}" aria-label="${t.btn_listen}: ${cropInfo.name}">
-                   <span aria-hidden="true">🔊</span>
-                   <span>${isSpeaking ? t.btn_listening : t.btn_listen}</span>
-                 </button>`
-              : ''
-          }
-        </div>
-      `;
+          <div class="result-tip-banner">
+            <strong>${escapeHtml(t.result_next_step_label || t.label_tip)}</strong> ${escapeHtml(cropInfo.tip)}
+          </div>
+
+          ${expandableIntelHtml}
+          ${footerHtml}
+        `;
+      } else {
+        card.innerHTML = `
+          <div class="result-top-row">
+            <span class="rank-pill">${escapeHtml(rankText)}</span>
+            <span class="match-percent">${escapeHtml(matchText)}</span>
+          </div>
+
+          <div class="crop-header">
+            <span class="crop-swatch" style="background-color: ${crop.colour};" aria-hidden="true"></span>
+            <h4 class="crop-name">${escapeHtml(cropInfo.name)}</h4>
+          </div>
+
+          <div
+            class="match-bar-track"
+            role="progressbar"
+            aria-valuenow="${score}"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-label="${escapeHtml(cropInfo.name)} ${escapeHtml(matchText)}"
+          >
+            <div class="match-bar-fill" style="width: ${score}%;"></div>
+          </div>
+
+          <ul class="result-reasons-list">
+            ${conciseReasons.slice(0, 2).map((line) => `<li>${escapeHtml(line)}</li>`).join('')}
+          </ul>
+
+          <div class="crop-meta">
+            <span><strong>${escapeHtml(t.label_duration)}</strong> ${escapeHtml(cropInfo.duration)} · <strong>${escapeHtml(t.result_water_label)}</strong> ${escapeHtml(waterLabel)}</span>
+          </div>
+
+          ${expandableIntelHtml}
+          ${footerHtml}
+        `;
+      }
 
       if (showChart) {
         renderPriceChart(card.querySelector('.price-chart-canvas'), item, t);
@@ -2332,36 +2484,52 @@ function openCropDetailDialog(cropId) {
     (CALENDAR_DATA && CALENDAR_DATA.crops && CALENDAR_DATA.crops[crop.id]) ||
     (CALENDAR_DATA && CALENDAR_DATA.defaultStages) ||
     [];
+  const guidePack =
+    (t.calendar_stage_guides && t.calendar_stage_guides[crop.id]) ||
+    (t.calendar_stage_guides && t.calendar_stage_guides.default) ||
+    {};
   const calendarHtml = calendarStages.length
     ? `<div class="crop-stage-list">${calendarStages
-        .map(
-          (st) => `
+        .map((st) => {
+          const locStage = guidePack[st.stage] || {};
+          const stageTitle = locStage.title || st.title;
+          return `
           <div class="crop-stage-row">
-            <span>${escapeHtml(st.title)}</span>
+            <span>${escapeHtml(stageTitle)}</span>
             <span class="crop-stage-days">${escapeHtml(
               formatTemplate(t.detail_stage_day_tpl, { start: st.startDay, end: st.endDay })
             )}</span>
-          </div>`
-        )
+          </div>`;
+        })
         .join('')}</div>`
     : `<p class="field-hint">${escapeHtml(t.detail_calendar_disclaimer || '')}</p>`;
 
   const irrigCrop = IRRIGATION_DATA && IRRIGATION_DATA.crops && IRRIGATION_DATA.crops[crop.id];
+  const locIrrig = t.irrigation_crops && t.irrigation_crops[crop.id];
   let irrigationHtml = `<p class="field-hint">${escapeHtml(
     formatTemplate(t.detail_irrigation_generic, { water: waterLabel })
   )}</p>`;
-  if (irrigCrop) {
-    const dripLine = irrigCrop.dripSuitable ? t.detail_irrigation_drip_yes : t.detail_irrigation_drip_no;
-    const stageRows = Object.entries(irrigCrop.stages || {})
+  if (irrigCrop || locIrrig) {
+    const dripLine = irrigCrop
+      ? irrigCrop.dripSuitable
+        ? t.detail_irrigation_drip_yes
+        : t.detail_irrigation_drip_no
+      : '';
+    const stagesObj = (locIrrig && locIrrig.stages) || (irrigCrop && irrigCrop.stages) || {};
+    const stageRows = Object.entries(stagesObj)
       .map(([k, desc]) => {
         const sLabel = (t.detail_irrigation_stages && t.detail_irrigation_stages[k]) || k;
         return `<span><strong>${escapeHtml(sLabel)}:</strong> ${escapeHtml(desc)}</span>`;
       })
       .join('');
-    const practices = (irrigCrop.waterSavingPractices || []).join(' · ');
+    const practicesList =
+      (locIrrig && Array.isArray(locIrrig.practices) && locIrrig.practices) ||
+      (irrigCrop && irrigCrop.waterSavingPractices) ||
+      [];
+    const practices = practicesList.join(' · ');
     irrigationHtml = `
       <div class="intel-kv-list">
-        <span><strong>${escapeHtml(dripLine)}</strong></span>
+        ${dripLine ? `<span><strong>${escapeHtml(dripLine)}</strong></span>` : ''}
         ${stageRows}
         ${practices ? `<span><strong>${escapeHtml(t.detail_irrigation_practices_label)}</strong> ${escapeHtml(practices)}</span>` : ''}
       </div>
@@ -2538,6 +2706,11 @@ function applyLanguage(lang) {
     seasonHint.textContent = t.season_hints[appState.season];
   }
 
+  const mandiCropInput = document.getElementById('mandi-crop-input');
+  if (mandiCropInput && t.mandi_crop_placeholder) {
+    mandiCropInput.placeholder = t.mandi_crop_placeholder;
+  }
+
   syncLandSizeUI();
   updateSourceChips();
   renderWeatherUI();
@@ -2563,6 +2736,11 @@ function applyLanguage(lang) {
   if (activeCropDetailId) {
     const dlg = document.getElementById('crop-detail-dialog');
     if (dlg && dlg.open) openCropDetailDialog(activeCropDetailId);
+  }
+
+  const adminDlg = document.getElementById('admin-upload-dialog');
+  if (adminDlg && adminDlg.open && typeof window.__refreshAdminDialogStatus === 'function') {
+    window.__refreshAdminDialogStatus();
   }
 }
 
@@ -2674,11 +2852,26 @@ function syncFormControlsFromState() {
   const s4Fees = document.getElementById('stage4-fees-inr');
   const s4Storage = document.getElementById('stage4-storage-inr');
   const s4Cat = document.getElementById('stage4-category-select');
-  if (s4Qty) s4Qty.value = String(appState.stage4.qtyQtl ?? 20);
+  if (s4Qty) s4Qty.value = appState.stage4.qtyQtl !== '' && appState.stage4.qtyQtl !== undefined ? String(appState.stage4.qtyQtl) : '20';
   if (s4Price) s4Price.value = appState.stage4.priceQtl !== undefined ? String(appState.stage4.priceQtl) : '';
-  if (s4Transport) s4Transport.value = String(appState.stage4.transportINR ?? 0);
-  if (s4Fees) s4Fees.value = String(appState.stage4.feesINR ?? 0);
-  if (s4Storage) s4Storage.value = String(appState.stage4.storageINR ?? 0);
+  if (s4Transport) {
+    s4Transport.value =
+      appState.stage4.transportINR !== '' && Number(appState.stage4.transportINR) > 0
+        ? String(appState.stage4.transportINR)
+        : '';
+  }
+  if (s4Fees) {
+    s4Fees.value =
+      appState.stage4.feesINR !== '' && Number(appState.stage4.feesINR) > 0
+        ? String(appState.stage4.feesINR)
+        : '';
+  }
+  if (s4Storage) {
+    s4Storage.value =
+      appState.stage4.storageINR !== '' && Number(appState.stage4.storageINR) > 0
+        ? String(appState.stage4.storageINR)
+        : '';
+  }
   if (s4Cat) s4Cat.value = appState.stage4.farmerCategory || 'small';
 
   const shc = appState.soilHealthCard || {};
@@ -2980,18 +3173,69 @@ function resolveCropByQuery(query) {
   );
 }
 
+function getMandiStateKey(stateDisplayName) {
+  const low = String(stateDisplayName || '').trim().toLowerCase();
+  if (low === 'karnataka') return 'karnataka';
+  if (low === 'maharashtra') return 'maharashtra';
+  if (low === 'andhra pradesh') return 'andhra_pradesh';
+  if (low === 'telangana') return 'telangana';
+  if (low === 'tamil nadu') return 'tamil_nadu';
+  return '';
+}
+
+function getMandiDistrictsForState(stateDisplayName) {
+  const sKey = getMandiStateKey(stateDisplayName);
+  if (sKey === 'karnataka') {
+    return getKarnatakaMandiDistricts();
+  }
+  if (sKey) {
+    const raw =
+      VERIFIED_DISTRICTS[sKey] && Array.isArray(VERIFIED_DISTRICTS[sKey])
+        ? VERIFIED_DISTRICTS[sKey].map((d) => d.name)
+        : (DISTRICTS_BY_STATE[sKey] || []).filter((d) => d !== 'Other');
+    return raw;
+  }
+  const seen = new Set();
+  const all = [];
+  for (const d of getKarnatakaMandiDistricts()) {
+    if (!seen.has(d)) {
+      all.push(d);
+      seen.add(d);
+    }
+  }
+  for (const key of ['maharashtra', 'andhra_pradesh', 'telangana', 'tamil_nadu']) {
+    const raw =
+      VERIFIED_DISTRICTS[key] && Array.isArray(VERIFIED_DISTRICTS[key])
+        ? VERIFIED_DISTRICTS[key].map((d) => d.name)
+        : (DISTRICTS_BY_STATE[key] || []).filter((d) => d !== 'Other');
+    for (const d of raw) {
+      if (!seen.has(d)) {
+        all.push(d);
+        seen.add(d);
+      }
+    }
+  }
+  return all;
+}
+
 function populateMandiDistrictSelect() {
+  const stateSel = document.getElementById('mandi-state-select');
   const sel = document.getElementById('mandi-district-select');
   const t = getLangPack();
+
+  if (stateSel) {
+    stateSel.value = appState.mandiBoard.state !== undefined ? appState.mandiBoard.state : 'Karnataka';
+  }
   if (!sel) return;
 
-  const districts = getKarnatakaMandiDistricts();
+  const activeState = appState.mandiBoard.state !== undefined ? appState.mandiBoard.state : 'Karnataka';
+  const districts = getMandiDistrictsForState(activeState);
   const current = appState.mandiBoard.district;
   sel.innerHTML = '';
 
   const allOpt = document.createElement('option');
   allOpt.value = '';
-  allOpt.textContent = (t && t.mandi_all_districts) || 'All Karnataka Districts (Nearby Compare)';
+  allOpt.textContent = (t && t.mandi_all_districts) || 'All Districts';
   sel.appendChild(allOpt);
 
   districts.forEach((d) => {
@@ -3003,9 +3247,12 @@ function populateMandiDistrictSelect() {
 
   if (current === '' || districts.includes(current)) {
     sel.value = current;
-  } else {
+  } else if (activeState === 'Karnataka' && districts.includes('Mandya')) {
     sel.value = 'Mandya';
     appState.mandiBoard.district = 'Mandya';
+  } else {
+    sel.value = '';
+    appState.mandiBoard.district = '';
   }
 }
 
@@ -3015,23 +3262,22 @@ async function refreshMandiMarketOptions(records = []) {
   if (!sel) return;
 
   const apiBase = getMarketApiBase();
+  const stateName = appState.mandiBoard.state || '';
   const district = appState.mandiBoard.district;
   const commodity = appState.mandiBoard.commodity;
   const marketSet = new Set();
 
   if (apiBase !== null && (typeof navigator === 'undefined' || navigator.onLine)) {
-    try {
-      const qp = new URLSearchParams({ state: 'Karnataka' });
-      if (district) qp.set('district', district);
-      if (commodity) qp.set('commodity', commodity);
-      const r = await fetch(`${apiBase}/api/markets/apmc?${qp.toString()}`, { cache: 'no-cache' });
-      if (r.ok) {
-        const j = await r.json();
-        (j.markets || []).forEach((m) => {
-          if (m) marketSet.add(String(m).trim());
-        });
-      }
-    } catch (_) {}
+    const qp = new URLSearchParams();
+    if (stateName) qp.set('state', stateName);
+    if (district) qp.set('district', district);
+    if (commodity) qp.set('commodity', commodity);
+    const res = await fetchMarketJson(`${apiBase}/api/markets/apmc?${qp.toString()}`, 5000);
+    if (res.ok && res.body) {
+      (res.body.markets || []).forEach((m) => {
+        if (m) marketSet.add(String(m).trim());
+      });
+    }
   }
 
   (records || []).forEach((rec) => {
@@ -3115,6 +3361,7 @@ function renderMandiMspStrip(commodityQuery) {
 }
 
 function renderMandiTrendChart(historyRecords, historyMessage, t) {
+  const trendSection = document.getElementById('mandi-trend-section');
   const wrap = document.getElementById('mandi-trend-wrap');
   const noteEl = document.getElementById('mandi-trend-note');
   const badgeEl = document.getElementById('mandi-trend-badge');
@@ -3130,13 +3377,21 @@ function renderMandiTrendChart(historyRecords, historyMessage, t) {
   const minMonths =
     (MARKET_CONFIG.forecastMethod && MARKET_CONFIG.forecastMethod.minHistoryMonthsForChart) || 3;
   const summary = summarizeHistoricalPrices(historyRecords || []);
+  const hasChart = Boolean(
+    summary.hasData &&
+      summary.months.length >= minMonths &&
+      typeof window !== 'undefined' &&
+      typeof window.Chart === 'function'
+  );
 
-  if (!summary.hasData || summary.months.length < minMonths || typeof window === 'undefined' || typeof window.Chart !== 'function') {
+  if (trendSection) {
+    trendSection.hidden = !hasChart;
+  }
+
+  if (!hasChart) {
     wrap.hidden = true;
     if (badgeEl) badgeEl.hidden = true;
-    noteEl.textContent = formatTemplate(t.mandi_trend_note_insufficient, {
-      reason: historyMessage || ''
-    }).trim();
+    noteEl.textContent = '';
     return;
   }
 
@@ -3150,7 +3405,7 @@ function renderMandiTrendChart(historyRecords, historyMessage, t) {
     count: recentMonths.length
   });
   if (badgeEl) {
-    badgeEl.textContent = `${formatINR(summary.historicalAverage)}/qtl avg`;
+    badgeEl.textContent = `${formatINR(summary.historicalAverage)}${t.unit_per_qtl || '/qtl'} ${t.mandi_avg_label || 'avg'}`;
     badgeEl.className = 'status-tag is-historical';
     badgeEl.hidden = false;
   }
@@ -3194,12 +3449,17 @@ function renderMandiDashboard() {
 
   const mb = appState.mandiBoard;
   const banner = document.getElementById('mandi-status-banner');
+  const retryBtn = document.getElementById('mandi-retry-btn');
   const compareBox = document.getElementById('mandi-compare-summary');
   const pricesWrap = document.getElementById('mandi-prices-wrap');
   const tbody = document.getElementById('mandi-table-body');
   const mobileCards = document.getElementById('mandi-mobile-cards');
 
   renderMandiMspStrip(mb.commodity);
+
+  if (retryBtn) {
+    retryBtn.hidden = !(mb.dailyStatus === 'unavailable' && !mb.loading);
+  }
 
   if (banner) {
     if (mb.loading) {
@@ -3218,13 +3478,11 @@ function renderMandiDashboard() {
     } else if (mb.records.length === 0 && mb.dailyStatus !== 'unavailable') {
       banner.textContent = formatTemplate(t.mandi_no_records_banner, {
         crop: mb.commodity || '—',
-        loc: mb.district || (t.states && t.states.karnataka) || 'Karnataka'
+        loc: mb.district || mb.state || (t.mandi_all_states || 'India')
       });
       banner.hidden = false;
     } else if (mb.dailyStatus === 'unavailable') {
-      banner.textContent = formatTemplate(t.mandi_unavailable_banner, {
-        reason: mb.message || t.market_unavailable_notice
-      });
+      banner.textContent = mb.isOffline ? t.offline_banner : t.mandi_unavailable_banner;
       banner.hidden = false;
     } else {
       banner.hidden = true;
@@ -3265,7 +3523,7 @@ function renderMandiDashboard() {
         <div class="mandi-compare-stat">
           <span class="shc-mini-label">${escapeHtml(t.mandi_compare_spread)}</span>
           <strong>${formatINR(spread)}/qtl</strong>
-          <span class="field-hint">${uniqueMarkets.length} APMCs</span>
+          <span class="field-hint">${escapeHtml(formatTemplate(t.mandi_apmc_count_tpl, { count: uniqueMarkets.length }))}</span>
         </div>
       `;
       compareBox.hidden = false;
@@ -3284,8 +3542,9 @@ function renderMandiDashboard() {
     } else {
       mb.records.forEach((rec) => {
         const isDelayed = Boolean(rec.is_delayed || rec.data_status === 'delayed');
-        const statusKey = isDelayed ? 'status_delayed' : `status_${rec.data_status || 'live'}`;
-        const statusClass = isDelayed ? 'is-delayed' : `is-${rec.data_status || 'live'}`;
+        const normalizedStatus = rec.data_status === 'stored' ? 'historical' : rec.data_status || 'live';
+        const statusKey = isDelayed ? 'status_delayed' : `status_${normalizedStatus}`;
+        const statusClass = isDelayed ? 'is-delayed' : `is-${normalizedStatus}`;
         const varietyText = rec.variety || t.variety_unspecified || 'Not specified';
         const minText = rec.min_price !== null && rec.min_price !== undefined ? formatINR(rec.min_price) : '—';
         const maxText = rec.max_price !== null && rec.max_price !== undefined ? formatINR(rec.max_price) : '—';
@@ -3330,22 +3589,26 @@ function renderMandiDashboard() {
 
 async function loadMandiDashboard({ compareNearby = false } = {}) {
   const cropInput = document.getElementById('mandi-crop-input');
+  const stateSel = document.getElementById('mandi-state-select');
   const distSel = document.getElementById('mandi-district-select');
   const marketSel = document.getElementById('mandi-market-select');
 
   const commodity = (cropInput && cropInput.value.trim()) || 'Ragi';
+  const stateVal = stateSel ? stateSel.value : appState.mandiBoard.state || '';
   if (compareNearby && distSel) {
     distSel.value = '';
     if (marketSel) marketSel.value = '';
   }
 
-  const district = distSel ? distSel.value : appState.mandiBoard.district;
+  const district = compareNearby ? '' : distSel ? distSel.value : appState.mandiBoard.district;
   const market = compareNearby ? '' : marketSel ? marketSel.value : '';
 
   appState.mandiBoard.commodity = commodity;
+  appState.mandiBoard.state = stateVal;
   appState.mandiBoard.district = district;
   appState.mandiBoard.market = market;
   appState.mandiBoard.compareNearby = compareNearby;
+  appState.mandiBoard.isOffline = false;
   appState.mandiBoard.loading = true;
   renderMandiQuickChips();
   renderMandiDashboard();
@@ -3353,29 +3616,30 @@ async function loadMandiDashboard({ compareNearby = false } = {}) {
   const apiBase = getMarketApiBase();
   if (apiBase === null || (typeof navigator !== 'undefined' && !navigator.onLine)) {
     appState.mandiBoard.loading = false;
+    appState.mandiBoard.isOffline = true;
     appState.mandiBoard.records = [];
     appState.mandiBoard.historyRecords = [];
     appState.mandiBoard.dailyStatus = 'unavailable';
-    appState.mandiBoard.message = (getLangPack() && getLangPack().offline_banner) || 'Offline';
+    appState.mandiBoard.message = (getLangPack() && getLangPack().offline_banner) || '';
     renderMandiDashboard();
     return;
   }
 
-  const qp = new URLSearchParams({ state: 'Karnataka', commodity, limit: '50' });
+  const qp = new URLSearchParams({ commodity, limit: '50' });
+  if (stateVal) qp.set('state', stateVal);
   if (district) qp.set('district', district);
   if (market) qp.set('market', market);
 
-  const hp = new URLSearchParams({ state: 'Karnataka', commodity });
+  const hp = new URLSearchParams({ commodity });
+  if (stateVal) hp.set('state', stateVal);
   if (district) hp.set('district', district);
   if (market) hp.set('market', market);
+  if (appState.mandiBoard.dateFrom) hp.set('date_from', appState.mandiBoard.dateFrom);
+  if (appState.mandiBoard.dateTo) hp.set('date_to', appState.mandiBoard.dateTo);
 
   const [dailyRes, histRes] = await Promise.all([
-    fetch(`${apiBase}/api/markets/prices?${qp.toString()}`, { cache: 'no-cache' })
-      .then(async (r) => ({ ok: r.ok, body: await r.json().catch(() => null) }))
-      .catch(() => ({ ok: false, body: null })),
-    fetch(`${apiBase}/api/markets/prices/history?${hp.toString()}`, { cache: 'no-cache' })
-      .then(async (r) => ({ ok: r.ok, body: await r.json().catch(() => null) }))
-      .catch(() => ({ ok: false, body: null }))
+    fetchMarketJson(`${apiBase}/api/markets/prices?${qp.toString()}`),
+    fetchMarketJson(`${apiBase}/api/markets/prices/history?${hp.toString()}`)
   ]);
 
   appState.mandiBoard.loading = false;
@@ -3389,7 +3653,7 @@ async function loadMandiDashboard({ compareNearby = false } = {}) {
     appState.mandiBoard.records = [];
     appState.mandiBoard.dailyStatus = 'unavailable';
     appState.mandiBoard.isDelayed = false;
-    appState.mandiBoard.message = 'Could not reach AgroGuide market backend.';
+    appState.mandiBoard.message = '';
   }
 
   if (histRes.body) {
@@ -3401,6 +3665,69 @@ async function loadMandiDashboard({ compareNearby = false } = {}) {
     appState.mandiBoard.historyStatus = 'unavailable';
     appState.mandiBoard.historyMessage = '';
   }
+
+  const retrievedAt = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  const boardStatus = appState.mandiBoard.dailyStatus;
+  if (boardStatus === 'live' && appState.mandiBoard.records.length > 0) {
+    appState.marketMode = 'live';
+    sourceRegistry.market = {
+      statusKey: 'status_live',
+      chipKey: 'source_chip_market_live',
+      sourceName: (dailyRes.body && dailyRes.body.source) || 'Agmarknet (data.gov.in)',
+      sourceUrl: 'https://data.gov.in/',
+      reportingDate: appState.mandiBoard.reportingDate || '',
+      retrievedAt,
+      licence: 'Government Open Data License - India (GODL)'
+    };
+  } else if (
+    (boardStatus === 'delayed' || (boardStatus === 'stored' && appState.mandiBoard.isDelayed)) &&
+    appState.mandiBoard.records.length > 0
+  ) {
+    appState.marketMode = 'delayed';
+    sourceRegistry.market = {
+      statusKey: 'status_delayed',
+      chipKey: 'source_chip_delayed',
+      sourceName: (dailyRes.body && dailyRes.body.source) || 'Agmarknet / Official Market Report',
+      sourceUrl: 'https://data.gov.in/',
+      reportingDate: appState.mandiBoard.reportingDate || '',
+      retrievedAt,
+      licence: 'Government Open Data License - India (GODL)'
+    };
+  } else if (boardStatus === 'stored' && appState.mandiBoard.records.length > 0) {
+    appState.marketMode = 'historical';
+    sourceRegistry.market = {
+      statusKey: 'status_historical',
+      chipKey: 'source_chip_historical',
+      sourceName: (dailyRes.body && dailyRes.body.source) || 'Agmarknet / Official Stored CSV',
+      sourceUrl: 'https://agmarknet.gov.in/',
+      reportingDate: appState.mandiBoard.reportingDate || '',
+      retrievedAt,
+      licence: 'Government Open Data License - India (GODL)'
+    };
+  } else if (boardStatus === 'cached' && appState.mandiBoard.records.length > 0) {
+    appState.marketMode = 'cached';
+    sourceRegistry.market = {
+      statusKey: 'status_cached',
+      chipKey: 'source_chip_cached',
+      sourceName: (dailyRes.body && dailyRes.body.source) || 'Agmarknet (Server cache)',
+      sourceUrl: 'https://data.gov.in/',
+      reportingDate: appState.mandiBoard.reportingDate || '',
+      retrievedAt,
+      licence: 'Government Open Data License - India (GODL)'
+    };
+  } else {
+    appState.marketMode = 'unavailable';
+    sourceRegistry.market = {
+      statusKey: 'status_unavailable',
+      chipKey: 'source_chip_unavailable',
+      sourceName: 'Agmarknet (data.gov.in) & Official CSV',
+      sourceUrl: 'https://data.gov.in/',
+      reportingDate: '',
+      retrievedAt,
+      licence: 'Government Open Data License - India (GODL)'
+    };
+  }
+  refreshSourceChips();
 
   await refreshMandiMarketOptions(appState.mandiBoard.records);
   renderMandiDashboard();
@@ -3584,25 +3911,95 @@ function renderStage2() {
     calTypeTag.className = 'status-tag is-cached';
   }
 
+  const guidePack =
+    (t.calendar_stage_guides && t.calendar_stage_guides[crop.id]) ||
+    (t.calendar_stage_guides && t.calendar_stage_guides.default) ||
+    {};
+
+  const addDaysSafeISO = (iso, delta) => {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+    const [yy, mm, dd] = iso.split('-').map(Number);
+    return new Date(Date.UTC(yy, mm - 1, dd) + Math.round(delta) * 86400000).toISOString().slice(0, 10);
+  };
+
+  let displayStages = cal.stages;
+  let displayProgressPct = cal.progressPct;
+  if (cal.isFallbackSchedule && cal.stages.length > 0 && crop.durationDays && crop.durationDays.max) {
+    const avgDur = Math.round(((crop.durationDays.min || crop.durationDays.max) + crop.durationDays.max) / 2);
+    const baseMax = Math.max(1, cal.stages[cal.stages.length - 1].endDay || 110);
+    const scale = avgDur / baseMax;
+    displayStages = cal.stages.map((st, idx) => {
+      const sDay = idx === 0 ? st.startDay : Math.round(st.startDay * scale);
+      const eDay = idx === cal.stages.length - 1 ? avgDur : Math.max(sDay + 1, Math.round(st.endDay * scale));
+      let status = 'upcoming';
+      if (cal.daysSinceSowing > eDay) status = 'done';
+      else if (cal.daysSinceSowing >= sDay && cal.daysSinceSowing <= eDay) status = 'current';
+      return {
+        ...st,
+        startDay: sDay,
+        endDay: eDay,
+        startDateISO: addDaysSafeISO(cal.sowingDateISO, sDay),
+        endDateISO: addDaysSafeISO(cal.sowingDateISO, eDay),
+        status
+      };
+    });
+    displayProgressPct = Math.max(0, Math.min(100, Math.round((cal.daysSinceSowing / Math.max(1, avgDur)) * 100)));
+  }
+
+  const localizedStages = displayStages.map((st) => {
+    const loc = guidePack[st.stage] || {};
+    return {
+      ...st,
+      title: loc.title || st.title,
+      work: loc.work || '',
+      caution: loc.caution || ''
+    };
+  });
+
+  const activeLocalizedStage = localizedStages.find((s) => s.status === 'current') || null;
+  const nextLocalizedStage = localizedStages.find((s) => s.status === 'upcoming') || null;
+  if (stageNameEl) {
+    if (activeLocalizedStage) {
+      stageNameEl.textContent = formatTemplate(t.stage2_phase_current_tpl, {
+        stage: activeLocalizedStage.title
+      });
+    } else if (cal.phaseStatus === 'pre_sowing') {
+      stageNameEl.textContent = t.stage2_phase_pre_sowing;
+    } else if (cal.phaseStatus === 'harvest_window' || cal.daysSinceSowing > (displayStages[displayStages.length - 1]?.endDay || 110)) {
+      stageNameEl.textContent = t.stage2_phase_harvest_ready;
+    } else if (nextLocalizedStage) {
+      stageNameEl.textContent = formatTemplate(t.stage2_phase_between_tpl, {
+        stage: nextLocalizedStage.title,
+        day: nextLocalizedStage.startDay
+      });
+    } else {
+      stageNameEl.textContent = '—';
+    }
+  }
+
   const calProgressEl = document.getElementById('stage2-calendar-progress');
   if (calProgressEl) {
     const startLabel = formatShortLocalDate(cal.sowingDateISO, appState.lang);
-    const lastStage = cal.stages[cal.stages.length - 1];
-    const endLabel = lastStage ? formatShortLocalDate(lastStage.endDateISO, appState.lang) : '—';
+    const harvMinDays = (crop.durationDays && crop.durationDays.min) || (displayStages[displayStages.length - 1]?.endDay || 100);
+    const harvMaxDays = (crop.durationDays && crop.durationDays.max) || harvMinDays;
+    const harvStartLabel = formatShortLocalDate(addDaysSafeISO(cal.sowingDateISO, harvMinDays), appState.lang);
+    const harvEndLabel = formatShortLocalDate(addDaysSafeISO(cal.sowingDateISO, harvMaxDays), appState.lang);
+    const harvRangeText =
+      harvStartLabel === harvEndLabel ? harvStartLabel : `${harvStartLabel} – ${harvEndLabel}`;
     calProgressEl.innerHTML = `
       <div class="stage2-progress-head">
-        <span>${escapeHtml(formatTemplate(t.stage2_cal_progress_tpl, { pct: cal.progressPct }))}</span>
-        <span>${escapeHtml(startLabel)} → ${escapeHtml(endLabel)}</span>
+        <span>${escapeHtml(formatTemplate(t.stage2_cal_progress_tpl, { pct: displayProgressPct }))}</span>
+        <span><strong>${escapeHtml(t.stage2_sowing_period_label)}</strong> ${escapeHtml(startLabel)} · <strong>${escapeHtml(t.stage2_harvest_period_label)}</strong> ${escapeHtml(harvRangeText)}</span>
       </div>
-      <div class="stage2-progress-track" role="progressbar" aria-valuenow="${cal.progressPct}" aria-valuemin="0" aria-valuemax="100">
-        <div class="stage2-progress-fill" style="width: ${cal.progressPct}%;"></div>
+      <div class="stage2-progress-track" role="progressbar" aria-valuenow="${displayProgressPct}" aria-valuemin="0" aria-valuemax="100">
+        <div class="stage2-progress-fill" style="width: ${displayProgressPct}%;"></div>
       </div>
     `;
   }
 
   const calListEl = document.getElementById('stage2-calendar-stages');
   if (calListEl) {
-    calListEl.innerHTML = cal.stages
+    calListEl.innerHTML = localizedStages
       .map((st) => {
         const statusClass =
           st.status === 'current' ? 'is-current' : st.status === 'done' ? 'is-done' : '';
@@ -3625,6 +4022,8 @@ function renderStage2() {
             <div class="stage2-stage-main">
               <span class="stage2-stage-title">${escapeHtml(st.title)}</span>
               <span class="field-hint">${escapeHtml(dayRange)} · ${escapeHtml(dateRange)}</span>
+              ${st.work ? `<span class="stage2-stage-work"><strong>${escapeHtml(t.stage2_cal_activities_label)}</strong> ${escapeHtml(st.work)}</span>` : ''}
+              ${st.caution ? `<span class="field-hint"><strong>${escapeHtml(t.stage2_cal_precautions_label)}</strong> ${escapeHtml(st.caution)}</span>` : ''}
             </div>
             <div class="stage2-stage-meta">
               <span class="status-tag ${statusTagClass}">${escapeHtml(statusLabel)}</span>
@@ -3636,6 +4035,7 @@ function renderStage2() {
   }
 
   // Irrigation Advisor Card
+  const locIrrigCrop = t.irrigation_crops && t.irrigation_crops[crop.id];
   const irrigTagEl = document.getElementById('stage2-irrig-weather-tag');
   if (irrigTagEl) {
     if (irrig.weatherMode === 'live') {
@@ -3720,9 +4120,12 @@ function renderStage2() {
       ? `<span><strong>${escapeHtml(t.detail_irrigation_drip_no)}</strong></span>`
       : '';
 
-    const practices = irrig.waterSavingPractices.length
+    const practiceList =
+      (locIrrigCrop && Array.isArray(locIrrigCrop.practices) && locIrrigCrop.practices) ||
+      irrig.waterSavingPractices;
+    const practices = practiceList.length
       ? `<span><strong>${escapeHtml(t.detail_irrigation_practices_label)}</strong> ${escapeHtml(
-          irrig.waterSavingPractices.join(' · ')
+          practiceList.join(' · ')
         )}</span>`
       : '';
 
@@ -3743,8 +4146,9 @@ function renderStage2() {
   const irrigStagesEl = document.getElementById('stage2-irrig-stages');
   if (irrigStagesEl) {
     const waterLabel = (t.water_levels && t.water_levels[crop.waterNeed]) || String(crop.waterNeed);
-    if (irrig.stages) {
-      irrigStagesEl.innerHTML = Object.entries(irrig.stages)
+    const localizedIrrigStages = (locIrrigCrop && locIrrigCrop.stages) || irrig.stages;
+    if (localizedIrrigStages) {
+      irrigStagesEl.innerHTML = Object.entries(localizedIrrigStages)
         .map(([k, desc]) => {
           const sLabel = (t.detail_irrigation_stages && t.detail_irrigation_stages[k]) || k;
           const isCurrent = k === irrig.irrigationStage;
@@ -3759,6 +4163,11 @@ function renderStage2() {
   }
 
   // Safe Symptom Checklist
+  const symCropTag = document.getElementById('stage2-sym-crop-tag');
+  if (symCropTag) {
+    symCropTag.textContent = formatTemplate(t.stage2_sym_checked_for_tpl, { crop: cropName });
+  }
+
   document.querySelectorAll('#stage2-symptom-form .symptom-checkbox').forEach((cb) => {
     cb.checked = appState.stage2.selectedSymptoms.includes(cb.value);
   });
@@ -3768,7 +4177,7 @@ function renderStage2() {
     if (symReport.selectedCount === 0) {
       symResultsEl.innerHTML = `<p class="field-hint">${escapeHtml(t.stage2_sym_none_selected)}</p>`;
     } else {
-      symResultsEl.innerHTML = symReport.findings
+      const cardsHtml = symReport.findings
         .map((finding) => {
           const symPack =
             (t.stage2_sym_guides && t.stage2_sym_guides[finding.symptomId]) || {};
@@ -3787,7 +4196,6 @@ function renderStage2() {
             <div class="stage2-finding-card">
               <div class="intel-head">
                 <span class="intel-title">${escapeHtml(title)}</span>
-                <span class="status-tag">${escapeHtml(t.status_sample)}</span>
               </div>
               ${
                 causes.length
@@ -3811,6 +4219,10 @@ function renderStage2() {
           `;
         })
         .join('');
+      const uncertaintyHtml = t.stage2_sym_uncertainty_note
+        ? `<p class="field-hint">${escapeHtml(t.stage2_sym_uncertainty_note)}</p>`
+        : '';
+      symResultsEl.innerHTML = `${cardsHtml}${uncertaintyHtml}`;
     }
   }
 
@@ -3879,7 +4291,7 @@ function populateStage3CropSelect(t) {
 async function fetchStage3NearbyApmcForCrop(crop) {
   if (!crop) return;
   const apiBase = getMarketApiBase();
-  const stateName = getStateDisplayName(appState.state);
+  const stateName = appState.state === 'other' ? '' : getStateDisplayName(appState.state);
   const commodityName = (crop.names && crop.names.en) || crop.id;
 
   if (apiBase === null || (typeof navigator !== 'undefined' && !navigator.onLine)) {
@@ -3888,24 +4300,23 @@ async function fetchStage3NearbyApmcForCrop(crop) {
     return;
   }
 
-  try {
-    const qp = new URLSearchParams({ state: stateName, commodity: commodityName, limit: '20' });
-    const r = await fetch(`${apiBase}/api/markets/prices?${qp.toString()}`, { cache: 'no-cache' });
-    const j = await r.json().catch(() => null);
-    if (r.ok && j && Array.isArray(j.records)) {
-      const prev = appState.marketDataByCrop[crop.id] || {
-        dailyRecords: [],
-        historyRecords: [],
-        dailyStatus: 'unavailable',
-        historyStatus: 'unavailable'
-      };
-      appState.marketDataByCrop[crop.id] = {
-        ...prev,
-        dailyRecords: j.records,
-        dailyStatus: j.data_status || prev.dailyStatus
-      };
-    }
-  } catch (_) {}
+  const qp = new URLSearchParams({ commodity: commodityName, limit: '20' });
+  if (stateName) qp.set('state', stateName);
+  const res = await fetchMarketJson(`${apiBase}/api/markets/prices?${qp.toString()}`);
+  const j = res.body;
+  if (res.ok && j && Array.isArray(j.records)) {
+    const prev = appState.marketDataByCrop[crop.id] || {
+      dailyRecords: [],
+      historyRecords: [],
+      dailyStatus: 'unavailable',
+      historyStatus: 'unavailable'
+    };
+    appState.marketDataByCrop[crop.id] = {
+      ...prev,
+      dailyRecords: j.records,
+      dailyStatus: j.data_status || prev.dailyStatus
+    };
+  }
 
   renderStage3();
   renderStage4();
@@ -4157,8 +4568,9 @@ function renderStage4() {
   const marketSummary = summarizeNearbyMarketOptions({ records, crop });
   const mspVal = crop.mspINR && crop.mspINR.value ? Number(crop.mspINR.value) : null;
 
-  // Optional 1-tap Govt MSP button
+  // Optional 1-tap Govt MSP & Reported APMC Rate buttons
   const useMspBtn = document.getElementById('stage4-use-msp-btn');
+  const useApmcBtn = document.getElementById('stage4-use-apmc-btn');
   const priceInput = document.getElementById('stage4-price-qtl');
   if (useMspBtn) {
     if (mspVal && mspVal > 0) {
@@ -4168,6 +4580,7 @@ function renderStage4() {
       useMspBtn.hidden = false;
       useMspBtn.onclick = () => {
         appState.stage4.priceQtl = mspVal;
+        appState.stage4.rateSource = 'entered';
         if (priceInput) priceInput.value = String(mspVal);
         saveFarmerProfile();
         renderStage4();
@@ -4177,29 +4590,48 @@ function renderStage4() {
     }
   }
 
-  // Populate placeholder from verified APMC rate if available
+  const bestModal =
+    marketSummary.bestMarket && Number(marketSummary.bestMarket.modal_price) > 0
+      ? Number(marketSummary.bestMarket.modal_price)
+      : null;
+  if (useApmcBtn) {
+    if (bestModal) {
+      useApmcBtn.textContent = formatTemplate(t.stage4_use_apmc_btn_tpl, {
+        rate: formatINR(bestModal)
+      });
+      useApmcBtn.hidden = false;
+      useApmcBtn.onclick = () => {
+        appState.stage4.priceQtl = bestModal;
+        appState.stage4.rateSource = 'apmc_btn';
+        if (priceInput) priceInput.value = String(bestModal);
+        saveFarmerProfile();
+        renderStage4();
+      };
+    } else {
+      useApmcBtn.hidden = true;
+    }
+  }
+
+  // Populate placeholder from verified APMC rate or MSP without auto-filling value
   if (priceInput) {
-    priceInput.placeholder =
-      marketSummary.bestMarket && marketSummary.bestMarket.modal_price
-        ? String(marketSummary.bestMarket.modal_price)
-        : mspVal
-        ? String(mspVal)
-        : 'e.g. 3400';
+    priceInput.placeholder = bestModal
+      ? String(bestModal)
+      : mspVal
+      ? String(mspVal)
+      : 'e.g. 3400';
   }
 
   const effectiveRate =
     appState.stage4.priceQtl !== '' && Number(appState.stage4.priceQtl) > 0
       ? Number(appState.stage4.priceQtl)
-      : marketSummary.bestMarket && marketSummary.bestMarket.modal_price
-      ? Number(marketSummary.bestMarket.modal_price)
       : 0;
 
   const netCalc = calculateNetSaleComparison({
     quantityQtl: appState.stage4.qtyQtl,
     pricePerQtl: effectiveRate,
-    transportCostINR: appState.stage4.transportINR,
-    mandiFeeINR: appState.stage4.feesINR,
-    storageCostINR: appState.stage4.storageINR,
+    transportCostINR: Number(appState.stage4.transportINR) || 0,
+    mandiFeeINR: Number(appState.stage4.feesINR) || 0,
+    storageCostINR: Number(appState.stage4.storageINR) || 0,
     markets: marketSummary.sortedMarkets
   });
 
@@ -4209,11 +4641,11 @@ function renderStage4() {
       netBox.innerHTML = `<p class="field-hint">${escapeHtml(t.stage4_enter_rate_prompt)}</p>`;
     } else {
       const rateSourceNote =
-        appState.stage4.priceQtl !== '' && Number(appState.stage4.priceQtl) > 0
-          ? t.stage4_rate_source_entered
-          : formatTemplate(t.stage4_rate_source_apmc_tpl, {
-              market: marketSummary.bestMarket ? marketSummary.bestMarket.market : ''
-            });
+        appState.stage4.rateSource === 'apmc_btn' && marketSummary.bestMarket
+          ? formatTemplate(t.stage4_rate_source_apmc_btn, {
+              market: marketSummary.bestMarket.market || ''
+            })
+          : t.stage4_rate_source_entered;
 
       netBox.innerHTML = `
         <p class="field-hint">${escapeHtml(rateSourceNote)}</p>
@@ -4284,7 +4716,6 @@ function renderStage4() {
           <article class="stage4-scheme-card">
             <div class="intel-head">
               <span class="stage4-scheme-title">${escapeHtml(name)}</span>
-              <span class="status-tag is-unverified">${escapeHtml(t.stage4_schemes_verify_tag)}</span>
             </div>
             <p class="stage4-scheme-meta"><strong>${escapeHtml(t.stage4_scheme_benefit_label)}</strong> ${escapeHtml(benefit)}</p>
             <p class="stage4-scheme-meta"><strong>${escapeHtml(t.stage4_scheme_elig_label)}</strong> ${escapeHtml(eligibility)}</p>
@@ -4373,10 +4804,15 @@ async function initApp() {
       appState.state = e.target.value;
       appState.customLocation = null;
       populateDistrictSelect(appState.state, appState.district);
+      appState.mandiBoard.state = appState.state === 'other' ? '' : getStateDisplayName(appState.state);
+      appState.mandiBoard.district = appState.district === 'Other' ? '' : appState.district;
+      appState.mandiBoard.market = '';
+      populateMandiDistrictSelect();
       saveFarmerProfile();
       updateDashboardSummary();
       runRecommendation(false, false);
       fetchWeatherForecast();
+      loadMandiDashboard({ compareNearby: false });
     });
   }
 
@@ -4388,12 +4824,11 @@ async function initApp() {
       updateDashboardSummary();
       runRecommendation(false, false);
       fetchWeatherForecast();
-      if (appState.state === 'karnataka' && getKarnatakaMandiDistricts().includes(appState.district)) {
-        appState.mandiBoard.district = appState.district;
-        appState.mandiBoard.market = '';
-        populateMandiDistrictSelect();
-        loadMandiDashboard({ compareNearby: false });
-      }
+      appState.mandiBoard.state = appState.state === 'other' ? '' : getStateDisplayName(appState.state);
+      appState.mandiBoard.district = appState.district === 'Other' ? '' : appState.district;
+      appState.mandiBoard.market = '';
+      populateMandiDistrictSelect();
+      loadMandiDashboard({ compareNearby: false });
     });
   }
 
@@ -4697,7 +5132,18 @@ async function initApp() {
     if (el) {
       el.addEventListener('input', (e) => {
         const raw = e.target.value;
-        appState.stage4[fieldKey] = raw === '' ? '' : Math.max(0, Number(raw) || 0);
+        if (raw === '') {
+          appState.stage4[fieldKey] = '';
+        } else {
+          const clean = Math.max(0, Number(raw) || 0);
+          if (/^0\d+/.test(raw)) {
+            e.target.value = String(clean);
+          }
+          appState.stage4[fieldKey] = clean;
+        }
+        if (fieldKey === 'priceQtl') {
+          appState.stage4.rateSource = 'entered';
+        }
         saveFarmerProfile();
         renderStage4();
       });
@@ -4760,13 +5206,24 @@ async function initApp() {
 
   // Mandi Dashboard filters & nearby comparison handlers
   const mandiForm = document.getElementById('mandi-filter-form');
+  const mandiStateSel = document.getElementById('mandi-state-select');
   const mandiDistrictSel = document.getElementById('mandi-district-select');
   const mandiMarketSel = document.getElementById('mandi-market-select');
   const mandiCompareBtn = document.getElementById('mandi-compare-btn');
+  const mandiRetryBtn = document.getElementById('mandi-retry-btn');
 
   if (mandiForm) {
     mandiForm.addEventListener('submit', (e) => {
       e.preventDefault();
+      loadMandiDashboard({ compareNearby: false });
+    });
+  }
+  if (mandiStateSel) {
+    mandiStateSel.addEventListener('change', (e) => {
+      appState.mandiBoard.state = e.target.value;
+      appState.mandiBoard.district = '';
+      appState.mandiBoard.market = '';
+      populateMandiDistrictSelect();
       loadMandiDashboard({ compareNearby: false });
     });
   }
@@ -4787,7 +5244,45 @@ async function initApp() {
       loadMandiDashboard({ compareNearby: true });
     });
   }
+  if (mandiRetryBtn) {
+    mandiRetryBtn.addEventListener('click', () => {
+      loadMandiDashboard({ compareNearby: appState.mandiBoard.compareNearby });
+    });
+  }
 
+  const mandiHistFrom = document.getElementById('mandi-hist-from');
+  const mandiHistTo = document.getElementById('mandi-hist-to');
+  const mandiHistApply = document.getElementById('mandi-hist-apply-btn');
+  const mandiHistReset = document.getElementById('mandi-hist-reset-btn');
+
+  if (mandiHistFrom) {
+    mandiHistFrom.addEventListener('change', (e) => {
+      appState.mandiBoard.dateFrom = e.target.value || '';
+    });
+  }
+  if (mandiHistTo) {
+    mandiHistTo.addEventListener('change', (e) => {
+      appState.mandiBoard.dateTo = e.target.value || '';
+    });
+  }
+  if (mandiHistApply) {
+    mandiHistApply.addEventListener('click', () => {
+      appState.mandiBoard.dateFrom = mandiHistFrom ? mandiHistFrom.value || '' : '';
+      appState.mandiBoard.dateTo = mandiHistTo ? mandiHistTo.value || '' : '';
+      loadMandiDashboard({ compareNearby: appState.mandiBoard.compareNearby });
+    });
+  }
+  if (mandiHistReset) {
+    mandiHistReset.addEventListener('click', () => {
+      appState.mandiBoard.dateFrom = '';
+      appState.mandiBoard.dateTo = '';
+      if (mandiHistFrom) mandiHistFrom.value = '';
+      if (mandiHistTo) mandiHistTo.value = '';
+      loadMandiDashboard({ compareNearby: appState.mandiBoard.compareNearby });
+    });
+  }
+
+  initAdminUploadDialog();
   initVoiceAssistant();
   await Promise.all([
     loadCropsData(),
@@ -4799,9 +5294,8 @@ async function initApp() {
     loadSchemesData()
   ]);
   populateDistrictSelect(appState.state, appState.district);
-  if (appState.state === 'karnataka' && getKarnatakaMandiDistricts().includes(appState.district)) {
-    appState.mandiBoard.district = appState.district;
-  }
+  appState.mandiBoard.state = appState.state === 'other' ? '' : getStateDisplayName(appState.state);
+  appState.mandiBoard.district = appState.district === 'Other' ? '' : appState.district;
   populateMandiDistrictSelect();
   renderMandiQuickChips();
   syncFormControlsFromState();
@@ -4813,6 +5307,262 @@ async function initApp() {
   renderStage4();
   fetchWeatherForecast();
   loadMandiDashboard({ compareNearby: false });
+}
+
+function initAdminUploadDialog() {
+  const openBtn = document.getElementById('admin-upload-open-btn');
+  const dialog = document.getElementById('admin-upload-dialog');
+  const closeX = document.getElementById('admin-close-x');
+  const summaryEl = document.getElementById('admin-storage-summary');
+  const msgEl = document.getElementById('admin-status-msg');
+  const setupForm = document.getElementById('admin-setup-form');
+  const setupPass = document.getElementById('admin-setup-pass');
+  const loginForm = document.getElementById('admin-login-form');
+  const loginPass = document.getElementById('admin-login-pass');
+  const uploadForm = document.getElementById('admin-upload-form');
+  const sourceSelect = document.getElementById('admin-source-select');
+  const csvFileInput = document.getElementById('admin-csv-file');
+  const clearBtn = document.getElementById('admin-clear-btn');
+  const clearConfirmBtn = document.getElementById('admin-clear-confirm-btn');
+  const logoutBtn = document.getElementById('admin-logout-btn');
+
+  if (!openBtn || !dialog) return;
+
+  let adminSessionToken = '';
+
+  const showAdminMsg = (text) => {
+    if (!msgEl) return;
+    if (!text) {
+      msgEl.hidden = true;
+      msgEl.textContent = '';
+    } else {
+      msgEl.textContent = text;
+      msgEl.hidden = false;
+    }
+  };
+
+  const renderStorageSummary = (storage) => {
+    const t = getLangPack();
+    if (!summaryEl || !t) return;
+    const count = Number(storage && storage.count) || 0;
+    const latest = (storage && storage.latest_reporting_date) || '—';
+    summaryEl.textContent =
+      count > 0
+        ? formatTemplate(t.admin_records_count_tpl, { count, date: latest })
+        : t.admin_no_records;
+  };
+
+  const refreshAdminStatus = async () => {
+    const apiBase = getMarketApiBase();
+    const t = getLangPack();
+    if (clearConfirmBtn) clearConfirmBtn.hidden = true;
+    if (clearBtn) clearBtn.hidden = false;
+
+    if (apiBase === null) {
+      if (setupForm) setupForm.hidden = true;
+      if (loginForm) loginForm.hidden = true;
+      if (uploadForm) uploadForm.hidden = true;
+      showAdminMsg(t ? t.offline_banner : 'Unavailable offline.');
+      return;
+    }
+
+    try {
+      const headers = adminSessionToken ? { Authorization: `Bearer ${adminSessionToken}` } : {};
+      const res = await fetch(`${apiBase}/api/admin/status`, { headers, cache: 'no-cache' });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        showAdminMsg(t ? t.admin_upload_error : 'Unable to reach server.');
+        return;
+      }
+
+      renderStorageSummary(data.storage);
+      const needsSetup = Boolean(data.setup_required);
+      const isAuth = Boolean(data.authenticated);
+
+      if (setupForm) setupForm.hidden = !needsSetup;
+      if (loginForm) loginForm.hidden = needsSetup || isAuth;
+      if (uploadForm) uploadForm.hidden = needsSetup || !isAuth;
+
+      if (!needsSetup && !isAuth) {
+        adminSessionToken = '';
+      }
+    } catch (_) {
+      showAdminMsg(t ? t.admin_upload_error : 'Unable to reach admin status.');
+    }
+  };
+
+  window.__refreshAdminDialogStatus = refreshAdminStatus;
+
+  const openDialog = () => {
+    showAdminMsg('');
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+    }
+    refreshAdminStatus();
+  };
+
+  const closeDialog = () => {
+    if (typeof dialog.close === 'function' && dialog.open) {
+      dialog.close();
+    } else {
+      dialog.removeAttribute('open');
+    }
+  };
+
+  openBtn.addEventListener('click', openDialog);
+  if (closeX) closeX.addEventListener('click', closeDialog);
+  dialog.addEventListener('click', (e) => {
+    if (e.target === dialog) closeDialog();
+  });
+
+  if (setupForm && setupPass) {
+    setupForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const t = getLangPack();
+      const apiBase = getMarketApiBase();
+      if (apiBase === null) return;
+      showAdminMsg('');
+      try {
+        const res = await fetch(`${apiBase}/api/admin/setup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passcode: setupPass.value })
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data || !data.token) {
+          showAdminMsg((data && data.message) || (t ? t.admin_upload_error : 'Setup failed.'));
+          return;
+        }
+        adminSessionToken = data.token;
+        setupPass.value = '';
+        await refreshAdminStatus();
+      } catch (_) {
+        showAdminMsg(t ? t.admin_upload_error : 'Setup failed.');
+      }
+    });
+  }
+
+  if (loginForm && loginPass) {
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const t = getLangPack();
+      const apiBase = getMarketApiBase();
+      if (apiBase === null) return;
+      showAdminMsg('');
+      try {
+        const res = await fetch(`${apiBase}/api/admin/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passcode: loginPass.value })
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data || !data.token) {
+          showAdminMsg((data && data.message) || (t ? t.admin_auth_required : 'Sign-in failed.'));
+          return;
+        }
+        adminSessionToken = data.token;
+        loginPass.value = '';
+        await refreshAdminStatus();
+      } catch (_) {
+        showAdminMsg(t ? t.admin_upload_error : 'Sign-in failed.');
+      }
+    });
+  }
+
+  if (uploadForm && csvFileInput) {
+    uploadForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const t = getLangPack();
+      const apiBase = getMarketApiBase();
+      const file = csvFileInput.files && csvFileInput.files[0];
+      if (apiBase === null || !file) return;
+      showAdminMsg('');
+      try {
+        const csvText = await file.text();
+        const res = await fetch(`${apiBase}/api/admin/mandi/upload`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminSessionToken}`
+          },
+          body: JSON.stringify({
+            csv: csvText,
+            source_type: sourceSelect ? sourceSelect.value : 'agmarknet_csv'
+          })
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data || !data.ok) {
+          if (res.status === 401) adminSessionToken = '';
+          showAdminMsg((data && data.message) || (t ? t.admin_upload_error : 'Upload failed.'));
+          await refreshAdminStatus();
+          return;
+        }
+        csvFileInput.value = '';
+        showAdminMsg(
+          t
+            ? formatTemplate(t.admin_upload_success_tpl, {
+                accepted: data.accepted_count ?? 0,
+                date: data.latest_reporting_date || '—'
+              })
+            : `Published ${data.accepted_count ?? 0} records.`
+        );
+        renderStorageSummary(data.storage);
+        loadMandiDashboard({ compareNearby: appState.mandiBoard.compareNearby });
+        runRecommendation(false, false);
+      } catch (_) {
+        showAdminMsg(t ? t.admin_upload_error : 'Upload failed.');
+      }
+    });
+  }
+
+  if (clearBtn && clearConfirmBtn) {
+    clearBtn.addEventListener('click', () => {
+      clearBtn.hidden = true;
+      clearConfirmBtn.hidden = false;
+    });
+
+    clearConfirmBtn.addEventListener('click', async () => {
+      const t = getLangPack();
+      const apiBase = getMarketApiBase();
+      if (apiBase === null) return;
+      showAdminMsg('');
+      try {
+        const res = await fetch(`${apiBase}/api/admin/mandi/clear`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminSessionToken}`
+          },
+          body: JSON.stringify({})
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data || !data.ok) {
+          if (res.status === 401) adminSessionToken = '';
+          showAdminMsg((data && data.message) || (t ? t.admin_upload_error : 'Clear failed.'));
+          await refreshAdminStatus();
+          return;
+        }
+        clearConfirmBtn.hidden = true;
+        clearBtn.hidden = false;
+        showAdminMsg(t ? t.admin_cleared_msg : 'Cleared.');
+        renderStorageSummary(data.storage);
+        loadMandiDashboard({ compareNearby: appState.mandiBoard.compareNearby });
+        runRecommendation(false, false);
+      } catch (_) {
+        showAdminMsg(t ? t.admin_upload_error : 'Clear failed.');
+      }
+    });
+  }
+
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', () => {
+      adminSessionToken = '';
+      showAdminMsg('');
+      refreshAdminStatus();
+    });
+  }
 }
 
 if (typeof document !== 'undefined') {

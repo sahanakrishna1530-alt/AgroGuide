@@ -3,11 +3,13 @@
 .env.*
 !.env.example
 
-# Python & server cache
+# Python & server cache / runtime state
 __pycache__/
 *.py[cod]
 .pytest_cache/
 server/.cache/
+data/.admin_auth.json
+data/stored_mandi_prices.json
 
 # System files
 .DS_Store

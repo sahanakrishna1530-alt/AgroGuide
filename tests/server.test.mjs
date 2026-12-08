@@ -624,5 +624,213 @@ test('harvest_market_advisor.js evaluates harvest readiness, nearby markets vs M
   assert.equal(mhSchemes.schemes.length, 3);
 });
 
+test('Admin CSV upload requires passcode auth, persists official records, and supports historical date filters', async () => {
+  const { tmpDir, config } = makeTempStoreConfig({ dataGovInApiKey: '', cedaApiKey: '' });
+  const { app } = createApp({ config });
 
+  await withServer(app, async (base) => {
+    // 1. Initial status requires first-run setup
+    const st0 = await (await fetch(`${base}/api/admin/status`)).json();
+    assert.equal(st0.setup_required, true);
+    assert.equal(st0.authenticated, false);
+
+    // 2. Unauthenticated upload rejected with 401
+    const unauthRes = await fetch(`${base}/api/admin/mandi/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ csv: 'Commodity,Market,Arrival_Date,Modal_Price\nRagi,Mandya,01/12/2025,4100' })
+    });
+    assert.equal(unauthRes.status, 401);
+
+    // 3. Complete setup & verify bearer token works
+    const setupRes = await fetch(`${base}/api/admin/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode: 'farmer-admin-2026' })
+    });
+    assert.equal(setupRes.status, 201);
+    const { token } = await setupRes.json();
+    assert.ok(token);
+
+    // 4. Upload 4 months of Ragi records in Karnataka (quintal only; non-quintal row skipped)
+    const csvPayload = [
+      'State,District,Market,Commodity,Variety,Arrival_Date,Min_Price,Max_Price,Modal_Price,Unit',
+      'Karnataka,Mandya,Maddur,Ragi,Local,15/09/2025,3800,4200,4000,Rs/Quintal',
+      'Karnataka,Mandya,Mandya,Ragi,Local,15/10/2025,3900,4300,4100,Rs/Quintal',
+      'Karnataka,Mysuru,Mysuru (Bandipalya),Ragi,Hybrid,15/11/2025,4000,4450,4250,Rs/Quintal',
+      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4100,4550,4350,Rs/Quintal',
+      'Karnataka,Mandya,Bad,Ragi,Local,01/12/2025,40,45,42,Rs/Kg'
+    ].join('\n');
+
+    const upRes = await fetch(`${base}/api/admin/mandi/upload`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ csv: csvPayload, source_type: 'agmarknet_csv' })
+    });
+    assert.equal(upRes.status, 201);
+    const upJson = await upRes.json();
+    assert.equal(upJson.ok, true);
+    assert.equal(upJson.accepted_count, 4);
+    assert.equal(upJson.skipped_incompatible_units, 1);
+    assert.equal(upJson.latest_reporting_date, '2025-12-01');
+
+    // 5. Daily & historical endpoints now return stored official records + support date range filtering
+    const dailyRes = await fetch(`${base}/api/markets/prices?state=Karnataka&commodity=Ragi`);
+    assert.equal(dailyRes.status, 200);
+    const dailyJson = await dailyRes.json();
+    assert.equal(dailyJson.ok, true);
+    assert.equal(dailyJson.data_status, 'stored');
+    assert.equal(dailyJson.count, 4);
+
+    const histFiltered = await fetch(
+      `${base}/api/markets/prices/history?state=Karnataka&commodity=Ragi&date_from=2025-10-01&date_to=2025-11-30`
+    );
+    assert.equal(histFiltered.status, 200);
+    const histJson = await histFiltered.json();
+    assert.equal(histJson.count, 2);
+    assert.ok(histJson.records.every((r) => r.reporting_date >= '2025-10-01' && r.reporting_date <= '2025-11-30'));
+
+    // 6. Clear removes stored records
+    const clearRes = await fetch(`${base}/api/admin/mandi/clear`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({})
+    });
+    assert.equal(clearRes.status, 200);
+    const afterClear = await (await fetch(`${base}/api/admin/status`)).json();
+    assert.equal(afterClear.storage.count, 0);
+  }, tmpDir);
+});
+
+test('Multi-state locations and APMC endpoint filter across Karnataka, Maharashtra, Andhra Pradesh, Telangana, and Tamil Nadu', async () => {
+  const { tmpDir, config } = makeTempStoreConfig({ dataGovInApiKey: '', cedaApiKey: '' });
+  const { app } = createApp({ config });
+
+  await withServer(app, async (base) => {
+    const locRes = await fetch(`${base}/api/markets/locations`);
+    assert.equal(locRes.status, 200);
+    const loc = await locRes.json();
+    for (const st of ['Karnataka', 'Maharashtra', 'Andhra Pradesh', 'Telangana', 'Tamil Nadu']) {
+      assert.ok(Array.isArray(loc.states[st]) && loc.states[st].length >= 4, `Expected districts for ${st}`);
+    }
+
+    const mhApmc = await (await fetch(`${base}/api/markets/apmc?state=Maharashtra&district=Pune`)).json();
+    assert.equal(mhApmc.ok, true);
+    assert.ok(mhApmc.markets.some((m) => /Pune/i.test(m)));
+
+    const kaApmc = await (await fetch(`${base}/api/markets/apmc?state=Karnataka&district=Mandya`)).json();
+    assert.equal(kaApmc.ok, true);
+    assert.ok(kaApmc.markets.includes('Maddur'));
+  }, tmpDir);
+});
+
+test('Mandi portal hides historical trend chart by default, orders State->District->Crop->Mandi, and shows friendly unavailable copy', async () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf-8');
+  assert.match(html, /id="mandi-state-select"/);
+  assert.match(html, /id="mandi-retry-btn"[^>]*hidden/);
+  assert.match(html, /id="mandi-trend-section"[^>]*hidden/);
+  assert.match(html, /data-i18n="mandi_msp_explain"/);
+
+  const statePos = html.indexOf('id="mandi-state-select"');
+  const distPos = html.indexOf('id="mandi-district-select"');
+  const cropPos = html.indexOf('id="mandi-crop-input"');
+  const marketPos = html.indexOf('id="mandi-market-select"');
+  assert.ok(statePos > 0 && statePos < distPos && distPos < cropPos && cropPos < marketPos);
+
+  const vm = await import('node:vm');
+  const code = fs.readFileSync(path.join(ROOT, 'translations.js'), 'utf-8');
+  const sandbox = { window: {} };
+  vm.runInNewContext(code, sandbox);
+  const tr = sandbox.window.TRANSLATIONS;
+
+  assert.equal(tr.en.mandi_unavailable_banner, 'Verified mandi prices are temporarily unavailable. Please try again later.');
+
+  for (const lang of ['en', 'kn', 'hi']) {
+    const banner = tr[lang].mandi_unavailable_banner || '';
+    const notice = tr[lang].market_unavailable_notice || '';
+    assert.ok(tr[lang].mandi_msp_explain && tr[lang].mandi_msp_explain.length > 20);
+    assert.equal(/csv|admin/i.test(banner), false, `${lang} mandi_unavailable_banner must not ask farmers for CSV`);
+    assert.equal(/csv|admin/i.test(notice), false, `${lang} market_unavailable_notice must not ask farmers for CSV`);
+  }
+});
+
+test('Admin CSV upload rejects negative prices, malformed numbers, impossible min/max/modal, wrong passcode, and dedupes rows', async () => {
+  const { tmpDir, config } = makeTempStoreConfig({
+    dataGovInApiKey: '',
+    cedaApiKey: '',
+    adminPasscode: 'SecretPass#2026'
+  });
+  const { app } = createApp({ config });
+
+  await withServer(app, async (base) => {
+    const badLogin = await fetch(`${base}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode: 'wrong-passcode' })
+    });
+    assert.equal(badLogin.status, 401);
+
+    const unauthClear = await fetch(`${base}/api/admin/mandi/clear`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    assert.equal(unauthClear.status, 401);
+
+    const loginRes = await fetch(`${base}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode: 'SecretPass#2026' })
+    });
+    assert.equal(loginRes.status, 200);
+    const { token } = await loginRes.json();
+    assert.ok(token);
+
+    const csvInvalidAndValid = [
+      'State,District,Market,Commodity,Variety,Arrival_Date,Min_Price,Max_Price,Modal_Price,Unit',
+      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,-100,4500,4200,Rs/Quintal',
+      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4000,-4500,4200,Rs/Quintal',
+      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4000,4500,-4200,Rs/Quintal',
+      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4000abc,4500,4200,Rs/Quintal',
+      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4600,4500,4550,Rs/Quintal',
+      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4300,4600,4200,Rs/Quintal',
+      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4000,4400,4500,Rs/Quintal',
+      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4000,4500,4250,Rs/Quintal',
+      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4000,4500,4300,Rs/Quintal'
+    ].join('\n');
+
+    const upRes = await fetch(`${base}/api/admin/mandi/upload`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ csv: csvInvalidAndValid, source_type: 'enam_csv' })
+    });
+    assert.equal(upRes.status, 201);
+    const upJson = await upRes.json();
+    assert.equal(upJson.ok, true);
+    assert.equal(upJson.accepted_count, 1);
+    assert.equal(upJson.rejected_count, 7);
+    assert.equal(upJson.duplicate_count, 1);
+    assert.equal(upJson.source, 'e-NAM Official Portal CSV (Uploaded)');
+
+    // Stored record keeps original reporting date & source and is never marked as 'live'
+    const dailyRes = await fetch(`${base}/api/markets/prices?state=Karnataka&district=Mandya&commodity=Ragi`);
+    assert.equal(dailyRes.status, 200);
+    const dailyJson = await dailyRes.json();
+    assert.equal(dailyJson.data_status, 'stored');
+    assert.equal(dailyJson.is_delayed, true);
+    assert.equal(dailyJson.reporting_date, '2025-12-01');
+    assert.equal(dailyJson.records[0].modal_price, 4300);
+    assert.equal(dailyJson.records[0].source, 'e-NAM Official Portal CSV (Uploaded)');
+    assert.notEqual(dailyJson.records[0].data_status, 'live');
+  }, tmpDir);
+});
 

@@ -1,46 +1,106 @@
 {
-  "dataStatus": "SAMPLE",
-  "source": "SAMPLE – General Crop Irrigation Guidelines (To verify with local agriculture office)",
+  "dataStatus": "REFERENCE",
+  "source": "General ICAR / KVK Crop Irrigation Reference (Confirm schedule with local RSK/KVK)",
   "lastUpdated": "2026-12-01",
   "rainReductionThresholdMm": 20,
   "crops": {
     "rice": {
       "dripSuitable": false,
       "stages": {
-        "germination": "Keep nursery / field moist without deep flooding.",
-        "vegetative": "Maintain shallow water (2–5 cm) during tillering.",
-        "flowering": "Critical moisture stage; avoid soil cracking.",
-        "maturity": "Stop irrigation 10–12 days before harvest."
+        "germination": "Keep nursery and field moist without deep flooding.",
+        "vegetative": "Maintain shallow water (2–5 cm) during active tillering.",
+        "flowering": "Critical moisture stage; avoid soil cracking during panicle and grain fill.",
+        "maturity": "Drain water and stop irrigation 10–12 days before harvest."
       },
-      "waterSavingPractices": ["Alternate Wetting and Drying (AWD) (SAMPLE)", "Proper field bund maintenance"]
+      "waterSavingPractices": ["Alternate Wetting and Drying (AWD)", "Well-levelled plots and firm field bunds"]
     },
-    "ragi": {
+    "wheat": {
       "dripSuitable": true,
       "stages": {
-        "germination": "Light irrigation after sowing if soil is dry.",
-        "vegetative": "Mostly rainfed; irrigate only during prolonged dry spells.",
-        "flowering": "One protective irrigation during earhead emergence helps yield.",
-        "maturity": "Stop watering once grains harden."
+        "germination": "Pre-sowing moisture or light irrigation for uniform emergence.",
+        "vegetative": "First critical watering at Crown Root Initiation (about 20–25 days after sowing).",
+        "flowering": "Maintain steady moisture at booting, flowering, and milk stage.",
+        "maturity": "Stop watering at hard-dough stage about 2 weeks before harvest."
       },
-      "waterSavingPractices": ["Conservation furrows", "Organic mulching between rows"]
+      "waterSavingPractices": ["Check-basin or sprinkler irrigation", "Avoid irrigation during strong winds at grain fill"]
+    },
+    "maize": {
+      "dripSuitable": true,
+      "stages": {
+        "germination": "Keep ridges moist without standing water so seeds do not rot.",
+        "vegetative": "Water during knee-high stage if dry spells exceed 10 days.",
+        "flowering": "Tasseling and silking are highly moisture-sensitive; avoid dry stress.",
+        "maturity": "Stop watering once husks begin yellowing."
+      },
+      "waterSavingPractices": ["Ridge-and-furrow planting with alternate furrow watering", "Drain excess monsoon rainwater promptly"]
+    },
+    "cotton": {
+      "dripSuitable": true,
+      "stages": {
+        "germination": "Light pre-sowing or post-sowing moisture for even stand.",
+        "vegetative": "Avoid excess irrigation early so roots grow deep.",
+        "flowering": "Critical watering at square formation and boll development during dry spells.",
+        "maturity": "Stop watering once bolls start bursting to aid clean picking."
+      },
+      "waterSavingPractices": ["Drip irrigation along ridges", "Inter-row mulching to cut soil evaporation"]
     },
     "sugarcane": {
       "dripSuitable": true,
       "stages": {
-        "germination": "Frequent light irrigation for uniform sprouting.",
-        "vegetative": "Moderate steady moisture during tillering and grand growth.",
-        "flowering": "Maintain soil moisture without waterlogging.",
+        "germination": "Frequent light irrigation for uniform bud sprouting.",
+        "vegetative": "Steady moisture during tillering and grand growth phase.",
+        "flowering": "Maintain root-zone moisture without waterlogging.",
         "maturity": "Reduce watering 3–4 weeks before harvest to improve sugar recovery."
       },
       "waterSavingPractices": ["Sub-surface or surface drip irrigation", "Trash mulching in alternate furrows"]
+    },
+    "groundnut": {
+      "dripSuitable": true,
+      "stages": {
+        "germination": "Light moisture at sowing; avoid crusting before emergence.",
+        "vegetative": "Moderate irrigation only if topsoil dries deeply.",
+        "flowering": "Keep topsoil friable during flowering and peg penetration into soil.",
+        "maturity": "Light pre-harvest moisture helps pods lift cleanly without snapping."
+      },
+      "waterSavingPractices": ["Sprinkler or drip irrigation on light soils", "Broad-bed and furrow moisture conservation"]
+    },
+    "ragi": {
+      "dripSuitable": true,
+      "stages": {
+        "germination": "Light irrigation after sowing or transplanting if soil is dry.",
+        "vegetative": "Mostly rainfed; irrigate only during prolonged dry spells.",
+        "flowering": "One protective irrigation during earhead emergence helps grain fill.",
+        "maturity": "Stop watering once grains harden."
+      },
+      "waterSavingPractices": ["Conservation furrows", "Organic mulching between rows"]
+    },
+    "chickpea": {
+      "dripSuitable": true,
+      "stages": {
+        "germination": "Sow on conserved residual moisture or light pre-sowing irrigation.",
+        "vegetative": "Give one light watering at branching if winter rain fails.",
+        "flowering": "Critical light irrigation at pre-flowering or pod development if dry.",
+        "maturity": "Never over-irrigate; excess water causes vegetative overgrowth and wilt."
+      },
+      "waterSavingPractices": ["Sprinkler irrigation instead of flooding", "Ridge sowing on heavy black soils"]
+    },
+    "soybean": {
+      "dripSuitable": true,
+      "stages": {
+        "germination": "Adequate moisture at sowing; ensure good surface drainage.",
+        "vegetative": "Usually rainfed in monsoon; supplement only in long dry breaks.",
+        "flowering": "Critical moisture at flowering and pod filling for bold seeds.",
+        "maturity": "Stop watering when pods turn yellow-brown."
+      },
+      "waterSavingPractices": ["Broad-bed and furrow drainage-cum-conservation", "Straw mulch between rows"]
     },
     "watermelon": {
       "dripSuitable": true,
       "stages": {
         "germination": "Light moisture around seed pits.",
         "vegetative": "Moderate drip irrigation as vines spread.",
-        "flowering": "Steady moisture during fruit set.",
-        "maturity": "Reduce watering slightly near harvest for better sweetness."
+        "flowering": "Steady moisture during flowering and fruit enlargement.",
+        "maturity": "Reduce watering gradually near harvest for better fruit sweetness."
       },
       "waterSavingPractices": ["Drip irrigation with plastic or straw mulch", "Early morning watering"]
     }

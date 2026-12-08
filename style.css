@@ -363,13 +363,11 @@ select {
    CONTENT BANDS, CARDS & SOURCE CHIPS (8px GRID)
    -------------------------------------------------------------------------- */
 .section-band {
-  padding: 40px 0;
+  padding: 32px 0;
 }
 
 .section-alt {
   background: var(--surface-tint);
-  border-top: 1px solid var(--border-subtle);
-  border-bottom: 1px solid var(--border-subtle);
 }
 
 .section-header-row {
@@ -721,11 +719,11 @@ select {
 }
 
 .journey-card.is-active-stage {
-  border-color: var(--deep-green);
-  border-width: 2px;
+  border-color: var(--border-subtle);
 }
 
 .journey-card.is-active-stage:hover {
+  border-color: var(--deep-green);
   box-shadow: var(--shadow-md);
 }
 
@@ -963,8 +961,9 @@ select {
 
 .results-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: stretch;
 }
 
 .result-card {
@@ -976,8 +975,17 @@ select {
   overflow-wrap: break-word;
 }
 
-.result-card:first-child {
+.result-card.is-best-match {
+  grid-column: 1 / -1;
   border: 2px solid var(--deep-green);
+}
+
+.result-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .rank-pill {
@@ -992,7 +1000,7 @@ select {
   color: var(--deep-green-dark);
 }
 
-.result-card:first-child .rank-pill {
+.result-card.is-best-match .rank-pill {
   background: var(--lime-green);
   color: var(--text-primary);
 }
@@ -1015,6 +1023,10 @@ select {
   font-size: 1.32rem;
   font-weight: 700;
   color: var(--deep-green-dark);
+}
+
+.result-card.is-best-match .crop-name {
+  font-size: 1.5rem;
 }
 
 .match-row {
@@ -1052,14 +1064,72 @@ select {
   color: var(--text-primary);
 }
 
+.result-reasons-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.result-reasons-list {
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.92rem;
+  color: var(--text-primary);
+}
+
+.result-spotlight-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.result-meta-chip {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--cream-bg);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.86rem;
+}
+
+.result-meta-chip strong {
+  color: var(--deep-green-dark);
+}
+
+.result-tip-banner {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-tint);
+  border-left: 4px solid var(--deep-green);
+  font-size: 0.9rem;
+  color: var(--text-primary);
+}
+
+.result-warning-strip {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: #fff4e5;
+  border: 1px solid #fdba74;
+  color: #7c2d12;
+  font-size: 0.86rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .crop-meta {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-subtle);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--cream-bg);
   margin-top: auto;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   color: var(--text-secondary);
 }
 
@@ -1067,9 +1137,58 @@ select {
   color: var(--text-primary);
 }
 
+.result-expand-details {
+  border-radius: var(--radius-sm);
+  background: var(--cream-bg);
+  border: 1px solid var(--border-subtle);
+  padding: 10px 12px;
+}
+
+.result-expand-summary {
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--deep-green-dark);
+}
+
+.result-expand-body {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scoring-how-details {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-white);
+  border: 1px solid var(--border-subtle);
+}
+
+.scoring-how-summary {
+  cursor: pointer;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--deep-green-dark);
+}
+
+.scoring-how-body {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
 .result-footer-row {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: auto;
 }
 
 .listen-btn[hidden] {
@@ -1259,6 +1378,7 @@ select {
 
 @media (max-width: 900px) {
   .results-grid,
+  .result-spotlight-meta,
   .profile-grid,
   .form-grid {
     grid-template-columns: 1fr;
@@ -1511,8 +1631,7 @@ select {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  padding-top: 6px;
-  border-top: 1px dashed var(--border-subtle);
+  padding-top: 8px;
 }
 
 .profit-total-box {
@@ -1544,12 +1663,6 @@ select {
   display: none;
 }
 
-@media (max-width: 1120px) and (min-width: 901px) {
-  .results-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 600px) {
   .shc-grid,
   .profit-inputs-grid,
@@ -1564,7 +1677,8 @@ select {
 .voice-assistant-card {
   margin-top: 24px;
   padding: 20px;
-  border: 2px solid var(--deep-green);
+  border: 1px solid var(--border-subtle);
+  border-top: 3px solid var(--deep-green);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1702,7 +1816,7 @@ select {
 
 .mandi-filter-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   align-items: end;
 }
@@ -1712,6 +1826,21 @@ select {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+.mandi-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.mandi-status-row .weather-notice {
+  flex: 1 1 260px;
+}
+
+#mandi-retry-btn[hidden] {
+  display: none;
 }
 
 .mandi-quick-crops {
@@ -1758,6 +1887,13 @@ select {
   font-size: 0.9rem;
   font-weight: 600;
   color: var(--deep-green-dark);
+}
+
+.mandi-msp-explain {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
 }
 
 .mandi-compare-summary {
@@ -1853,10 +1989,32 @@ select {
 }
 
 .mandi-trend-section {
-  padding-top: 8px;
-  border-top: 1px solid var(--border-subtle);
+  padding-top: 12px;
   display: flex;
   flex-direction: column;
+  gap: 10px;
+}
+
+.mandi-trend-section[hidden] {
+  display: none;
+}
+
+.mandi-trend-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.mandi-date-input {
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: 0.9rem;
+}
+
+.mandi-trend-filter-btns {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -1868,9 +2026,20 @@ select {
   display: none;
 }
 
+@media (max-width: 1024px) {
+  .mandi-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 900px) {
-  .mandi-filter-grid,
   .mandi-compare-summary {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .mandi-filter-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -1882,7 +2051,12 @@ select {
   .mandi-mobile-cards {
     display: flex;
   }
-  .mandi-filter-actions .btn {
+  .mandi-filter-actions .btn,
+  .mandi-trend-filter-btns .btn {
+    width: 100%;
+  }
+  .mandi-trend-filters .form-group,
+  .mandi-trend-filter-btns {
     width: 100%;
   }
 }
@@ -2013,11 +2187,12 @@ select {
 .crop-confidence-line {
   font-size: 0.8rem;
   color: var(--text-secondary);
-  border-top: 1px solid var(--border-subtle);
-  padding-top: 6px;
+  padding-top: 4px;
 }
 
 .result-footer-row {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
@@ -2162,6 +2337,7 @@ select {
    PHASE 2: STAGE 2 — DURING CULTIVATION (CALENDAR, IRRIGATION & SYMPTOMS)
    -------------------------------------------------------------------------- */
 .stage2-controls-card {
+  padding: 20px;
   margin-bottom: 18px;
 }
 
@@ -2194,10 +2370,12 @@ select {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
   margin-bottom: 18px;
+  align-items: stretch;
 }
 
 .stage2-card,
 .stage2-symptom-card {
+  padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -2371,6 +2549,7 @@ select {
    PHASE 3: STAGE 3 (BEFORE HARVEST) & STAGE 4 (AFTER HARVEST)
    -------------------------------------------------------------------------- */
 .stage3-sync-card {
+  padding: 20px;
   margin-bottom: 18px;
 }
 
@@ -2419,9 +2598,15 @@ select {
   grid-column: 1 / -1;
 }
 
-.stage4-inline-btn {
-  font-size: 0.78rem;
-  font-weight: 700;
+.stage4-rate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.stage4-rate-actions .btn[hidden] {
+  display: none;
 }
 
 .stage4-net-summary {
@@ -2483,6 +2668,49 @@ select {
 .stage4-scheme-meta {
   font-size: 0.84rem;
   color: var(--text-primary);
+}
+
+/* Admin CSV Upload Dialog */
+.admin-upload-dialog {
+  width: min(540px, 94vw);
+}
+
+.admin-dialog-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-storage-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--cream-bg);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.88rem;
+  color: var(--text-primary);
+}
+
+.admin-form-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-form-pane[hidden] {
+  display: none;
+}
+
+.admin-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.btn.is-danger {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #ef4444;
 }
 
 @media (max-width: 900px) {

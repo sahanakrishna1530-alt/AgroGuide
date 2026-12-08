@@ -50,6 +50,7 @@ window.TRANSLATIONS = {
     brand_name: 'AgroGuide',
     brand_tagline_short: 'From Seed to Sale',
     nav_home: 'Home',
+    nav_my_farm: 'My Farm',
     nav_stage_before: '1. Before Cultivation',
     nav_stage_during: '2. During Cultivation',
     nav_stage_before_harvest: '3. Before Harvest',
@@ -60,14 +61,14 @@ window.TRANSLATIONS = {
 
     /* Compact Hero */
     hero_eyebrow: 'AgroGuide – From Seed to Sale',
-    hero_headline: 'Grow the Right Crop for Your Land',
-    hero_subtitle: 'Simple crop, weather, and market guidance for small and marginal farmers — works offline in your language.',
-    hero_btn_find: '1. Before Cultivation',
-    hero_btn_dashboard: 'Farm Dashboard',
+    hero_headline: 'Your Hard Work Deserves a Better Harvest.',
+    hero_subtitle: 'Smart crop recommendations and practical farming guidance to help farmers make better decisions.',
+    hero_btn_find: 'Find Crop',
+    hero_btn_dashboard: 'My Farm',
 
     /* Home Dashboard */
     dash_heading: 'Farm Dashboard',
-    dash_subtitle: 'Your saved farm summary, local status, and the 4 stages of your crop journey.',
+    dash_subtitle: 'Saved farm summary, weather, and farming stages.',
     dash_listen_btn: 'Listen',
     dash_speech_tpl: 'Farm summary for {district}, {state}, {acres} acres. {weather}. {market}.',
     dash_farm_label: 'My Farm',
@@ -83,7 +84,7 @@ window.TRANSLATIONS = {
 
     /* Part 3: Weather & Sowing Advisor */
     weather_heading: 'Weather & Sowing Advisor',
-    weather_desc: '7-day local forecast and simple sowing guidance based on your saved district or village.',
+    weather_desc: '7-day forecast and sowing guidance for your district or village.',
     weather_location_label: 'Forecast location:',
     weather_location_note: 'District centre may differ from your exact field. Enter your village or town if needed.',
     weather_village_placeholder: 'Enter village or town (e.g. Maddur)',
@@ -235,7 +236,9 @@ window.TRANSLATIONS = {
     source_chip_market_live: 'Agmarknet · Reported',
     dash_market_live_tpl: '{crop}: modal {price}/qtl at {market} ({date}).',
     results_rules_note: 'Suitability-first rule: Crops below 55% suitability are excluded regardless of price. Price risk requires at least 3 years of harvest-month history (CV < 10% Low, 10–20% Medium, > 20% High).',
-    market_unavailable_notice: 'Daily APMC and historical price servers are currently unavailable or need API keys configured on the market backend. No prices are invented; verified Govt MSPs are still shown below.',
+    scoring_how_title: 'How is this recommendation calculated?',
+    scoring_how_desc: 'Each crop is scored out of 100 points: Soil fit (30 pts), Season fit (30 pts), Annual rainfall match (25 pts), and Water availability (15 pts). Crops scoring below 55% suitability are excluded so market prices never promote an unsuitable crop.',
+    market_unavailable_notice: 'Verified live APMC prices are temporarily unavailable. Govt MSP rates remain shown.',
     market_cached_notice: 'Showing last saved mandi prices from {date}. Market rates may have changed since then.',
     mandi_section_title: 'Mandi Price & Verified MSP',
     label_modal_price: 'Modal Price:',
@@ -248,15 +251,20 @@ window.TRANSLATIONS = {
     msp_none_crop: 'No statutory MSP (perishable crop)',
     mandi_board_eyebrow: 'APMC Market Board',
     mandi_board_heading: 'Daily APMC Mandi Prices & Market Comparison',
-    mandi_board_desc: 'Search any crop, pick a Karnataka district (Mandya and nearby markets prioritized), and compare verified mandi rates in ₹/quintal.',
+    mandi_board_desc: 'Select state, district, crop, and APMC mandi to view reported prices in ₹/quintal.',
     mandi_label_crop: 'Search Crop / Commodity',
-    mandi_label_district: 'District (Karnataka Priority)',
+    mandi_crop_placeholder: 'e.g. Ragi, Rice, Maize, Tomato',
+    mandi_label_state: 'State',
+    mandi_all_states: 'All States',
+    mandi_label_district: 'District',
     mandi_label_market: 'APMC Market',
-    mandi_all_districts: 'All Karnataka Districts (Nearby Compare)',
+    mandi_all_districts: 'All Districts',
     mandi_all_markets: 'All Markets',
     mandi_btn_search: 'Check Prices',
     mandi_btn_compare: 'Compare Nearby Markets',
+    mandi_btn_retry: 'Retry',
     mandi_msp_badge: 'Official Govt MSP / FRP (Not APMC rate)',
+    mandi_msp_explain: 'MSP is the government-announced Minimum Support Price for eligible crops; APMC modal price is the reported mandi selling price and must not be substituted for each other.',
     mandi_col_commodity: 'Commodity',
     mandi_col_market: 'APMC Market',
     mandi_col_district: 'District',
@@ -266,16 +274,42 @@ window.TRANSLATIONS = {
     mandi_col_max: 'Max (₹/qtl)',
     mandi_col_modal: 'Modal (₹/qtl)',
     mandi_col_source: 'Data Source',
-    mandi_loading_banner: 'Checking official Agmarknet & CEDA mandi servers for {crop}...',
+    mandi_loading_banner: 'Checking official Agmarknet & stored APMC market records for {crop}...',
     mandi_delayed_banner: "Today's mandi rates are not yet reported. Showing latest available data from {date} (delayed data).",
     mandi_no_records_banner: 'No mandi trade records were returned for {crop} in {loc}. Try "Compare Nearby Markets" or check another district.',
-    mandi_unavailable_banner: 'Mandi prices unavailable: {reason} No sample or invented prices are shown.',
+    mandi_unavailable_banner: 'Verified mandi prices are temporarily unavailable. Please try again later.',
     mandi_compare_highest: 'Highest Modal Rate',
     mandi_compare_lowest: 'Lowest Modal Rate',
     mandi_compare_spread: 'Nearby Price Spread',
+    mandi_apmc_count_tpl: '{count} APMCs',
+    mandi_avg_label: 'avg',
+    unit_per_qtl: '/qtl',
     mandi_trend_heading: 'Historical Price Trend',
+    mandi_hist_from_label: 'From Date',
+    mandi_hist_to_label: 'To Date',
+    mandi_hist_apply_btn: 'Update Trend',
+    mandi_hist_reset_btn: 'Reset Dates',
     mandi_trend_note_ok: 'Monthly modal price trend ({start} → {end}, {count} months).',
-    mandi_trend_note_insufficient: 'Price trend chart needs at least 3 months of historical CEDA data. {reason}',
+    mandi_trend_note_insufficient: 'Price trend chart needs at least 3 months of historical mandi data. {reason}',
+    admin_upload_open_btn: 'Admin CSV Upload',
+    admin_dialog_title: 'Official APMC CSV Upload',
+    admin_dialog_desc: 'Upload verified AGMARKNET, data.gov.in, or e-NAM daily/historical CSV files so farmers can view prices even when external portals are unreachable.',
+    admin_setup_intro: 'Set an admin passcode for this server instance (at least 6 characters) to enable official CSV uploads.',
+    admin_passcode_label: 'Admin Passcode',
+    admin_setup_btn: 'Save Passcode & Unlock',
+    admin_login_btn: 'Sign In',
+    admin_source_label: 'Official Data Source',
+    admin_file_label: 'Select CSV File (₹/Quintal records)',
+    admin_upload_submit: 'Upload & Publish Records',
+    admin_clear_btn: 'Clear Stored Data',
+    admin_clear_confirm_btn: 'Confirm Clear All',
+    admin_logout_btn: 'Lock Admin',
+    admin_records_count_tpl: '{count} official records stored (latest report: {date}).',
+    admin_no_records: 'No uploaded official CSV records stored yet.',
+    admin_upload_success_tpl: 'Published {accepted} records (latest report: {date}). Market board updated.',
+    admin_upload_error: 'Could not upload CSV. Check your file format and passcode.',
+    admin_cleared_msg: 'All uploaded official mandi records have been cleared.',
+    admin_auth_required: 'Sign in with your admin passcode to upload or clear official CSV data.',
     label_harvest_month: 'Estimated Harvest:',
     harvest_history_title: 'Historical Trend & Harvest Estimate',
     label_hist_avg: 'Historical Avg:',
@@ -287,7 +321,7 @@ window.TRANSLATIONS = {
     estimate_method_yoy: 'Method: harvest-month average adjusted by YoY trend ({period})',
     estimate_method_recent: 'Method: harvest-month average adjusted by recent trend ({period})',
     estimate_method_mean: 'Method: multi-year harvest-month average ({period})',
-    estimate_insufficient: 'Not enough monthly CEDA price history to estimate harvest prices reliably.',
+    estimate_insufficient: 'Not enough monthly price history to estimate harvest prices reliably.',
     risk_label: 'Price Risk:',
     risk_low: 'Low risk (CV {cv}%)',
     risk_medium: 'Medium risk (CV {cv}%)',
@@ -341,9 +375,9 @@ window.TRANSLATIONS = {
     voice_ans_weather_tpl: 'Weather in {loc}: currently {temp}°C, 7-day range {minT}° to {maxT}°C, expected rain {rain} mm (max rain chance {prob}).',
     voice_ans_weather_unavail: 'Live weather data is currently unavailable. Check your internet connection or Weather section.',
     voice_ans_price_live_tpl: 'Latest reported modal price for {crop} at {market} ({date}): {modal}/qtl. Verified Govt MSP: {msp}.',
-    voice_ans_price_unavail_tpl: 'Daily mandi rates are currently unavailable for {crop} (API keys or cache needed). Verified Govt MSP / FRP: {msp}.',
+    voice_ans_price_unavail_tpl: 'Daily mandi rates are currently unavailable for {crop}. Verified Govt MSP / FRP: {msp}.',
     voice_ans_harvest_guide: 'Opened Before Harvest. Check your estimated harvest window, 7-day drying weather, maturity signs, and nearby APMC rates.',
-    voice_ans_schemes_guide: 'Opened After Harvest. Calculate net sale take-home after transport and fees, and review farmer welfare schemes marked to verify.',
+    voice_ans_schemes_guide: 'Opened After Harvest. Calculate net sale take-home after transport and fees, and review official farmer welfare schemes.',
 
     soils: {
       alluvial: 'Alluvial',
@@ -373,15 +407,29 @@ window.TRANSLATIONS = {
     results_heading: 'Top 3 Suitable Crops',
     results_summary_default: 'Ranked by soil, season, rainfall, and water fit. Tap Listen to hear any card aloud.',
     results_summary_tpl: 'Top 3 matches for {soil} soil, {season}, {rainfall} {unit} rainfall, and {water} water ({acres} acres, {district}).',
-    rank_best: '★ #1 Best Match',
-    rank_other: '#{rank} Match',
-    label_suitability: 'Suitability Score',
-    match_suffix: '{score}% match',
+    rank_best: '★ #1 Best Recommended Crop',
+    rank_other: '#{rank} Suitable Crop',
+    label_suitability: 'Suitability',
+    match_suffix: '{score}% suitable',
     label_duration: 'Growing Duration:',
-    label_tip: 'Farmer Tip:',
+    result_water_label: 'Water Need:',
+    result_reasons_heading: 'Why it fits your farm',
+    result_considerations_label: 'Important considerations:',
+    result_quick_intel_toggle: 'Market price, harvest trend & profit estimate',
+    result_reason_soil_fit: 'Matches your {soil} soil directly.',
+    result_reason_soil_alt: 'Prefers {soils} soil (check field drainage and organic matter).',
+    result_reason_season_fit: 'Well suited for the {season} season.',
+    result_reason_season_alt: 'Usually grown in {seasons}.',
+    result_reason_rain_fit: 'Your {rainfall} {unit} rainfall fits its ideal range ({min}–{max} {unit}).',
+    result_reason_rain_low: 'Needs {min}–{max} {unit} rain (supplement irrigation when rainfall is {rainfall} {unit}).',
+    result_reason_rain_high: 'Prefers {min}–{max} {unit} rain (ensure drainage above {max} {unit}).',
+    result_reason_water_fit: 'Matches your {water} water availability.',
+    result_reason_water_alt: 'Needs {cropWater} water supply (yours: {water}).',
+    label_tip: 'Key Farming Tip:',
+    result_next_step_label: 'Next step:',
     btn_listen: 'Listen',
     btn_listening: 'Speaking...',
-    btn_view_crop_guide: 'View Crop Guide',
+    btn_view_crop_guide: 'View Growing Guide',
     breakdown_tpl: 'Breakdown: Soil {soil}/30 · Season {season}/30 · Rainfall {rain}/25 · Water {water}/15',
     suitability_vs_yield_note: 'Suitability score measures soil/climate fit — not guaranteed yield or market profit.',
     rank_why_higher_profit: 'Why #1 over {other}: +{diff} higher estimated total profit (after passing ≥ 55% suitability).',
@@ -477,7 +525,7 @@ window.TRANSLATIONS = {
     /* Stage 2: During Cultivation */
     stage2_eyebrow: '2. During Cultivation',
     stage2_heading: 'Crop Growth, Irrigation & Symptom Care',
-    stage2_intro: 'Track crop growth days from your sowing date, adjust irrigation using local rain forecasts, and check leaf symptoms safely.',
+    stage2_intro: 'Track crop growth days, watering schedule, and leaf symptoms.',
     stage2_label_crop: 'Active Crop',
     stage2_hint_crop: 'Defaults to your top recommended crop, or pick any crop you planted.',
     stage2_label_sowing_date: 'Sowing Date',
@@ -492,9 +540,142 @@ window.TRANSLATIONS = {
     stage2_phase_between_tpl: 'Next stage: {stage} (from Day {day})',
     stage2_cal_heading: 'Crop Growth Calendar',
     stage2_cal_disclaimer: 'Sample starter schedule — exact stage days depend on local variety and rainfall. Verify with your local KVK.',
-    stage2_cal_tag_crop: 'Sample · {crop}',
-    stage2_cal_tag_generic: 'Sample · General schedule',
+    stage2_cal_tag_crop: 'Starter guide · {crop}',
+    stage2_cal_tag_generic: 'Starter guide · General timeline',
     stage2_cal_progress_tpl: 'Season timeline: {pct}% elapsed',
+    stage2_sowing_period_label: 'Sowing:',
+    stage2_harvest_period_label: 'Harvest window:',
+    stage2_cal_activities_label: 'Key work:',
+    stage2_cal_precautions_label: 'Watch out:',
+    calendar_stage_guides: {
+      default: {
+        land_preparation: { title: 'Land preparation & bunding', work: 'Deep plough, add compost/FYM, level field and clear bunds.', caution: 'Avoid working wet heavy clay soil.' },
+        sowing: { title: 'Seed selection & sowing', work: 'Use certified seed, treat seed if advised, sow at proper spacing.', caution: 'Do not sow deeper than 3–5 cm in crust-prone soil.' },
+        growth_monitoring: { title: 'Weeding & vegetative check', work: 'Hand-weed or inter-cultivate around 20–30 days; check plant stand.', caution: 'Avoid excess nitrogen fertiliser during cloudy wet spells.' },
+        flowering: { title: 'Flowering & moisture care', work: 'Keep root zone moist without waterlogging during flowering and grain fill.', caution: 'Avoid afternoon spraying and inspect leaf undersides weekly.' },
+        harvest: { title: 'Maturity check & harvest', work: 'Check seed firmness across field; harvest dry and sun-dry before bagging.', caution: 'Never store warm or damp produce in airtight bags.' }
+      },
+      rice: {
+        land_preparation: { title: 'Nursery bed & puddling', work: 'Prepare raised nursery beds and puddle main field evenly.', caution: 'Check bunds so shallow water does not leak.' },
+        sowing: { title: 'Sowing / transplanting', work: 'Transplant 21–25 day seedlings at shallow depth (2–3 cm).', caution: 'Avoid deep transplanting which delays tillering.' },
+        growth_monitoring: { title: 'Tillering & weed control', work: 'Maintain 2–5 cm water and weed at 20 and 40 days.', caution: 'Watch for leaf folder or stem borer in dense patches.' },
+        flowering: { title: 'Panicle initiation & grain fill', work: 'Ensure steady shallow moisture from panicle emergence to milk stage.', caution: 'Avoid field drying at flowering or grains stay chaffy.' },
+        harvest: { title: 'Drain field & harvest', work: 'Drain standing water 7–10 days before cutting; harvest when 80–85% grains turn golden.', caution: 'Dry threshed paddy below 14% moisture before storage.' }
+      },
+      ragi: {
+        land_preparation: { title: 'Fine tilth ploughing', work: 'Plough twice and incorporate 4–5 tonnes FYM/acre for moisture holding.', caution: 'Break large clods for uniform germination.' },
+        sowing: { title: 'Direct sowing or transplanting', work: 'Sow in lines 22–30 cm apart or transplant 3-week seedlings.', caution: 'Do not crowd seedlings; thin early.' },
+        growth_monitoring: { title: 'Inter-cultivation & thinning', work: 'Run blade hoe / inter-cultivate between rows at 20–25 days.', caution: 'Open small conservation furrows to trap rain.' },
+        flowering: { title: 'Earhead emergence & grain fill', work: 'Give one protective watering if dry spell exceeds 15 days at flowering.', caution: 'Check for neck blast after humid drizzles.' },
+        harvest: { title: 'Cut mature earheads & dry', work: 'Harvest brown mature earheads cleanly in dry weather and sun-dry.', caution: 'Keep threshed grain dry on tarpaulin.' }
+      },
+      wheat: {
+        land_preparation: { title: 'Field levelling & pre-sowing', work: 'Level plots and sow on good residual moisture or light pre-irrigation.', caution: 'Avoid sowing into overly dry cloddy beds.' },
+        sowing: { title: 'Line sowing', work: 'Sow in lines 20–22 cm apart at 4–5 cm depth.', caution: 'Sow on time in November to avoid terminal heat.' },
+        growth_monitoring: { title: 'CRI stage check & weeding', work: 'Give critical irrigation around 21 days (Crown Root Initiation) and weed.', caution: 'Never skip the 21-day CRI watering.' },
+        flowering: { title: 'Heading & grain filling', work: 'Keep soil evenly moist at booting and milk stages.', caution: 'Skip watering during strong winds to stop lodging.' },
+        harvest: { title: 'Harvest golden crop', work: 'Harvest when stalks turn golden and grains feel hard under thumbnail.', caution: 'Keep grain away from unseasonal rain.' }
+      },
+      maize: {
+        land_preparation: { title: 'Ridge & furrow preparation', work: 'Form 60 cm ridges and drainage furrows before sowing.', caution: 'Poor drainage stunts young maize fast.' },
+        sowing: { title: 'Ridge sowing', work: 'Plant seeds on the side of ridges at 20–25 cm spacing.', caution: 'Avoid water standing around emerging seeds.' },
+        growth_monitoring: { title: 'Earthing up & weeding', work: 'Weed around 20 days and earth up soil around stems around 30 days.', caution: 'Inspect whorl leaves early morning for fall armyworm.' },
+        flowering: { title: 'Tasseling & cob filling', work: 'Keep root zone moist from tasseling through cob filling.', caution: 'Dry stress at silking causes poorly filled cobs.' },
+        harvest: { title: 'Cob drying & harvest', work: 'Harvest when outer husks turn pale brown and black layer forms at kernel base.', caution: 'Sun-dry cobs/shelled grain thoroughly.' }
+      }
+    },
+    irrigation_crops: {
+      rice: {
+        stages: {
+          germination: 'Keep nursery and field moist without deep flooding.',
+          vegetative: 'Maintain shallow water (2–5 cm) during active tillering.',
+          flowering: 'Critical moisture stage; avoid soil cracking during panicle and grain fill.',
+          maturity: 'Drain water and stop irrigation 10–12 days before harvest.'
+        },
+        practices: ['Alternate Wetting and Drying (AWD)', 'Well-levelled plots and firm field bunds']
+      },
+      wheat: {
+        stages: {
+          germination: 'Pre-sowing moisture or light irrigation for uniform emergence.',
+          vegetative: 'First critical watering at Crown Root Initiation (about 20–25 days after sowing).',
+          flowering: 'Maintain steady moisture at booting, flowering, and milk stage.',
+          maturity: 'Stop watering at hard-dough stage about 2 weeks before harvest.'
+        },
+        practices: ['Check-basin or sprinkler irrigation', 'Avoid irrigation during strong winds at grain fill']
+      },
+      maize: {
+        stages: {
+          germination: 'Keep ridges moist without standing water so seeds do not rot.',
+          vegetative: 'Water during knee-high stage if dry spells exceed 10 days.',
+          flowering: 'Tasseling and silking are highly moisture-sensitive; avoid dry stress.',
+          maturity: 'Stop watering once husks begin yellowing.'
+        },
+        practices: ['Ridge-and-furrow planting with alternate furrow watering', 'Drain excess monsoon rainwater promptly']
+      },
+      cotton: {
+        stages: {
+          germination: 'Light pre-sowing or post-sowing moisture for even stand.',
+          vegetative: 'Avoid excess irrigation early so roots grow deep.',
+          flowering: 'Critical watering at square formation and boll development during dry spells.',
+          maturity: 'Stop watering once bolls start bursting to aid clean picking.'
+        },
+        practices: ['Drip irrigation along ridges', 'Inter-row mulching to cut soil evaporation']
+      },
+      sugarcane: {
+        stages: {
+          germination: 'Frequent light irrigation for uniform bud sprouting.',
+          vegetative: 'Steady moisture during tillering and grand growth phase.',
+          flowering: 'Maintain root-zone moisture without waterlogging.',
+          maturity: 'Reduce watering 3–4 weeks before harvest to improve sugar recovery.'
+        },
+        practices: ['Sub-surface or surface drip irrigation', 'Trash mulching in alternate furrows']
+      },
+      groundnut: {
+        stages: {
+          germination: 'Light moisture at sowing; avoid crusting before emergence.',
+          vegetative: 'Moderate irrigation only if topsoil dries deeply.',
+          flowering: 'Keep topsoil friable during flowering and peg penetration into soil.',
+          maturity: 'Light pre-harvest moisture helps pods lift cleanly without snapping.'
+        },
+        practices: ['Sprinkler or drip irrigation on light soils', 'Broad-bed and furrow moisture conservation']
+      },
+      ragi: {
+        stages: {
+          germination: 'Light irrigation after sowing or transplanting if soil is dry.',
+          vegetative: 'Mostly rainfed; irrigate only during prolonged dry spells.',
+          flowering: 'One protective irrigation during earhead emergence helps grain fill.',
+          maturity: 'Stop watering once grains harden.'
+        },
+        practices: ['Conservation furrows', 'Organic mulching between rows']
+      },
+      chickpea: {
+        stages: {
+          germination: 'Sow on conserved residual moisture or light pre-sowing irrigation.',
+          vegetative: 'Give one light watering at branching if winter rain fails.',
+          flowering: 'Critical light irrigation at pre-flowering or pod development if dry.',
+          maturity: 'Never over-irrigate; excess water causes vegetative overgrowth and wilt.'
+        },
+        practices: ['Sprinkler irrigation instead of flooding', 'Ridge sowing on heavy black soils']
+      },
+      soybean: {
+        stages: {
+          germination: 'Adequate moisture at sowing; ensure good surface drainage.',
+          vegetative: 'Usually rainfed in monsoon; supplement only in long dry breaks.',
+          flowering: 'Critical moisture at flowering and pod filling for bold seeds.',
+          maturity: 'Stop watering when pods turn yellow-brown.'
+        },
+        practices: ['Broad-bed and furrow drainage-cum-conservation', 'Straw mulch between rows']
+      },
+      watermelon: {
+        stages: {
+          germination: 'Light moisture around seed pits.',
+          vegetative: 'Moderate drip irrigation as vines spread.',
+          flowering: 'Steady moisture during flowering and fruit enlargement.',
+          maturity: 'Reduce watering gradually near harvest for better fruit sweetness.'
+        },
+        practices: ['Drip irrigation with plastic or straw mulch', 'Early morning watering']
+      }
+    },
     stage2_stage_statuses: {
       done: 'Done',
       current: 'Now',
@@ -517,7 +698,9 @@ window.TRANSLATIONS = {
     stage2_irrig_drip_mismatch: 'Note: Drip/sprinkler selected, but {crop} is typically basin/surface irrigated unless using specialized drip.',
     stage2_sym_heading: 'Safe Leaf & Plant Symptom Check',
     stage2_sym_desc: 'Select visible field signs below for safe cultural first steps and Soil Health Card cross-checks.',
-    stage2_sym_nondiag_tag: 'Illustrative only · Not a diagnosis',
+    stage2_sym_nondiag_tag: 'Reference guide · Not a diagnosis',
+    stage2_sym_checked_for_tpl: 'Checked for: {crop}',
+    stage2_sym_uncertainty_note: 'Visual leaf signs can overlap across nutrient deficiency, moisture stress, and early pests or disease. Confirm locally before spraying.',
     stage2_sym_opt_leaf_spot_title: 'Brown or grey spots on leaves',
     stage2_sym_opt_leaf_spot_desc: 'Spindle spots, yellow margins, or damp leaf patches.',
     stage2_sym_opt_yellowing_title: 'Uniform pale green or yellowing leaves',
@@ -577,7 +760,7 @@ window.TRANSLATIONS = {
     /* Stage 3: Before Harvest */
     stage3_eyebrow: '3. Before Harvest',
     stage3_heading: 'Harvest Timing & Nearby APMC Check',
-    stage3_intro: 'Check when your crop enters its harvest window, watch 7-day drying weather, confirm field maturity signs, and compare real nearby APMC prices.',
+    stage3_intro: 'Check your harvest window, drying weather, and nearby APMC rates.',
     stage3_label_crop: 'Crop nearing harvest',
     stage3_window_label: 'Estimated harvest window (based on your sowing date)',
     stage3_badge_ready_window: 'In harvest window',
@@ -653,19 +836,21 @@ window.TRANSLATIONS = {
 
     /* Stage 4: After Harvest */
     stage4_eyebrow: '4. After Harvest',
-    stage4_heading: 'Net Sale Calculator & Farmer Schemes',
-    stage4_intro: 'Compare what you actually take home after transport, mandi fees, and storage costs, and review official farmer welfare portals.',
-    stage4_calc_heading: 'Net Sale Take-Home Calculator',
-    stage4_calc_tag: 'Your entered costs',
-    stage4_calc_desc: 'Enter your harvested quantity, expected rate, and real local costs (vehicle hire, hamali, market fee, storage). AgroGuide never guesses transport charges.',
-    stage4_label_qty: 'Quantity to sell (quintals)',
-    stage4_label_rate: 'Sale rate (₹ / quintal)',
+    stage4_heading: 'Net Sale Proceeds & Farmer Support Schemes',
+    stage4_intro: 'Estimate net earnings after mandi costs and check farmer support schemes.',
+    stage4_calc_heading: 'Net Earnings After Transport & Mandi Costs',
+    stage4_calc_tag: 'Your field inputs',
+    stage4_calc_desc: 'Enter your harvested weight and actual transport or mandi charges.',
+    stage4_label_qty: 'Quantity (quintals)',
+    stage4_label_rate: 'Sale price per unit (₹ / quintal)',
     stage4_use_msp_btn_tpl: 'Use Govt MSP ({msp})',
-    stage4_label_transport: 'Transport cost (₹ total)',
-    stage4_label_fees: 'Mandi / hamali / weighing fees (₹ total)',
-    stage4_label_storage: 'Storage / drying bags cost (₹ total)',
-    stage4_enter_rate_prompt: 'Enter your quantity and sale rate (or fetch live APMC rates) to calculate net take-home.',
-    stage4_rate_source_entered: 'Using your entered sale rate.',
+    stage4_use_apmc_btn_tpl: 'Use APMC rate ({rate})',
+    stage4_label_transport: 'Transportation cost (₹)',
+    stage4_label_fees: 'Labour / mandi cost (₹)',
+    stage4_label_storage: 'Other expenses (₹, optional)',
+    stage4_enter_rate_prompt: 'Enter your quantity and sale price per quintal (or tap Use Govt MSP / APMC rate) to calculate net take-home.',
+    stage4_rate_source_entered: 'Calculated using your entered sale price per unit.',
+    stage4_rate_source_apmc_btn: 'Using reported APMC modal rate from {market} (you can edit above).',
     stage4_rate_source_apmc_tpl: 'Using top reported APMC modal rate from {market} (you can override above).',
     stage4_gross_label: 'Gross sale value',
     stage4_costs_label: 'Your post-harvest costs',
@@ -673,13 +858,13 @@ window.TRANSLATIONS = {
     stage4_net_per_qtl_tpl: 'Effective net: {rate}/quintal',
     stage4_market_net_heading_tpl: 'Net take-home across reported APMC markets for {qty} qtl (using your same costs)',
     stage4_net_short: 'net',
-    stage4_schemes_heading: 'Government Farmer Welfare Schemes',
-    stage4_schemes_verify_tag: 'TO VERIFY',
-    stage4_label_category: 'Farmer landholding category',
-    stage4_cat_small: 'Small farmer (1–2 hectares)',
-    stage4_cat_marginal: 'Marginal farmer (up to 1 hectare)',
-    stage4_cat_other: 'Other / Medium / Large',
-    stage4_schemes_disclaimer: 'Scheme rules, seasonal cut-offs, and payout amounts change by notification. Always verify eligibility on official portals or your local Raitha Samparka Kendra (RSK).',
+    stage4_schemes_heading: 'Government Schemes & Insurance',
+    stage4_schemes_verify_tag: 'Official Portals',
+    stage4_label_category: 'Farmer Category',
+    stage4_cat_small: 'Small Farmer (1–2 ha)',
+    stage4_cat_marginal: 'Marginal Farmer (< 1 ha)',
+    stage4_cat_other: 'All Farmers',
+    stage4_schemes_disclaimer: 'Confirm scheme eligibility and subsidy amounts with your RSK or official portal.',
     stage4_scheme_benefit_label: 'Benefit:',
     stage4_scheme_elig_label: 'Eligibility:',
     stage4_scheme_docs_label: 'Typical documents:',
@@ -687,31 +872,31 @@ window.TRANSLATIONS = {
     stage4_scheme_items: {
       pm_kisan: {
         name: 'PM-KISAN (Pradhan Mantri Kisan Samman Nidhi)',
-        benefit: 'TO VERIFY: Annual income support instalments as notified on the official portal.',
-        eligibility: 'TO VERIFY: Landholding farmer families as per official state land records and e-KYC status.',
-        documents: ['Aadhaar Card (TO VERIFY)', 'Land Record / RTC (TO VERIFY)', 'Aadhaar-seeded Bank Passbook (TO VERIFY)'],
-        howToApply: 'TO VERIFY: Check status or apply via official PM-KISAN portal, CSC, or local revenue/agriculture office.'
+        benefit: 'Income support of ₹6,000 per year in three ₹2,000 instalments to eligible farmer families.',
+        eligibility: 'Cultivable landholding farmer families as per state land records and e-KYC verification.',
+        documents: ['Aadhaar Card (e-KYC)', 'Land Record / RTC', 'Aadhaar-seeded Bank Passbook'],
+        howToApply: 'Register or check instalment status via pmkisan.gov.in, CSC, or local revenue/agriculture office.'
       },
       pmfby: {
         name: 'PMFBY (Pradhan Mantri Fasal Bima Yojana)',
-        benefit: 'TO VERIFY: Crop loss insurance support for notified crops and insurance units.',
-        eligibility: 'TO VERIFY: Farmers cultivating notified crops in notified blocks/hoblis before seasonal cut-off dates.',
-        documents: ['Aadhaar Card (TO VERIFY)', 'Sowing Certificate / RTC (TO VERIFY)', 'Bank Account Details (TO VERIFY)'],
-        howToApply: 'TO VERIFY: Enrol via PMFBY portal, bank branch, or CSC before the seasonal deadline.'
+        benefit: 'Crop loss insurance coverage against prevented sowing, standing crop loss, and post-harvest calamities.',
+        eligibility: 'Farmers growing notified crops in notified hoblis/blocks who enrol before seasonal cut-off dates.',
+        documents: ['Aadhaar Card', 'Sowing Certificate / RTC', 'Bank Account Details'],
+        howToApply: 'Enrol via pmfby.gov.in, crop-loan bank branch, or CSC before the Kharif/Rabi cut-off date.'
       },
       soil_health_card: {
         name: 'Soil Health Card Scheme',
-        benefit: 'TO VERIFY: Soil testing and nutrient status report for farm plots.',
-        eligibility: 'TO VERIFY: Farmers submitting farm soil samples through state agriculture or KVK centres.',
-        documents: ['Farmer ID / Aadhaar (TO VERIFY)', 'Survey / Plot Details (TO VERIFY)'],
-        howToApply: 'TO VERIFY: Contact your nearest Raitha Samparka Kendra (RSK), KVK, or district soil testing lab.'
+        benefit: 'Free laboratory soil testing (pH, OC, N, P, K & micronutrients) with crop-wise nutrient advice.',
+        eligibility: 'All farmers submitting soil samples through state agriculture offices or KVK centres.',
+        documents: ['Farmer ID / Aadhaar', 'Survey / Plot Details'],
+        howToApply: 'Submit soil samples at your nearest Raitha Samparka Kendra (RSK), KVK, or soil testing lab.'
       },
       karnataka_raitamitra: {
-        name: 'Karnataka Farmer Welfare & Krishi Bhagya / Raita Mitra Schemes',
-        benefit: 'TO VERIFY: State support on seeds, micro-irrigation, and farm ponds as notified each season.',
-        eligibility: 'TO VERIFY: Karnataka farmers registered on the FRUITS portal with a valid Farmer ID (FID).',
-        documents: ['FRUITS Farmer ID (TO VERIFY)', 'RTC / Pahani (TO VERIFY)', 'Aadhaar & Bank Details (TO VERIFY)'],
-        howToApply: 'TO VERIFY: Apply through your local Raitha Samparka Kendra (RSK) or official Raita Mitra portal.'
+        name: 'Karnataka Raita Mitra / Krishi Bhagya & FRUITS Schemes',
+        benefit: 'State subsidies for certified seeds, drip/sprinkler irrigation, farm ponds, and machinery.',
+        eligibility: 'Karnataka farmers registered on the FRUITS portal with a valid Farmer ID (FID).',
+        documents: ['FRUITS Farmer ID (FID)', 'RTC / Pahani', 'Aadhaar & Bank Passbook'],
+        howToApply: 'Apply at your local Raitha Samparka Kendra (RSK) or via raitamitra.karnataka.gov.in.'
       }
     },
     stage4_speech_net_tpl: 'For {qty} quintals, gross sale is {gross}, costs are {costs}, and net take-home is {net}.',
@@ -816,6 +1001,7 @@ window.TRANSLATIONS = {
     brand_name: 'AgroGuide',
     brand_tagline_short: 'ಬೀಜದಿಂದ ಮಾರಾಟದವರೆಗೆ',
     nav_home: 'ಮುಖಪುಟ',
+    nav_my_farm: 'ನನ್ನ ಜಮೀನು',
     nav_stage_before: '1. ಬಿತ್ತನೆಗೆ ಮುನ್ನ',
     nav_stage_during: '2. ಬೆಳೆಯುವ ಹಂತ',
     nav_stage_before_harvest: '3. ಕಟಾವಿಗೆ ಮುನ್ನ',
@@ -825,13 +1011,13 @@ window.TRANSLATIONS = {
     lang_select_aria: 'ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ',
 
     hero_eyebrow: 'AgroGuide – ಬೀಜದಿಂದ ಮಾರಾಟದವರೆಗೆ',
-    hero_headline: 'ನಿಮ್ಮ ಭೂಮಿಗೆ ಸೂಕ್ತವಾದ ಬೆಳೆಯನ್ನು ಬೆಳೆಯಿರಿ',
-    hero_subtitle: 'ಸಣ್ಣ ಮತ್ತು ಅತಿ ಸಣ್ಣ ರೈತರಿಗೆ ಬೆಳೆ ಆಯ್ಕೆ, ಹವಾಮಾನ ಮತ್ತು ಮಾರುಕಟ್ಟೆ ಮಾರ್ಗದರ್ಶಿ — ಆಫ್‌ಲೈನ್‌ನಲ್ಲೂ ಕೆಲಸ ಮಾಡುತ್ತದೆ.',
-    hero_btn_find: '1. ಬಿತ್ತನೆಗೆ ಮುನ್ನ',
-    hero_btn_dashboard: 'ಜಮೀನು ಡ್ಯಾಶ್‌ಬೋರ್ಡ್',
+    hero_headline: 'ನಿಮ್ಮ ಕಠಿಣ ಶ್ರಮಕ್ಕೆ ಉತ್ತಮ ಬೆಳೆ ಫಲ ಸಿಗಬೇಕು.',
+    hero_subtitle: 'ರೈತರಿಗೆ ಉತ್ತಮ ನಿರ್ಧಾರಗಳನ್ನು ತೆಗೆದುಕೊಳ್ಳಲು ನೆರವಾಗುವ ಸ್ಮಾರ್ಟ್ ಬೆಳೆ ಶಿಫಾರಸುಗಳು ಮತ್ತು ಪ್ರಾಯೋಗಿಕ ಕೃಷಿ ಮಾರ್ಗದರ್ಶನ.',
+    hero_btn_find: 'ಬೆಳೆ ಹುಡುಕಿ',
+    hero_btn_dashboard: 'ನನ್ನ ಜಮೀನು',
 
     dash_heading: 'ಜಮೀನು ಡ್ಯಾಶ್‌ಬೋರ್ಡ್',
-    dash_subtitle: 'ನಿಮ್ಮ ಉಳಿಸಿದ ಜಮೀನಿನ ಸಾರಾಂಶ, ಸ್ಥಳೀಯ ಸ್ಥಿತಿ ಮತ್ತು ಕೃಷಿಯ 4 ಹಂತಗಳು.',
+    dash_subtitle: 'ನಿಮ್ಮ ಜಮೀನಿನ ಸಾರಾಂಶ, ಹವಾಮಾನ ಮತ್ತು ಕೃಷಿಯ 4 ಹಂತಗಳು.',
     dash_listen_btn: 'ಕೇಳಿ',
     dash_speech_tpl: '{district}, {state}, {acres} ಎಕರೆ ಜಮೀನಿನ ಸಾರಾಂಶ. {weather}. {market}.',
     dash_farm_label: 'ನನ್ನ ಜಮೀನು',
@@ -846,7 +1032,7 @@ window.TRANSLATIONS = {
     dash_alerts_none: 'ಮುಂದಿನ 7 ದಿನಗಳಲ್ಲಿ ಯಾವುದೇ ತೀವ್ರ ಹವಾಮಾನ ಎಚ್ಚರಿಕೆ ಇಲ್ಲ. ಬಿತ್ತನೆಗೂ ಮುನ್ನ ಮಣ್ಣಿನ ತೇವಾಂಶ ನೋಡಿ.',
 
     weather_heading: 'ಹವಾಮಾನ ಮತ್ತು ಬಿತ್ತನೆ ಸಲಹೆಗಾರ',
-    weather_desc: 'ನಿಮ್ಮ ಜಿಲ್ಲೆ ಅಥವಾ ಹಳ್ಳಿಯ ಮುಂದಿನ 7 ದಿನಗಳ ಹವಾಮಾನ ಮತ್ತು ಸರಳ ಬಿತ್ತನೆ ಮಾರ್ಗದರ್ಶಿ.',
+    weather_desc: 'ನಿಮ್ಮ ಜಿಲ್ಲೆ ಅಥವಾ ಹಳ್ಳಿಯ 7 ದಿನಗಳ ಹವಾಮಾನ ಮತ್ತು ಬಿತ್ತನೆ ಮಾರ್ಗದರ್ಶಿ.',
     weather_location_label: 'ಹವಾಮಾನ ಸ್ಥಳ:',
     weather_location_note: 'ಜಿಲ್ಲಾ ಕೇಂದ್ರದ ಹವಾಮಾನವು ನಿಮ್ಮ ಹಳ್ಳಿಗಿಂತ ಸ್ವಲ್ಪ ಭಿನ್ನವಾಗಿರಬಹುದು. ಅಗತ್ಯವಿದ್ದರೆ ನಿಮ್ಮ ಊರಿನ ಹೆಸರು ನಮೂದಿಸಿ.',
     weather_village_placeholder: 'ಗ್ರಾಮ ಅಥವಾ ಪಟ್ಟಣ ನಮೂದಿಸಿ (ಉದಾ: Maddur)',
@@ -995,7 +1181,9 @@ window.TRANSLATIONS = {
     source_chip_market_live: 'Agmarknet · ವರದಿ',
     dash_market_live_tpl: '{crop}: {market} ನಲ್ಲಿ ಮಾದರಿ ದರ {price}/ಕ್ವಿಂಟಾಲ್ ({date}).',
     results_rules_note: 'ಮೊದಲು ಭೂಮಿಗೆ ಹೊಂದಾಣಿಕೆ ನಿಯಮ: 55% ಕ್ಕಿಂತ ಕಡಿಮೆ ಹೊಂದಾಣಿಕೆಯ ಬೆಳೆಗಳನ್ನು ದರ ಹೆಚ್ಚಿದ್ದರೂ ಕೈಬಿಡಲಾಗುತ್ತದೆ. ಬೆಲೆ ಅಪಾಯಕ್ಕೆ ಕಟಾವು ತಿಂಗಳ ಕನಿಷ್ಠ 3 ವರ್ಷದ ಮಾಹಿತಿ ಬೇಕು (CV < 10% ಕಡಿಮೆ, 10–20% ಮಧ್ಯಮ, > 20% ಹೆಚ್ಚು).',
-    market_unavailable_notice: 'ದೈನಂದಿನ APMC ಮತ್ತು ಹಳೆಯ ದರ ಸರ್ವರ್ ಈಗ ಲಭ್ಯವಿಲ್ಲ ಅಥವಾ ಬ್ಯಾಕೆಂಡ್‌ನಲ್ಲಿ API ಕೀ ಅಗತ್ಯವಿದೆ. ಯಾವುದೇ ನಕಲಿ ದರಗಳನ್ನು ತೋರಿಸಲಾಗಿಲ್ಲ; ದೃಢೀಕೃತ ಸರ್ಕಾರಿ MSP ಕೆಳಗಿದೆ.',
+    scoring_how_title: 'ಈ ಶಿಫಾರಸನ್ನು ಹೇಗೆ ಲೆಕ್ಕಹಾಕಲಾಗಿದೆ?',
+    scoring_how_desc: 'ಪ್ರತಿ ಬೆಳೆಯನ್ನು 100 ಅಂಕಗಳಿಗೆ ಅಳೆಯಲಾಗುತ್ತದೆ: ಮಣ್ಣಿನ ಹೊಂದಾಣಿಕೆ (30 ಅಂಕ), ಹಂಗಾಮು ಹೊಂದಾಣಿಕೆ (30 ಅಂಕ), ವಾರ್ಷಿಕ ಮಳೆ (25 ಅಂಕ) ಮತ್ತು ನೀರಿನ ಲಭ್ಯತೆ (15 ಅಂಕ). 55% ಕ್ಕಿಂತ ಕಡಿಮೆ ಅಂಕ ಪಡೆದ ಬೆಳೆಗಳನ್ನು ಕೈಬಿಡಲಾಗುತ್ತದೆ; ಆದ್ದರಿಂದ ಮಾರುಕಟ್ಟೆ ಬೆಲೆ ಹೆಚ್ಚಿದ್ದರೂ ಸೂಕ್ತವಲ್ಲದ ಬೆಳೆಗಳನ್ನು ಶಿಫಾರಸು ಮಾಡುವುದಿಲ್ಲ.',
+    market_unavailable_notice: 'ದೃಢೀಕೃತ ನೇರ APMC ಮಂಡಿ ದರಗಳು ತಾತ್ಕಾಲಿಕವಾಗಿ ಲಭ್ಯವಿಲ್ಲ. ಸರ್ಕಾರಿ MSP ದರಗಳನ್ನು ತೋರಿಸಲಾಗಿದೆ.',
     market_cached_notice: '{date} ರಂದು ಉಳಿಸಿದ ಮಂಡಿ ದರಗಳನ್ನು ತೋರಿಸಲಾಗುತ್ತಿದೆ. ಈಗಿನ ದರ ಬದಲಾಗಿರಬಹುದು.',
     mandi_section_title: 'ಮಂಡಿ ದರ ಮತ್ತು ಸರ್ಕಾರಿ MSP',
     label_modal_price: 'ಮಾದರಿ ದರ:',
@@ -1008,15 +1196,20 @@ window.TRANSLATIONS = {
     msp_none_crop: 'ಸರ್ಕಾರಿ MSP ಇಲ್ಲ (ಬೇಗ ಹಾಳಾಗುವ ಬೆಳೆ)',
     mandi_board_eyebrow: 'ಎಪಿಎಂಸಿ ಮಾರುಕಟ್ಟೆ ಫಲಕ',
     mandi_board_heading: 'ದೈನಂದಿನ ಎಪಿಎಂಸಿ ಮಂಡಿ ದರ ಮತ್ತು ಮಾರುಕಟ್ಟೆ ಹೋಲಿಕೆ',
-    mandi_board_desc: 'ಬೆಳೆ ಹುಡುಕಿ, ಕರ್ನಾಟಕದ ಜಿಲ್ಲೆ ಆಯ್ಕೆಮಾಡಿ (ಮಂಡ್ಯ ಮತ್ತು ಹತ್ತಿರದ ಮಾರುಕಟ್ಟೆಗಳಿಗೆ ಆದ್ಯತೆ) ಮತ್ತು ದರಗಳನ್ನು ಹೋಲಿಸಿ.',
+    mandi_board_desc: 'ರಾಜ್ಯ, ಜಿಲ್ಲೆ, ಬೆಳೆ ಮತ್ತು ಎಪಿಎಂಸಿ ಮಂಡಿ ಆಯ್ಕೆಮಾಡಿ ₹/ಕ್ವಿಂಟಾಲ್ ದರಗಳನ್ನು ನೋಡಿ.',
     mandi_label_crop: 'ಬೆಳೆ / ಸರಕು ಹುಡುಕಿ',
-    mandi_label_district: 'ಜಿಲ್ಲೆ (ಕರ್ನಾಟಕ ಆದ್ಯತೆ)',
+    mandi_crop_placeholder: 'ಉದಾ: ರಾಗಿ, ಭತ್ತ, ಮೆಕ್ಕೆಜೋಳ, ಟೊಮೆಟೊ',
+    mandi_label_state: 'ರಾಜ್ಯ',
+    mandi_all_states: 'ಎಲ್ಲಾ ರಾಜ್ಯಗಳು',
+    mandi_label_district: 'ಜಿಲ್ಲೆ',
     mandi_label_market: 'ಎಪಿಎಂಸಿ ಮಾರುಕಟ್ಟೆ',
-    mandi_all_districts: 'ಎಲ್ಲಾ ಕರ್ನಾಟಕ ಜಿಲ್ಲೆಗಳು (ಹೋಲಿಕೆ)',
+    mandi_all_districts: 'ಎಲ್ಲಾ ಜಿಲ್ಲೆಗಳು',
     mandi_all_markets: 'ಎಲ್ಲಾ ಮಾರುಕಟ್ಟೆಗಳು',
     mandi_btn_search: 'ದರ ಪರಿಶೀಲಿಸಿ',
     mandi_btn_compare: 'ಹತ್ತಿರದ ಮಾರುಕಟ್ಟೆ ಹೋಲಿಸಿ',
+    mandi_btn_retry: 'ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ',
     mandi_msp_badge: 'ಅಧಿಕೃತ ಸರ್ಕಾರಿ MSP / FRP (ಮಂಡಿ ದರವಲ್ಲ)',
+    mandi_msp_explain: 'MSP ಎಂದರೆ ಅರ್ಹ ಬೆಳೆಗಳಿಗೆ ಸರ್ಕಾರ ಘೋಷಿಸಿದ ಕನಿಷ್ಠ ಬೆಂಬಲ ಬೆಲೆ; APMC ಮಾದರಿ ದರವು ಮಾರುಕಟ್ಟೆಯ ವರದಿಯಾದ ಬೆಲೆಯಾಗಿದೆ. ಇವೆರಡನ್ನೂ ಒಂದರ ಬದಲಾಗಿ ಇನ್ನೊಂದಾಗಿ ಬಳಸಬಾರದು.',
     mandi_col_commodity: 'ಬೆಳೆ',
     mandi_col_market: 'ಎಪಿಎಂಸಿ ಮಾರುಕಟ್ಟೆ',
     mandi_col_district: 'ಜಿಲ್ಲೆ',
@@ -1026,16 +1219,42 @@ window.TRANSLATIONS = {
     mandi_col_max: 'ಗರಿಷ್ಠ (₹/ಕ್ವಿಂ)',
     mandi_col_modal: 'ಮಾದರಿ (₹/ಕ್ವಿಂ)',
     mandi_col_source: 'ಮಾಹಿತಿ ಮೂಲ',
-    mandi_loading_banner: '{crop} ಬೆಳೆಯ ಅಧಿಕೃತ ಮಂಡಿ ದರಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...',
+    mandi_loading_banner: '{crop} ಬೆಳೆಯ ಅಧಿಕೃತ Agmarknet ಮತ್ತು ಉಳಿಸಿದ ಮಂಡಿ ದಾಖಲೆಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...',
     mandi_delayed_banner: 'ಇಂದಿನ ಮಂಡಿ ದರ ಇನ್ನೂ ವರದಿಯಾಗಿಲ್ಲ. {date} ರ ಇತ್ತೀಚಿನ ಲಭ್ಯ ದರವನ್ನು ತೋರಿಸಲಾಗುತ್ತಿದೆ (ತಡವಾದ ಮಾಹಿತಿ).',
     mandi_no_records_banner: '{loc} ನಲ್ಲಿ {crop} ಬೆಳೆಗೆ ಮಂಡಿ ದಾಖಲೆಗಳು ಸಿಗಲಿಲ್ಲ. "ಹತ್ತಿರದ ಮಾರುಕಟ್ಟೆ ಹೋಲಿಸಿ" ಪ್ರಯತ್ನಿಸಿ.',
-    mandi_unavailable_banner: 'ಮಂಡಿ ದರ ಲಭ್ಯವಿಲ್ಲ: {reason} ನಕಲಿ ದರಗಳನ್ನು ತೋರಿಸಲಾಗಿಲ್ಲ.',
+    mandi_unavailable_banner: 'ದೃಢೀಕೃತ ಮಂಡಿ ದರಗಳು ತಾತ್ಕಾಲಿಕವಾಗಿ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
     mandi_compare_highest: 'ಗರಿಷ್ಠ ಮಾದರಿ ದರ',
     mandi_compare_lowest: 'ಕನಿಷ್ಠ ಮಾದರಿ ದರ',
     mandi_compare_spread: 'ಮಾರುಕಟ್ಟೆ ದರ ವ್ಯತ್ಯಾಸ',
+    mandi_apmc_count_tpl: '{count} ಎಪಿಎಂಸಿಗಳು',
+    mandi_avg_label: 'ಸರಾಸರಿ',
+    unit_per_qtl: '/ಕ್ವಿಂ',
     mandi_trend_heading: 'ಹಳೆಯ ದರ ಪ್ರವೃತ್ತಿ',
+    mandi_hist_from_label: 'ಪ್ರಾರಂಭ ದಿನಾಂಕ',
+    mandi_hist_to_label: 'ಅಂತಿಮ ದಿನಾಂಕ',
+    mandi_hist_apply_btn: 'ಪ್ರವೃತ್ತಿ ತೋರಿಸಿ',
+    mandi_hist_reset_btn: 'ದಿನಾಂಕ ಮರುಹೊಂದಿಸಿ',
     mandi_trend_note_ok: 'ಮಾಸಿಕ ಮಾದರಿ ದರ ಪ್ರವೃತ್ತಿ ({start} → {end}, {count} ತಿಂಗಳುಗಳು).',
-    mandi_trend_note_insufficient: 'ದರ ಪ್ರವೃತ್ತಿ ಚಾರ್ಟ್ ತೋರಿಸಲು ಕನಿಷ್ಠ 3 ತಿಂಗಳ CEDA ಹಳೆಯ ಮಾಹಿತಿ ಬೇಕು. {reason}',
+    mandi_trend_note_insufficient: 'ದರ ಪ್ರವೃತ್ತಿ ಚಾರ್ಟ್ ತೋರಿಸಲು ಕನಿಷ್ಠ 3 ತಿಂಗಳ ಹಳೆಯ ಮಂಡಿ ಮಾಹಿತಿ ಬೇಕು. {reason}',
+    admin_upload_open_btn: 'ಅಧಿಕೃತ CSV ಅಪ್‌ಲೋಡ್',
+    admin_dialog_title: 'ಅಧಿಕೃತ APMC CSV ಅಪ್‌ಲೋಡ್',
+    admin_dialog_desc: 'ಬಾಹ್ಯ ಪೋರ್ಟಲ್‌ಗಳು ತಲುಪದಿದ್ದಾಗಲೂ ರೈತರಿಗೆ ದರ ಕಾಣಿಸಲು ಅಧಿಕೃತ AGMARKNET, data.gov.in ಅಥವಾ e-NAM CSV ಕಡತಗಳನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.',
+    admin_setup_intro: 'ಅಧಿಕೃತ CSV ಅಪ್‌ಲೋಡ್ ಸಕ್ರಿಯಗೊಳಿಸಲು ಈ ಸರ್ವರ್‌ಗೆ ಕನಿಷ್ಠ 6 ಅಕ್ಷರಗಳ ಅಡ್ಮಿನ್ ಪಾಸ್‌ಕೋಡ್ ಹೊಂದಿಸಿ.',
+    admin_passcode_label: 'ಅಡ್ಮಿನ್ ಪಾಸ್‌ಕೋಡ್',
+    admin_setup_btn: 'ಪಾಸ್‌ಕೋಡ್ ಉಳಿಸಿ ಮತ್ತು ತೆರೆಯಿರಿ',
+    admin_login_btn: 'ಸೈನ್ ಇನ್',
+    admin_source_label: 'ಅಧಿಕೃತ ಮಾಹಿತಿ ಮೂಲ',
+    admin_file_label: 'CSV ಕಡತ ಆಯ್ಕೆಮಾಡಿ (₹/ಕ್ವಿಂಟಾಲ್ ದಾಖಲೆಗಳು)',
+    admin_upload_submit: 'ಅಪ್‌ಲೋಡ್ ಮಾಡಿ ಮತ್ತು ಪ್ರಕಟಿಸಿ',
+    admin_clear_btn: 'ಉಳಿಸಿದ ದರ ಅಳಿಸಿ',
+    admin_clear_confirm_btn: 'ಎಲ್ಲವನ್ನೂ ಅಳಿಸಲು ದೃಢಪಡಿಸಿ',
+    admin_logout_btn: 'ಅಡ್ಮಿನ್ ಲಾಕ್ ಮಾಡಿ',
+    admin_records_count_tpl: '{count} ಅಧಿಕೃತ ದಾಖಲೆಗಳು ಉಳಿದಿವೆ (ಇತ್ತೀಚಿನ ವರದಿ: {date}).',
+    admin_no_records: 'ಇನ್ನೂ ಯಾವುದೇ ಅಧಿಕೃತ CSV ದಾಖಲೆಗಳನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಲಾಗಿಲ್ಲ.',
+    admin_upload_success_tpl: '{accepted} ದಾಖಲೆಗಳನ್ನು ಪ್ರಕಟಿಸಲಾಗಿದೆ (ಇತ್ತೀಚಿನ ವರದಿ: {date}). ಮಂಡಿ ಫಲಕ ನವೀಕರಿಸಲಾಗಿದೆ.',
+    admin_upload_error: 'CSV ಅಪ್‌ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಕಡತದ ಮಾದರಿ ಮತ್ತು ಪಾಸ್‌ಕೋಡ್ ಪರಿಶೀಲಿಸಿ.',
+    admin_cleared_msg: 'ಅಪ್‌ಲೋಡ್ ಮಾಡಿದ ಎಲ್ಲಾ ಅಧಿಕೃತ ಮಂಡಿ ದಾಖಲೆಗಳನ್ನು ತೆರವುಗೊಳಿಸಲಾಗಿದೆ.',
+    admin_auth_required: 'ಅಧಿಕೃತ CSV ಮಾಹಿತಿಯನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಲು ಅಥವಾ ಅಳಿಸಲು ನಿಮ್ಮ ಅಡ್ಮಿನ್ ಪಾಸ್‌ಕೋಡ್‌ನೊಂದಿಗೆ ಸೈನ್ ಇನ್ ಮಾಡಿ.',
     label_harvest_month: 'ಅಂದಾಜು ಕಟಾವು:',
     harvest_history_title: 'ಹಳೆಯ ದರ ಪ್ರವೃತ್ತಿ ಮತ್ತು ಕಟಾವು ಅಂದಾಜು',
     label_hist_avg: 'ಹಿಂದಿನ ಸರಾಸರಿ:',
@@ -1047,7 +1266,7 @@ window.TRANSLATIONS = {
     estimate_method_yoy: 'ವಿಧಾನ: ಕಟಾವು ತಿಂಗಳ ಸರಾಸರಿಗೆ ವಾರ್ಷಿಕ ಪ್ರವೃತ್ತಿ ಹೊಂದಾಣಿಕೆ ({period})',
     estimate_method_recent: 'ವಿಧಾನ: ಕಟಾವು ತಿಂಗಳ ಸರಾಸರಿಗೆ ಇತ್ತೀಚಿನ ಪ್ರವೃತ್ತಿ ಹೊಂದಾಣಿಕೆ ({period})',
     estimate_method_mean: 'ವಿಧಾನ: ಬಹು-ವರ್ಷದ ಕಟಾವು ತಿಂಗಳ ಸರಾಸರಿ ({period})',
-    estimate_insufficient: 'ಕಟಾವು ದರ ಅಂದಾಜಿಸಲು ಸಾಕಷ್ಟು ಮಾಸಿಕ CEDA ಹಳೆಯ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ.',
+    estimate_insufficient: 'ಕಟಾವು ದರವನ್ನು ನಂಬಲರ್ಹವಾಗಿ ಅಂದಾಜಿಸಲು ಸಾಕಷ್ಟು ಮಾಸಿಕ ದರ ಇತಿಹಾಸ ಲಭ್ಯವಿಲ್ಲ.',
     risk_label: 'ಬೆಲೆ ಅಪಾಯ:',
     risk_low: 'ಕಡಿಮೆ ಅಪಾಯ (CV {cv}%)',
     risk_medium: 'ಮಧ್ಯಮ ಅಪಾಯ (CV {cv}%)',
@@ -1100,12 +1319,26 @@ window.TRANSLATIONS = {
     results_heading: 'ಅಗ್ರ 3 ಸೂಕ್ತ ಬೆಳೆಗಳು',
     results_summary_default: 'ಮಣ್ಣು, ಹಂಗಾಮು, ಮಳೆ ಮತ್ತು ನೀರಿನ ಹೊಂದಾಣಿಕೆ ಆಧರಿಸಿದೆ. ಕೇಳಲು "ಕೇಳಿ" ಒತ್ತಿ.',
     results_summary_tpl: '{soil}, {season}, {rainfall} {unit} ಮಳೆ ಮತ್ತು {water} ನೀರಿಗೆ ಅಗ್ರ 3 ಬೆಳೆಗಳು ({acres} ಎಕರೆ, {district}).',
-    rank_best: '★ #1 ಅತ್ಯುತ್ತಮ ಆಯ್ಕೆ',
-    rank_other: '#{rank} ನೇ ಆಯ್ಕೆ',
-    label_suitability: 'ಹೊಂದಾಣಿಕೆ ಅಂಕ',
-    match_suffix: '{score}% ಹೊಂದಾಣಿಕೆ',
+    rank_best: '★ #1 ಅತ್ಯುತ್ತಮ ಶಿಫಾರಸು ಬೆಳೆ',
+    rank_other: '#{rank} ನೇ ಸೂಕ್ತ ಬೆಳೆ',
+    label_suitability: 'ಹೊಂದಾಣಿಕೆ',
+    match_suffix: '{score}% ಸೂಕ್ತ',
     label_duration: 'ಬೆಳೆ ಅವಧಿ:',
-    label_tip: 'ರೈತ ಸಲಹೆ:',
+    result_water_label: 'ನೀರಿನ ಅಗತ್ಯ:',
+    result_reasons_heading: 'ನಿಮ್ಮ ಜಮೀನಿಗೆ ಏಕೆ ಸೂಕ್ತ',
+    result_considerations_label: 'ಗಮನಿಸಬೇಕಾದ ಮುಖ್ಯ ಅಂಶಗಳು:',
+    result_quick_intel_toggle: 'ಮಂಡಿ ದರ, ಕಟಾವು ಪ್ರವೃತ್ತಿ ಮತ್ತು ಲಾಭ ಅಂದಾಜು',
+    result_reason_soil_fit: 'ನಿಮ್ಮ {soil} ಮಣ್ಣಿಗೆ ನೇರವಾಗಿ ಹೊಂದಿಕೆಯಾಗುತ್ತದೆ.',
+    result_reason_soil_alt: '{soils} ಮಣ್ಣಿಗೆ ಹೆಚ್ಚು ಸೂಕ್ತ (ನೀರು ಬಸಿಯುವಿಕೆ ಮತ್ತು ಸಾವಯವ ಗೊಬ್ಬರ ಗಮನಿಸಿ).',
+    result_reason_season_fit: '{season} ಹಂಗಾಮಿಗೆ ಉತ್ತಮವಾಗಿ ಹೊಂದಿಕೊಳ್ಳುತ್ತದೆ.',
+    result_reason_season_alt: 'ಸಾಮಾನ್ಯವಾಗಿ {seasons} ಹಂಗಾಮಿನಲ್ಲಿ ಬೆಳೆಯಲಾಗುತ್ತದೆ.',
+    result_reason_rain_fit: 'ನಿಮ್ಮ {rainfall} {unit} ಮಳೆಯು ಇದರ ಸೂಕ್ತ ಮಿತಿಯಲ್ಲಿದೆ ({min}–{max} {unit}).',
+    result_reason_rain_low: '{min}–{max} {unit} ಮಳೆ ಅಗತ್ಯ ({rainfall} {unit} ಮಳೆಯಾದಾಗ ಹೆಚ್ಚುವರಿ ನೀರಾವರಿ ನೀಡಿ).',
+    result_reason_rain_high: '{min}–{max} {unit} ಮಳೆ ಉತ್ತಮ ({max} {unit} ಗಿಂತ ಹೆಚ್ಚಾದಾಗ ಬಸಿಗಾಲುವೆ ಸರಿಪಡಿಸಿ).',
+    result_reason_water_fit: 'ನಿಮ್ಮ {water} ನೀರಿನ ಲಭ್ಯತೆಗೆ ಹೊಂದಿಕೊಳ್ಳುತ್ತದೆ.',
+    result_reason_water_alt: '{cropWater} ನೀರಿನ ಪೂರೈಕೆ ಅಗತ್ಯ (ನಿಮ್ಮದು: {water}).',
+    label_tip: 'ಮುಖ್ಯ ಕೃಷಿ ಸಲಹೆ:',
+    result_next_step_label: 'ಮುಂದಿನ ಹೆಜ್ಜೆ:',
     btn_listen: 'ಕೇಳಿ',
     btn_listening: 'ಓದುತ್ತಿದೆ...',
     btn_view_crop_guide: 'ಬೆಳೆ ಮಾರ್ಗದರ್ಶಿ ನೋಡಿ',
@@ -1202,7 +1435,7 @@ window.TRANSLATIONS = {
 
     stage2_eyebrow: '2. ಬೆಳೆ ಬೆಳವಣಿಗೆ ಹಂತ',
     stage2_heading: 'ಬೆಳೆ ಬೆಳವಣಿಗೆ, ನೀರಾವರಿ ಮತ್ತು ಎಲೆ ಆರೈಕೆ',
-    stage2_intro: 'ಬಿತ್ತನೆ ದಿನಾಂಕದಿಂದ ಬೆಳೆಯ ದಿನಗಳನ್ನು ಲೆಕ್ಕಹಾಕಿ, ಮಳೆ ಮುನ್ಸೂಚನೆಗೆ ತಕ್ಕಂತೆ ನೀರಾವರಿ ಬದಲಿಸಿ ಮತ್ತು ಎಲೆ ಲಕ್ಷಣಗಳನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಪರಿಶೀಲಿಸಿ.',
+    stage2_intro: 'ಬೆಳೆಯ ದಿನಗಳು, ನೀರಾವರಿ ವೇಳಾಪಟ್ಟಿ ಮತ್ತು ಎಲೆ ಲಕ್ಷಣಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.',
     stage2_label_crop: 'ಬೆಳೆಯುತ್ತಿರುವ ಬೆಳೆ',
     stage2_hint_crop: 'ಮೊದಲ ಶಿಫಾರಸು ಬೆಳೆ ಆಯ್ಕೆಯಾಗಿದೆ, ಅಥವಾ ನೀವು ಬೆಳೆದ ಬೆಳೆ ಆರಿಸಿ.',
     stage2_label_sowing_date: 'ಬಿತ್ತನೆ ದಿನಾಂಕ',
@@ -1217,9 +1450,142 @@ window.TRANSLATIONS = {
     stage2_phase_between_tpl: 'ಮುಂದಿನ ಹಂತ: {stage} (ದಿನ {day} ರಿಂದ)',
     stage2_cal_heading: 'ಬೆಳೆ ಬೆಳವಣಿಗೆ ವೇಳಾಪಟ್ಟಿ',
     stage2_cal_disclaimer: 'ಇದು ಪ್ರಾಥಮಿಕ ಮಾದರಿ ವೇಳಾಪಟ್ಟಿ — ತಳಿ ಮತ್ತು ಮಳೆಗೆ ತಕ್ಕಂತೆ ದಿನಗಳು ಬದಲಾಗುತ್ತವೆ. ಸ್ಥಳೀಯ KVK ಯಲ್ಲಿ ಖಚಿತಪಡಿಸಿ.',
-    stage2_cal_tag_crop: 'ಮಾದರಿ · {crop}',
-    stage2_cal_tag_generic: 'ಮಾದರಿ · ಸಾಮಾನ್ಯ ವೇಳಾಪಟ್ಟಿ',
+    stage2_cal_tag_crop: 'ಪ್ರಾಥಮಿಕ ಮಾರ್ಗದರ್ಶಿ · {crop}',
+    stage2_cal_tag_generic: 'ಪ್ರಾಥಮಿಕ ಮಾರ್ಗದರ್ಶಿ · ಸಾಮಾನ್ಯ ವೇಳಾಪಟ್ಟಿ',
     stage2_cal_progress_tpl: 'ಬೆಳೆ ಅವಧಿ: {pct}% ಪೂರ್ಣ',
+    stage2_sowing_period_label: 'ಬಿತ್ತನೆ:',
+    stage2_harvest_period_label: 'ಕಟಾವು ಅವಧಿ:',
+    stage2_cal_activities_label: 'ಮುಖ್ಯ ಕೆಲಸ:',
+    stage2_cal_precautions_label: 'ಎಚ್ಚರಿಕೆ:',
+    calendar_stage_guides: {
+      default: {
+        land_preparation: { title: 'ಭೂಮಿ ಸಿದ್ಧತೆ ಮತ್ತು ಬದು ನಿರ್ಮಾಣ', work: 'ಆಳವಾಗಿ ಉಳುಮೆ ಮಾಡಿ, ಕೊಟ್ಟಿಗೆ ಗೊಬ್ಬರ ಸೇರಿಸಿ, ಜಮೀನು ಸಮತಟ್ಟು ಮಾಡಿ ಬದುಗಳನ್ನು ಸರಿಪಡಿಸಿ.', caution: 'ತೇವವಾದ ಭಾರೀ ಜೇಡಿ ಮಣ್ಣಿನಲ್ಲಿ ಉಳುಮೆ ತಪ್ಪಿಸಿ.' },
+        sowing: { title: 'ಬೀಜ ಆಯ್ಕೆ ಮತ್ತು ಬಿತ್ತನೆ', work: 'ಪ್ರಮಾಣೀಕೃತ ಬೀಜ ಬಳಸಿ, ಅಗತ್ಯವಿದ್ದರೆ ಬೀಜೋಪಚಾರ ಮಾಡಿ ಸರಿಯಾದ ಅಂತರದಲ್ಲಿ ಬಿತ್ತಿ.', caution: 'ಗಟ್ಟಿಯಾಗುವ ಮಣ್ಣಿನಲ್ಲಿ 3–5 ಸೆಂ.ಮೀ.ಗಿಂತ ಆಳವಾಗಿ ಬಿತ್ತಬೇಡಿ.' },
+        growth_monitoring: { title: 'ಕಳೆ ನಿಯಂತ್ರಣ ಮತ್ತು ಬೆಳವಣಿಗೆ ಪರಿಶೀಲನೆ', work: '20–30 ದಿನಗಳಲ್ಲಿ ಎಡೆಕುಂಟೆ ಅಥವಾ ಕೈಯಿಂದ ಕಳೆ ತೆಗೆದು ಸಸಿಗಳ ಬೆಳವಣಿಗೆ ಗಮನಿಸಿ.', caution: 'ಮೋಡ ಕವಿದ ಮಳೆಯ ವಾತಾವರಣದಲ್ಲಿ ಹೆಚ್ಚುವರಿ ಸಾರಜನಕ ಗೊಬ್ಬರ ತಪ್ಪಿಸಿ.' },
+        flowering: { title: 'ಹೂ ಬಿಡುವ ಹಂತ ಮತ್ತು ತೇವಾಂಶ ರಕ್ಷಣೆ', work: 'ಹೂ ಮತ್ತು ಕಾಳು ಕಟ್ಟುವಾಗ ನೀರು ನಿಲ್ಲದಂತೆ ಬೇರಿನ ಭಾಗದಲ್ಲಿ ತೇವಾಂಶ ಕಾಪಾಡಿ.', caution: 'ಮಧ್ಯಾಹ್ನದ ಬಿಸಿಲಿನಲ್ಲಿ ಸಿಂಪಡಣೆ ತಪ್ಪಿಸಿ, ವಾರಕ್ಕೊಮ್ಮೆ ಎಲೆಗಳ ಕೆಳಭಾಗ ನೋಡಿ.' },
+        harvest: { title: 'ಪಕ್ವತೆ ಪರಿಶೀಲನೆ ಮತ್ತು ಕಟಾವು', work: 'ಹೊಲದ ಹಲವು ಭಾಗಗಳಲ್ಲಿ ಕಾಳು ಗಟ್ಟಿಯಾದಾಗ ಒಣ ಹವಾಮಾನದಲ್ಲಿ ಕಟಾವು ಮಾಡಿ ಬಿಸಿಲಿನಲ್ಲಿ ಒಣಗಿಸಿ.', caution: 'ಬಿಸಿ ಅಥವಾ ತೇವವಿರುವ ಧಾನ್ಯವನ್ನು ಗಾಳಿಯಾಡದ ಚೀಲಗಳಲ್ಲಿ ತುಂಬಬೇಡಿ.' }
+      },
+      rice: {
+        land_preparation: { title: 'ನರ್ಸರಿ ಮಡಿ ಮತ್ತು ಕೆಸರು ಗದ್ದೆ ಸಿದ್ಧತೆ', work: 'ಎತ್ತರಿಸಿದ ನರ್ಸರಿ ಮಡಿ ತಯಾರಿಸಿ ಮುಖ್ಯ ಗದ್ದೆಯನ್ನು ಸಮತಟ್ಟಾಗಿ ಕೆಸರು ಮಾಡಿ.', caution: 'ನೀರು ಸೋರದಂತೆ ಗದ್ದೆಯ ಬದುಗಳನ್ನು ಗಟ್ಟಿಗೊಳಿಸಿ.' },
+        sowing: { title: 'ಬಿತ್ತನೆ / ನಾಟಿ ಮಾಡುವುದು', work: '21–25 ದಿನದ ಸಸಿಗಳನ್ನು 2–3 ಸೆಂ.ಮೀ. ಆಳದಲ್ಲಿ ತೆಳುವಾಗಿ ನಾಟಿ ಮಾಡಿ.', caution: 'ಆಳವಾಗಿ ನಾಟಿ ಮಾಡಿದರೆ ಸಸಿ ಕವಲೊಡೆಯುವುದು ತಡವಾಗುತ್ತದೆ.' },
+        growth_monitoring: { title: 'ಕವಲೊಡೆಯುವಿಕೆ ಮತ್ತು ಕಳೆ ನಿರ್ವಹಣೆ', work: '2–5 ಸೆಂ.ಮೀ. ನೀರು ಕಾಯ್ದುಕೊಂಡು 20 ಮತ್ತು 40 ದಿನಕ್ಕೆ ಕಳೆ ತೆಗೆಯಿರಿ.', caution: 'ದಟ್ಟವಾದ ಸಸಿಗಳಲ್ಲಿ ಎಲೆ ಸುರುಳಿ ಹುಳು ಅಥವಾ ಕಾಂಡ ಕೊರಕ ಕೀಟ ಗಮನಿಸಿ.' },
+        flowering: { title: 'ತೆನೆ ಹೊರಬರುವಿಕೆ ಮತ್ತು ಹಾಲು ತುಂಬುವಿಕೆ', work: 'ತೆನೆ ಬರುವುದರಿಂದ ಹಾಲು ತುಂಬುವ ಹಂತದವರೆಗೆ ನಿರಂತರ ತೆಳುವಾದ ತೇವಾಂಶ ಕಾಪಾಡಿ.', caution: 'ಹೂ ಬಿಡುವ ಸಮಯದಲ್ಲಿ ಗದ್ದೆ ಒಣಗಿದರೆ ಜೊಳ್ಳು ಕಾಳುಗಳಾಗುತ್ತವೆ.' },
+        harvest: { title: 'ನೀರು ಬಸಿದು ಕಟಾವು ಮಾಡಿ', work: 'ಕಟಾವಿಗೆ 7–10 ದಿನ ಮೊದಲು ನೀರು ಬಸಿದು, 80–85% ಕಾಳು ಹೊಂಬಣ್ಣವಾದಾಗ ಕಟಾವು ಮಾಡಿ.', caution: 'ಸಂಗ್ರಹಿಸುವ ಮೊದಲು ಭತ್ತವನ್ನು 14% ತೇವಾಂಶಕ್ಕಿಂತ ಕೆಳಗೆ ಒಣಗಿಸಿ.' }
+      },
+      ragi: {
+        land_preparation: { title: 'ನಯವಾದ ಮಣ್ಣು ಉಳುಮೆ', work: 'ಎರಡು ಬಾರಿ ಉಳುಮೆ ಮಾಡಿ ತೇವಾಂಶ ಹಿಡಿಯಲು ಎಕರೆಗೆ 4–5 ಟನ್ ಕೊಟ್ಟಿಗೆ ಗೊಬ್ಬರ ಸೇರಿಸಿ.', caution: 'ಏಕಪ್ರಕಾರದ ಮೊಳಕೆಗಾಗಿ ದೊಡ್ಡ ಹೆಂಟೆಗಳನ್ನು ಒಡೆಯಿರಿ.' },
+        sowing: { title: 'ನೇರ ಬಿತ್ತನೆ ಅಥವಾ ಸಸಿ ನಾಟಿ', work: '22–30 ಸೆಂ.ಮೀ. ಸಾಲಿನಲ್ಲಿ ಬಿತ್ತಿ ಅಥವಾ 3 ವಾರದ ಸಸಿಗಳನ್ನು ನಾಟಿ ಮಾಡಿ.', caution: 'ಸಸಿಗಳು ಒತ್ತೊತ್ತಾಗಿ ಬೆಳೆಯದಂತೆ ಬೇಗ ವಿರಳಗೊಳಿಸಿ.' },
+        growth_monitoring: { title: 'ಎಡೆಕುಂಟೆ ಮತ್ತು ವಿರಳಗೊಳಿಸುವಿಕೆ', work: '20–25 ದಿನಕ್ಕೆ ಸಾಲುಗಳ ಮಧ್ಯೆ ಎಡೆಕುಂಟೆ ಹೊಡೆದು ಕಳೆ ತೆಗೆಯಿರಿ.', caution: 'ಮಳೆ ನೀರು ಹಿಡಿಯಲು ಸಣ್ಣ ತೇವಾಂಶ ಸಾಲುಗಳನ್ನು ತೆರೆಯಿರಿ.' },
+        flowering: { title: 'ತೆನೆ ಬರುವಿಕೆ ಮತ್ತು ಕಾಳು ತುಂಬುವಿಕೆ', work: 'ಹೂ ಬಿಡುವಾಗ 15 ದಿನಕ್ಕಿಂತ ಹೆಚ್ಚು ಒಣ ಹವೆ ಇದ್ದರೆ ಒಂದು ರಕ್ಷಣಾತ್ಮಕ ನೀರು ಕೊಡಿ.', caution: 'ತೇವದ ತುಂತುರು ಮಳೆಯ ನಂತರ ಕುತ್ತಿಗೆ ಬೆಂಕಿ ರೋಗ ಗಮನಿಸಿ.' },
+        harvest: { title: 'ಬಲಿತ ತೆನೆ ಕಟಾವು ಮತ್ತು ಒಣಗಿಸುವಿಕೆ', work: 'ಒಣ ಹವಾಮಾನದಲ್ಲಿ ಕಂದು ಬಣ್ಣಕ್ಕೆ ತಿರುಗಿದ ತೆನೆ ಕತ್ತರಿಸಿ ಬಿಸಿಲಿನಲ್ಲಿ ಒಣಗಿಸಿ.', caution: 'ಒಕ್ಕಣೆ ಮಾಡಿದ ರಾಗಿಯನ್ನು ಸ್ವಚ್ಛ ಟಾರ್ಪಾಲಿನ್ ಮೇಲೆ ಒಣಗಿಸಿ.' }
+      },
+      wheat: {
+        land_preparation: { title: 'ಜಮೀನು ಸಮತಟ್ಟು ಮತ್ತು ಮುಂಗಡ ತೇವಾಂಶ', work: 'ಮಡಿಗಳನ್ನು ಸಮತಟ್ಟು ಮಾಡಿ ಉಳಿದ ತೇವಾಂಶದಲ್ಲಿ ಅಥವಾ ಹಗುರ ನೀರಿನ ನಂತರ ಬಿತ್ತಿ.', caution: 'ತೀರ ಒಣಗಿದ ಹೆಂಟೆ ಮಣ್ಣಿನಲ್ಲಿ ಬಿತ್ತಬೇಡಿ.' },
+        sowing: { title: 'ಸಾಲಿನಲ್ಲಿ ಬಿತ್ತನೆ', work: '20–22 ಸೆಂ.ಮೀ. ಅಂತರದ ಸಾಲುಗಳಲ್ಲಿ 4–5 ಸೆಂ.ಮೀ. ಆಳದಲ್ಲಿ ಬಿತ್ತಿ.', caution: 'ಕೊನೆಯ ಹಂತದ ಬಿಸಿಲು ತಪ್ಪಿಸಲು ನವೆಂಬರ್‌ನಲ್ಲಿ ಸಮಯಕ್ಕೆ ಸರಿಯಾಗಿ ಬಿತ್ತಿ.' },
+        growth_monitoring: { title: 'CRI ಹಂತದ ನೀರು ಮತ್ತು ಕಳೆ ನಿಯಂತ್ರಣ', work: 'ಬಿತ್ತಿದ ಸುಮಾರು 21 ದಿನಕ್ಕೆ (ಮುಖ್ಯ ಬೇರು ಹಂತ) ಮೊದಲ ನೀರು ಕೊಟ್ಟು ಕಳೆ ತೆಗೆಯಿರಿ.', caution: '21 ದಿನದ CRI ನೀರಾವರಿಯನ್ನು ಎಂದಿಗೂ ತಪ್ಪಿಸಬೇಡಿ.' },
+        flowering: { title: 'ತೆನೆ ಹೊರಬರುವಿಕೆ ಮತ್ತು ಕಾಳು ತುಂಬುವಿಕೆ', work: 'ತೆನೆ ಕಟ್ಟುವಾಗ ಮತ್ತು ಹಾಲು ಹಂತದಲ್ಲಿ ಮಣ್ಣಿನಲ್ಲಿ ಸಮತೋಲಿತ ತೇವಾಂಶ ಇರಲಿ.', caution: 'ಜೋರು ಗಾಳಿ ಬೀಸುವಾಗ ಪೈರು ಬೀಳದಂತೆ ನೀರು ಕೊಡುವುದನ್ನು ನಿಲ್ಲಿಸಿ.' },
+        harvest: { title: 'ಹೊಂಬಣ್ಣದ ಬೆಳೆ ಕಟಾವು', work: 'ದಂಟು ಹೊಂಬಣ್ಣವಾಗಿ ಕಾಳು ಉಗುರಿಗೆ ಗಟ್ಟಿಯಾದಾಗ ಕಟಾವು ಮಾಡಿ.', caution: 'ಅಕಾಲಿಕ ಮಳೆಯಿಂದ ಧಾನ್ಯವನ್ನು ರಕ್ಷಿಸಿ.' }
+      },
+      maize: {
+        land_preparation: { title: 'ಏರುಮಡಿ ಮತ್ತು ಬಸಿಗಾಲುವೆ ಸಿದ್ಧತೆ', work: 'ಬಿತ್ತನೆಗೆ ಮುನ್ನ 60 ಸೆಂ.ಮೀ. ಏರುಮಡಿ ಮತ್ತು ನೀರು ಬಸಿಯುವ ಸಾಲು ಮಾಡಿ.', caution: 'ನೀರು ನಿಂತರೆ ಚಿಕ್ಕ ಮೆಕ್ಕೆಜೋಳದ ಬೆಳವಣಿಗೆ ಬೇಗ ಕುಂಠಿತವಾಗುತ್ತದೆ.' },
+        sowing: { title: 'ಏರುಮಡಿ ಪಕ್ಕದಲ್ಲಿ ಬಿತ್ತನೆ', work: 'ಏರುಮಡಿಯ ಪಕ್ಕದಲ್ಲಿ 20–25 ಸೆಂ.ಮೀ. ಅಂತರದಲ್ಲಿ ಬೀಜ ನೆಡಿ.', caution: 'ಮೊಳಕೆಯೊಡೆಯುವ ಬೀಜಗಳ ಸುತ್ತ ನೀರು ನಿಲ್ಲದಂತೆ ನೋಡಿ.' },
+        growth_monitoring: { title: 'ಮಣ್ಣು ಏರಿಸುವುದು ಮತ್ತು ಕಳೆ ನಿಯಂತ್ರಣ', work: '20 ದಿನಕ್ಕೆ ಕಳೆ ತೆಗೆದು 30 ದಿನಕ್ಕೆ ಬುಡಕ್ಕೆ ಮಣ್ಣು ಏರಿಸಿ.', caution: 'ಮುಂಜಾನೆ ವೇಳೆ ಸುಳಿ ಎಲೆಗಳಲ್ಲಿ ಸೈನಿಕ ಹುಳು (ಫಾಲ್ ಆರ್ಮಿವರ್ಮ್) ಗಮನಿಸಿ.' },
+        flowering: { title: 'ಗೊಂಡೆ ಮತ್ತು ತೆನೆ ತುಂಬುವಿಕೆ', work: 'ಗೊಂಡೆ ಬರುವುದರಿಂದ ತೆನೆ ತುಂಬುವವರೆಗೆ ಬೇರಿನ ಭಾಗದಲ್ಲಿ ತೇವಾಂಶ ಕಾಪಾಡಿ.', caution: 'ರೇಷ್ಮೆ ಕೂದಲು ಬರುವಾಗ ನೀರಿನ ಕೊರತೆಯಾದರೆ ಕಾಳುಗಳು ಸರಿಯಾಗಿ ತುಂಬುವುದಿಲ್ಲ.' },
+        harvest: { title: 'ತೆನೆ ಒಣಗಿಸಿ ಕಟಾವು', work: 'ತೆನೆಯ ಹೊರ ಸಿಪ್ಪೆ ತಿಳಿ ಕಂದು ಬಣ್ಣಕ್ಕೆ ತಿರುಗಿ ಕಾಳಿನ ಬುಡದಲ್ಲಿ ಕಪ್ಪು ಪದರ ಕಂಡಾಗ ಕಟಾವು ಮಾಡಿ.', caution: 'ತೆನೆ ಅಥವಾ ಬಿಡಿಸಿದ ಕಾಳನ್ನು ಚೆನ್ನಾಗಿ ಬಿಸಿಲಿನಲ್ಲಿ ಒಣಗಿಸಿ.' }
+      }
+    },
+    irrigation_crops: {
+      rice: {
+        stages: {
+          germination: 'ಸಸಿ ಮಡಿ ಮತ್ತು ಗದ್ದೆಯಲ್ಲಿ ಆಳವಾಗಿ ನೀರು ನಿಲ್ಲದೆ ತೇವಾಂಶ ಕಾಪಾಡಿ.',
+          vegetative: 'ಸಸಿ ಕವಲೊಡೆಯುವ ಹಂತದಲ್ಲಿ 2–5 ಸೆಂ.ಮೀ. ತೆಳುವಾದ ನೀರು ಕಾಯ್ದುಕೊಳ್ಳಿ.',
+          flowering: 'ತೆನೆ ಮತ್ತು ಕಾಳು ತುಂಬುವ ಸಮಯ ಅತಿ ಮುಖ್ಯ; ಗದ್ದೆಯಲ್ಲಿ ಬಿರುಕು ಬರದಂತೆ ನೋಡಿ.',
+          maturity: 'ಕಟಾವಿಗೆ 10–12 ದಿನ ಮೊದಲು ಗದ್ದೆಯ ನೀರು ಬಸಿದು ನೀರಾವರಿ ನಿಲ್ಲಿಸಿ.'
+        },
+        practices: ['ಪರ್ಯಾಯ ಒಣಗಿಸುವಿಕೆ ಮತ್ತು ತೇವಗೊಳಿಸುವಿಕೆ (AWD)', 'ಸಮತಟ್ಟಾದ ಗದ್ದೆ ಮತ್ತು ಗಟ್ಟಿಯಾದ ಬದುಗಳು']
+      },
+      wheat: {
+        stages: {
+          germination: 'ಸಮಾನ ಮೊಳಕೆಗಾಗಿ ಬಿತ್ತನೆ ಪೂರ್ವ ತೇವಾಂಶ ಅಥವಾ ಹಗುರ ನೀರು ಕೊಡಿ.',
+          vegetative: 'ಬಿತ್ತಿದ 20–25 ದಿನಕ್ಕೆ ಮುಖ್ಯ ಬೇರು (CRI) ಹಂತದಲ್ಲಿ ಮೊದಲ ನಿರ್ಣಾಯಕ ನೀರು ಕೊಡಿ.',
+          flowering: 'ತೆನೆ, ಹೂ ಮತ್ತು ಹಾಲು ತುಂಬುವ ಹಂತದಲ್ಲಿ ನಿರಂತರ ತೇವಾಂಶ ಕಾಪಾಡಿ.',
+          maturity: 'ಕಟಾವಿಗೆ ಸುಮಾರು 2 ವಾರ ಮೊದಲು ಕಾಳು ಗಟ್ಟಿಯಾದಾಗ ನೀರು ನಿಲ್ಲಿಸಿ.'
+        },
+        practices: ['ಚೆಕ್-ಬೇಸಿನ್ ಅಥವಾ ತುಂತುರು ನೀರಾವರಿ', 'ಕಾಳು ತುಂಬುವಾಗ ಜೋರು ಗಾಳಿಯ ವೇಳೆ ನೀರು ಕೊಡಬೇಡಿ']
+      },
+      maize: {
+        stages: {
+          germination: 'ಬೀಜ ಕೊಳೆಯದಂತೆ ಏರುಮಡಿಗಳಲ್ಲಿ ನೀರು ನಿಲ್ಲದೆ ತೇವಾಂಶ ಇರಲಿ.',
+          vegetative: 'ಮೊಳಕಾಲೆತ್ತರದ ಹಂತದಲ್ಲಿ 10 ದಿನ ಮಳೆ ಇಲ್ಲದಿದ್ದರೆ ನೀರು ಕೊಡಿ.',
+          flowering: 'ಗೊಂಡೆ ಮತ್ತು ರೇಷ್ಮೆ ಕೂದಲು ಬರುವ ಹಂತದಲ್ಲಿ ತೇವಾಂಶ ಕೊರತೆಯಾಗದಂತೆ ನೋಡಿ.',
+          maturity: 'ತೆನೆ ಸಿಪ್ಪೆ ಹಳದಿಯಾಗಲು ಪ್ರಾರಂಭಿಸಿದ ನಂತರ ನೀರು ನಿಲ್ಲಿಸಿ.'
+        },
+        practices: ['ಏರುಮಡಿ ಸಾಲುಗಳಲ್ಲಿ ಪರ್ಯಾಯ ಸಾಲು ನೀರಾವರಿ', 'ಹೆಚ್ಚುವರಿ ಮಳೆ ನೀರನ್ನು ತಕ್ಷಣ ಬಸಿಯಿರಿ']
+      },
+      cotton: {
+        stages: {
+          germination: 'ಸಮಾನ ಮೊಳಕೆಗಾಗಿ ಬಿತ್ತನೆ ವೇಳೆ ಹಗುರ ತೇವಾಂಶ ಕಾಪಾಡಿ.',
+          vegetative: 'ಬೇರು ಆಳಕ್ಕೆ ಇಳಿಯಲು ಆರಂಭದಲ್ಲಿ ಹೆಚ್ಚುವರಿ ನೀರು ತಪ್ಪಿಸಿ.',
+          flowering: 'ಮೊಗ್ಗು ಮತ್ತು ಕಾಯಿ ಕಟ್ಟುವ ಹಂತದಲ್ಲಿ ಒಣ ಹವೆ ಇದ್ದರೆ ನೀರು ಕೊಡಿ.',
+          maturity: 'ಕಾಯಿಗಳು ಬಿರಿಯಲು ಪ್ರಾರಂಭಿಸಿದ ಮೇಲೆ ಸ್ವಚ್ಛ ಹತ್ತಿ ಬಿಡಿಸಲು ನೀರು ನಿಲ್ಲಿಸಿ.'
+        },
+        practices: ['ಏರುಮಡಿಗಳಲ್ಲಿ ಹನಿ ನೀರಾವರಿ', 'ತೇವಾಂಶ ಉಳಿಸಲು ಸಾಲುಗಳ ಮಧ್ಯೆ ಹೊದಿಕೆ ಹಾಕಿ']
+      },
+      sugarcane: {
+        stages: {
+          germination: 'ಮೊಗ್ಗುಗಳು ಸಮಾನವಾಗಿ ಮೊಳಕೆಯೊಡೆಯಲು ಆಗಾಗ್ಗೆ ಹಗುರ ನೀರು ಕೊಡಿ.',
+          vegetative: 'ಕವಲೊಡೆಯುವ ಮತ್ತು ವೇಗದ ಬೆಳವಣಿಗೆ ಹಂತದಲ್ಲಿ ನಿರಂತರ ತೇವಾಂಶ ಇರಲಿ.',
+          flowering: 'ನೀರು ನಿಲ್ಲದಂತೆ ಬೇರಿನ ಭಾಗದಲ್ಲಿ ತೇವಾಂಶ ಕಾಪಾಡಿ.',
+          maturity: 'ಸಕ್ಕರೆ ಅಂಶ ಹೆಚ್ಚಿಸಲು ಕಟಾವಿಗೆ 3–4 ವಾರ ಮೊದಲು ನೀರು ಕಡಿಮೆ ಮಾಡಿ.'
+        },
+        practices: ['ಭೂಮಿಯೊಳಗಿನ ಅಥವಾ ಮೇಲ್ಮೈ ಹನಿ ನೀರಾವರಿ', 'ಪರ್ಯಾಯ ಸಾಲುಗಳಲ್ಲಿ ಕಬ್ಬಿನ ರವದಿ ಹೊದಿಕೆ']
+      },
+      groundnut: {
+        stages: {
+          germination: 'ಬಿತ್ತನೆ ವೇಳೆ ಹಗುರ ತೇವಾಂಶ; ಮೊಳಕೆಗೂ ಮುನ್ನ ಮಣ್ಣು ಗಟ್ಟಿಯಾಗದಂತೆ ನೋಡಿ.',
+          vegetative: 'ಮೇಲ್ಮಣ್ಣು ಹೆಚ್ಚು ಒಣಗಿದರೆ ಮಾತ್ರ ಮಧ್ಯಮ ನೀರು ಕೊಡಿ.',
+          flowering: 'ಹೂ ಬಿಡುವಾಗ ಮತ್ತು ಊಜಿಗಳು ಮಣ್ಣಿಗಿಳಿಯುವಾಗ ಮಣ್ಣು ಸಡಿಲವಾಗಿರಲಿ.',
+          maturity: 'ಕಟಾವಿಗೆ ಮುನ್ನ ಹಗುರ ತೇವಾಂಶವಿದ್ದರೆ ಕಾಯಿ ತುಂಡಾಗದೆ ಸುಲಭವಾಗಿ ಬರುತ್ತದೆ.'
+        },
+        practices: ['ಹಗುರ ಮಣ್ಣಿನಲ್ಲಿ ತುಂತುರು ಅಥವಾ ಹನಿ ನೀರಾವರಿ', 'ಅಗಲ ಮಡಿ ಮತ್ತು ಸಾಲು ಪದ್ಧತಿ']
+      },
+      ragi: {
+        stages: {
+          germination: 'ಮಣ್ಣು ಒಣಗಿದ್ದರೆ ಬಿತ್ತನೆ ಅಥವಾ ನಾಟಿ ನಂತರ ಹಗುರ ನೀರು ಕೊಡಿ.',
+          vegetative: 'ಬಹುತೇಕ ಮಳೆಯಾಶ್ರಿತ; ದೀರ್ಘಕಾಲ ಮಳೆ ತಪ್ಪಿದರೆ ಮಾತ್ರ ನೀರು ಕೊಡಿ.',
+          flowering: 'ತೆನೆ ಹೊರಬರುವಾಗ ಒಣ ಹವೆ ಇದ್ದರೆ ಒಂದು ರಕ್ಷಣಾತ್ಮಕ ನೀರು ಸಹಾಯ ಮಾಡುತ್ತದೆ.',
+          maturity: 'ಕಾಳುಗಳು ಗಟ್ಟಿಯಾದ ನಂತರ ನೀರು ಕೊಡುವುದನ್ನು ನಿಲ್ಲಿಸಿ.'
+        },
+        practices: ['ತೇವಾಂಶ ಸಂರಕ್ಷಣಾ ಸಾಲುಗಳು', 'ಸಾಲುಗಳ ಮಧ್ಯೆ ಸಾವಯವ ಹೊದಿಕೆ']
+      },
+      chickpea: {
+        stages: {
+          germination: 'ಉಳಿದಿರುವ ಮಣ್ಣಿನ ತೇವಾಂಶದಲ್ಲಿ ಬಿತ್ತಿ ಅಥವಾ ಬಿತ್ತನೆಗೂ ಮುನ್ನ ಹಗುರ ನೀರು ಕೊಡಿ.',
+          vegetative: 'ಚಳಿಗಾಲದ ಮಳೆ ಬಾರದಿದ್ದರೆ ಕವಲೊಡೆಯುವಾಗ ಒಂದು ಹಗುರ ನೀರು ಕೊಡಿ.',
+          flowering: 'ಒಣ ಹವೆ ಇದ್ದರೆ ಹೂ ಬಿಡುವ ಮುನ್ನ ಅಥವಾ ಕಾಯಿ ಕಟ್ಟುವಾಗ ಒಂದು ಹಗುರ ನೀರು ಕೊಡಿ.',
+          maturity: 'ಅತಿ ಹೆಚ್ಚು ನೀರು ಕೊಡಬೇಡಿ; ಹೆಚ್ಚುವರಿ ನೀರಿನಿಂದ ಬಾಡು ರೋಗ ಬರಬಹುದು.'
+        },
+        practices: ['ಹರಿವು ನೀರಿನ ಬದಲು ತುಂತುರು ನೀರಾವರಿ', 'ಭಾರೀ ಕಪ್ಪು ಮಣ್ಣಿನಲ್ಲಿ ಏರುಮಡಿ ಬಿತ್ತನೆ']
+      },
+      soybean: {
+        stages: {
+          germination: 'ಬಿತ್ತನೆ ವೇಳೆ ಸಾಕಷ್ಟು ತೇವಾಂಶ ಮತ್ತು ಉತ್ತಮ ನೀರು ಬಸಿಯುವ ವ್ಯವಸ್ಥೆ ಇರಲಿ.',
+          vegetative: 'ಮುಂಗಾರಿನಲ್ಲಿ ಸಾಮಾನ್ಯವಾಗಿ ಮಳೆಯಾಶ್ರಿತ; ದೀರ್ಘ ಒಣ ಹವೆಯಲ್ಲಿ ಮಾತ್ರ ನೀರು ಕೊಡಿ.',
+          flowering: 'ದಪ್ಪ ಕಾಳುಗಳಿಗಾಗಿ ಹೂ ಬಿಡುವ ಮತ್ತು ಕಾಯಿ ತುಂಬುವ ಹಂತದಲ್ಲಿ ತೇವಾಂಶ ಮುಖ್ಯ.',
+          maturity: 'ಕಾಯಿಗಳು ಹಳದಿ-ಕಂದು ಬಣ್ಣಕ್ಕೆ ತಿರುಗಿದಾಗ ನೀರು ನಿಲ್ಲಿಸಿ.'
+        },
+        practices: ['ಅಗಲ ಮಡಿ ಮತ್ತು ಸಾಲು ಬಸಿಗಾಲುವೆ ವಿಧಾನ', 'ಸಾಲುಗಳ ಮಧ್ಯೆ ಒಣ ಹುಲ್ಲಿನ ಹೊದಿಕೆ']
+      },
+      watermelon: {
+        stages: {
+          germination: 'ಬೀಜದ ಗುಂಡಿಗಳ ಸುತ್ತ ಹಗುರ ತೇವಾಂಶ ಇರಲಿ.',
+          vegetative: 'ಬಳ್ಳಿಗಳು ಹರಡಿದಂತೆ ಮಧ್ಯಮ ಪ್ರಮಾಣದ ಹನಿ ನೀರಾವರಿ ನೀಡಿ.',
+          flowering: 'ಹೂ ಬಿಡುವಾಗ ಮತ್ತು ಹಣ್ಣು ದೊಡ್ಡದಾಗುವಾಗ ನಿರಂತರ ತೇವಾಂಶ ಇರಲಿ.',
+          maturity: 'ಹಣ್ಣಿನಲ್ಲಿ ಸಿಹಿ ಹೆಚ್ಚಿಸಲು ಕಟಾವಿನ ಹತ್ತಿರ ನೀರನ್ನು ಕ್ರಮೇಣ ಕಡಿಮೆ ಮಾಡಿ.'
+        },
+        practices: ['ಹುಲ್ಲು ಅಥವಾ ಪ್ಲಾಸ್ಟಿಕ್ ಹೊದಿಕೆಯೊಂದಿಗೆ ಹನಿ ನೀರಾವರಿ', 'ಮುಂಜಾನೆ ಸಮಯದಲ್ಲಿ ನೀರು ಕೊಡುವುದು']
+      }
+    },
     stage2_stage_statuses: {
       done: 'ಮುಗಿದಿದೆ',
       current: 'ಪ್ರಸ್ತುತ',
@@ -1242,7 +1608,9 @@ window.TRANSLATIONS = {
     stage2_irrig_drip_mismatch: 'ಸೂಚನೆ: ಹನಿ/ತುಂತುರು ಆಯ್ಕೆಯಾಗಿದೆ, ಆದರೆ {crop} ಬೆಳೆಗೆ ಸಾಮಾನ್ಯವಾಗಿ ಹರಿವು/ಮಡಿ ನೀರಾವರಿ ಬಳಸಲಾಗುತ್ತದೆ.',
     stage2_sym_heading: 'ಸುರಕ್ಷಿತ ಎಲೆ ಮತ್ತು ಸಸ್ಯ ಲಕ್ಷಣ ಪರಿಶೀಲನೆ',
     stage2_sym_desc: 'ಜಮೀನಿನಲ್ಲಿ ಕಾಣುವ ಲಕ್ಷಣಗಳನ್ನು ಆರಿಸಿದರೆ ಸುರಕ್ಷಿತ ಪ್ರಾಥಮಿಕ ಕ್ರಮಗಳು ಮತ್ತು ಮಣ್ಣು ಕಾರ್ಡ್ ಹೊಂದಾಣಿಕೆ ಕಾಣಿಸುತ್ತದೆ.',
-    stage2_sym_nondiag_tag: 'ಮಾದರಿ ಮಾರ್ಗದರ್ಶಿ · ವೈದ್ಯಕೀಯ ನಿರ್ಣಯವಲ್ಲ',
+    stage2_sym_nondiag_tag: 'ಉಲ್ಲೇಖ ಮಾರ್ಗದರ್ಶಿ · ರೋಗ ನಿರ್ಣಯವಲ್ಲ',
+    stage2_sym_checked_for_tpl: 'ಪರಿಶೀಲಿಸಿದ ಬೆಳೆ: {crop}',
+    stage2_sym_uncertainty_note: 'ಎಲೆಗಳ ಮೇಲಿನ ಚಿಹ್ನೆಗಳು ಪೋಷಕಾಂಶದ ಕೊರತೆ, ನೀರಿನ ಒತ್ತಡ ಮತ್ತು ಆರಂಭಿಕ ಕೀಟ ಅಥವಾ ರೋಗಗಳಲ್ಲಿ ಒಂದೇ ರೀತಿ ಕಾಣಬಹುದು. ಸಿಂಪಡಣೆಗೆ ಮುನ್ನ ಸ್ಥಳೀಯವಾಗಿ ಖಚಿತಪಡಿಸಿ.',
     stage2_sym_opt_leaf_spot_title: 'ಎಲೆಗಳ ಮೇಲೆ ಕಂದು ಅಥವಾ ಬೂದು ಚುಕ್ಕೆಗಳು',
     stage2_sym_opt_leaf_spot_desc: 'ಹಳದಿ ಅಂಚಿನ ಚುಕ್ಕೆಗಳು ಅಥವಾ ತೇವದ ಕಲೆಗಳು.',
     stage2_sym_opt_yellowing_title: 'ಸಂಪೂರ್ಣ ತಿಳಿ ಹಸಿರು ಅಥವಾ ಹಳದಿ ಬಣ್ಣದ ಎಲೆಗಳು',
@@ -1302,7 +1670,7 @@ window.TRANSLATIONS = {
     /* Stage 3: Before Harvest (ಕಟಾವಿಗೆ ಮುನ್ನ) */
     stage3_eyebrow: '3. ಕಟಾವಿಗೆ ಮುನ್ನ',
     stage3_heading: 'ಕಟಾವು ಸಮಯ ಮತ್ತು ಹತ್ತಿರದ APMC ದರ ಪರಿಶೀಲನೆ',
-    stage3_intro: 'ನಿಮ್ಮ ಬೆಳೆ ಕಟಾವಿನ ಹಂತಕ್ಕೆ ಬರುವ ದಿನಗಳು, 7 ದಿನಗಳ ಒಣ ಹವಾಮಾನ, ಬಲಿಯುವ ಲಕ್ಷಣಗಳು ಮತ್ತು ಹತ್ತಿರದ APMC ದರಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.',
+    stage3_intro: 'ಕಟಾವು ಅವಧಿ, ಒಣಗಿಸುವ ಹವಾಮಾನ ಮತ್ತು ಹತ್ತಿರದ APMC ದರಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.',
     stage3_label_crop: 'ಕಟಾವಿಗೆ ಬರುತ್ತಿರುವ ಬೆಳೆ',
     stage3_window_label: 'ಅಂದಾಜು ಕಟಾವು ಅವಧಿ (ಬಿತ್ತನೆ ದಿನಾಂಕದ ಆಧಾರದ ಮೇಲೆ)',
     stage3_badge_ready_window: 'ಕಟಾವಿನ ಅವಧಿಯಲ್ಲಿದೆ',
@@ -1379,18 +1747,20 @@ window.TRANSLATIONS = {
     /* Stage 4: After Harvest (ಕಟಾವಿನ ನಂತರ) */
     stage4_eyebrow: '4. ಕಟಾವಿನ ನಂತರ',
     stage4_heading: 'ನಿವ್ವಳ ಮಾರಾಟ ಲೆಕ್ಕಾಚಾರ ಮತ್ತು ರೈತ ಯೋಜನೆಗಳು',
-    stage4_intro: 'ಸಾಗಾಣಿಕೆ, ಮಂಡಿ ಶುಲ್ಕ ಮತ್ತು ದಾಸ್ತಾನು ವೆಚ್ಚ ಕಳೆದ ನಂತರ ನಿಮಗೆ ಸಿಗುವ ನಿವ್ವಳ ಹಣವನ್ನು ಲೆಕ್ಕಹಾಕಿ ಮತ್ತು ಅಧಿಕೃತ ರೈತ ಯೋಜನೆಗಳ ಪೋರ್ಟಲ್‌ಗಳನ್ನು ನೋಡಿ.',
+    stage4_intro: 'ಮಂಡಿ ವೆಚ್ಚ ಕಳೆದ ನಂತರದ ನಿವ್ವಳ ಆದಾಯ ಮತ್ತು ರೈತ ಯೋಜನೆಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.',
     stage4_calc_heading: 'ನಿವ್ವಳ ಮಾರಾಟ ಲಾಭದ ಲೆಕ್ಕಾಚಾರ',
     stage4_calc_tag: 'ನಿಮ್ಮ ವೆಚ್ಚದ ವಿವರ',
-    stage4_calc_desc: 'ನಿಮ್ಮ ಬೆಳೆ ಪ್ರಮಾಣ, ನಿರೀಕ್ಷಿತ ದರ ಮತ್ತು ನಿಜವಾದ ಸ್ಥಳೀಯ ವೆಚ್ಚವನ್ನು (ವಾಹನ ಬಾಡಿಗೆ, ಹಮಾಲಿ, ಮಾರುಕಟ್ಟೆ ಶುಲ್ಕ, ದಾಸ್ತಾನು) ನಮೂದಿಸಿ. AgroGuide ಬಾಡಿಗೆ ವೆಚ್ಚವನ್ನು ಊಹಿಸುವುದಿಲ್ಲ.',
-    stage4_label_qty: 'ಮಾರಾಟ ಮಾಡುವ ಪ್ರಮಾಣ (ಕ್ವಿಂಟಾಲ್)',
-    stage4_label_rate: 'ಮಾರಾಟ ದರ (₹ / ಕ್ವಿಂಟಾಲ್)',
+    stage4_calc_desc: 'ನಿಮ್ಮ ಬೆಳೆ ಪ್ರಮಾಣ ಮತ್ತು ನಿಜವಾದ ಸಾಗಾಣಿಕೆ ಅಥವಾ ಮಂಡಿ ವೆಚ್ಚವನ್ನು ನಮೂದಿಸಿ.',
+    stage4_label_qty: 'ಪ್ರಮಾಣ (ಕ್ವಿಂಟಾಲ್)',
+    stage4_label_rate: 'ಪ್ರತಿ ಘಟಕದ ಮಾರಾಟ ದರ (₹ / ಕ್ವಿಂಟಾಲ್)',
     stage4_use_msp_btn_tpl: 'ಸರ್ಕಾರಿ MSP ಬಳಸಿ ({msp})',
-    stage4_label_transport: 'ಸಾಗಾಣಿಕೆ ವೆಚ್ಚ (ಒಟ್ಟು ₹)',
-    stage4_label_fees: 'ಮಂಡಿ / ಹಮಾಲಿ / ತೂಕದ ಶುಲ್ಕ (ಒಟ್ಟು ₹)',
-    stage4_label_storage: 'ದಾಸ್ತಾನು / ಚೀಲ / ಒಣಗಿಸುವ ವೆಚ್ಚ (ಒಟ್ಟು ₹)',
-    stage4_enter_rate_prompt: 'ನಿವ್ವಳ ಆದಾಯ ಲೆಕ್ಕಹಾಕಲು ಪ್ರಮಾಣ ಮತ್ತು ದರವನ್ನು ನಮೂದಿಸಿ (ಅಥವಾ APMC ದರ ಪಡೆಯಿರಿ).',
-    stage4_rate_source_entered: 'ನೀವು ನಮೂದಿಸಿದ ಮಾರಾಟ ದರವನ್ನು ಬಳಸಲಾಗುತ್ತಿದೆ.',
+    stage4_use_apmc_btn_tpl: 'APMC ದರ ಬಳಸಿ ({rate})',
+    stage4_label_transport: 'ಸಾಗಾಣಿಕೆ ವೆಚ್ಚ (₹)',
+    stage4_label_fees: 'ಕೂಲಿ / ಮಂಡಿ ವೆಚ್ಚ (₹)',
+    stage4_label_storage: 'ಇತರೆ ವೆಚ್ಚಗಳು (₹, ಐಚ್ಛಿಕ)',
+    stage4_enter_rate_prompt: 'ನಿವ್ವಳ ಆದಾಯ ಲೆಕ್ಕಹಾಕಲು ಪ್ರಮಾಣ ಮತ್ತು ಪ್ರತಿ ಕ್ವಿಂಟಾಲ್ ಮಾರಾಟ ದರ ನಮೂದಿಸಿ (ಅಥವಾ ಸರ್ಕಾರಿ MSP / APMC ದರ ಒತ್ತಿ).',
+    stage4_rate_source_entered: 'ನೀವು ನಮೂದಿಸಿದ ಪ್ರತಿ ಘಟಕದ ಮಾರಾಟ ದರವನ್ನು ಬಳಸಲಾಗುತ್ತಿದೆ.',
+    stage4_rate_source_apmc_btn: '{market} ನಲ್ಲಿ ವರದಿಯಾದ APMC ಮಾದರಿ ದರವನ್ನು ಬಳಸಲಾಗುತ್ತಿದೆ (ನೀವು ಮೇಲೆ ಬದಲಾಯಿಸಬಹುದು).',
     stage4_rate_source_apmc_tpl: '{market} ನಲ್ಲಿ ವರದಿಯಾದ ಅತ್ಯಧಿಕ APMC ಮಾದರಿ ದರವನ್ನು ಬಳಸಲಾಗುತ್ತಿದೆ (ನೀವು ಮೇಲೆ ಬದಲಾಯಿಸಬಹುದು).',
     stage4_gross_label: 'ಒಟ್ಟು ಮಾರಾಟ ಮೌಲ್ಯ',
     stage4_costs_label: 'ಕಟಾವು ನಂತರದ ವೆಚ್ಚಗಳು',
@@ -1398,13 +1768,13 @@ window.TRANSLATIONS = {
     stage4_net_per_qtl_tpl: 'ಪ್ರತಿ ಕ್ವಿಂಟಾಲ್ ನಿವ್ವಳ: {rate}',
     stage4_market_net_heading_tpl: '{qty} ಕ್ವಿಂಟಾಲ್‌ಗೆ ವರದಿಯಾದ APMC ಮಾರುಕಟ್ಟೆಗಳಲ್ಲಿ ನಿವ್ವಳ ಆದಾಯ (ನಿಮ್ಮ ವೆಚ್ಚದೊಂದಿಗೆ)',
     stage4_net_short: 'ನಿವ್ವಳ',
-    stage4_schemes_heading: 'ಸರ್ಕಾರಿ ರೈತ ಕಲ್ಯಾಣ ಯೋಜನೆಗಳು',
-    stage4_schemes_verify_tag: 'ಪರಿಶೀಲಿಸಬೇಕು',
-    stage4_label_category: 'ರೈತರ ಭೂಹಿಡುವಳಿ ವರ್ಗ',
+    stage4_schemes_heading: 'ಸರ್ಕಾರಿ ಯೋಜನೆಗಳು ಮತ್ತು ಬೆಳೆ ವಿಮೆ',
+    stage4_schemes_verify_tag: 'ಅಧಿಕೃತ ಪೋರ್ಟಲ್‌ಗಳು',
+    stage4_label_category: 'ರೈತರ ವರ್ಗ',
     stage4_cat_small: 'ಸಣ್ಣ ರೈತರು (1–2 ಹೆಕ್ಟೇರ್)',
-    stage4_cat_marginal: 'ಅತಿ ಸಣ್ಣ ರೈತರು (1 ಹೆಕ್ಟೇರ್‌ವರೆಗೆ)',
-    stage4_cat_other: 'ಇತರೆ / ಮಧ್ಯಮ / ದೊಡ್ಡ ರೈತರು',
-    stage4_schemes_disclaimer: 'ಯೋಜನೆಯ ನಿಯಮಗಳು, ಕೊನೆಯ ದಿನಾಂಕ ಮತ್ತು ಸಹಾಯಧನದ ಮೊತ್ತವು ಸರ್ಕಾರಿ ಅಧಿಸೂಚನೆಯಂತೆ ಬದಲಾಗುತ್ತವೆ. ಅಧಿಕೃತ ಪೋರ್ಟಲ್ ಅಥವಾ ಹತ್ತಿರದ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ (RSK) ದಲ್ಲಿ ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ.',
+    stage4_cat_marginal: 'ಅತಿ ಸಣ್ಣ ರೈತರು (< 1 ಹೆಕ್ಟೇರ್)',
+    stage4_cat_other: 'ಎಲ್ಲಾ ರೈತರು',
+    stage4_schemes_disclaimer: 'ಅರ್ಹತೆ ಮತ್ತು ಸಹಾಯಧನವನ್ನು ನಿಮ್ಮ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ (RSK) ಅಥವಾ ಅಧಿಕೃತ ಪೋರ್ಟಲ್‌ನಲ್ಲಿ ಖಚಿತಪಡಿಸಿ.',
     stage4_scheme_benefit_label: 'ಪ್ರಯೋಜನ:',
     stage4_scheme_elig_label: 'ಅರ್ಹತೆ:',
     stage4_scheme_docs_label: 'ಅಗತ್ಯ ದಾಖಲೆಗಳು:',
@@ -1412,31 +1782,31 @@ window.TRANSLATIONS = {
     stage4_scheme_items: {
       pm_kisan: {
         name: 'PM-KISAN (ಪ್ರಧಾನ ಮಂತ್ರಿ ಕಿಸಾನ್ ಸಮ್ಮಾನ್ ನಿಧಿ)',
-        benefit: 'ಪರಿಶೀಲಿಸಬೇಕು: ಅಧಿಕೃತ ಪೋರ್ಟಲ್‌ನಲ್ಲಿ ಪ್ರಕಟಿಸಿದಂತೆ ವಾರ್ಷಿಕ ಆರ್ಥಿಕ ನೆರವು ಕಂತುಗಳು.',
-        eligibility: 'ಪರಿಶೀಲಿಸಬೇಕು: ರಾಜ್ಯದ ಭೂ ದಾಖಲೆಗಳು ಮತ್ತು e-KYC ಪ್ರಕಾರ ಭೂಹಿಡುವಳಿ ಹೊಂದಿರುವ ರೈತ ಕುಟುಂಬಗಳು.',
-        documents: ['ಆಧಾರ್ ಕಾರ್ಡ್ (ಪರಿಶೀಲಿಸಬೇಕು)', 'ಪಹಣಿ / RTC (ಪರಿಶೀಲಿಸಬೇಕು)', 'ಆಧಾರ್ ಜೋಡಿತ ಬ್ಯಾಂಕ್ ಪಾಸ್‌ಬುಕ್ (ಪರಿಶೀಲಿಸಬೇಕು)'],
-        howToApply: 'ಪರಿಶೀಲಿಸಬೇಕು: ಅಧಿಕೃತ PM-KISAN ಪೋರ್ಟಲ್, CSC ಅಥವಾ ಸ್ಥಳೀಯ ಕಂದಾಯ/ಕೃಷಿ ಕಚೇರಿಯಲ್ಲಿ ಸ್ಥಿತಿ ಪರಿಶೀಲಿಸಿ ಅಥವಾ ಅರ್ಜಿ ಸಲ್ಲಿಸಿ.'
+        benefit: 'ಅರ್ಹ ರೈತ ಕುಟುಂಬಗಳಿಗೆ ಮೂರು ₹2,000 ಕಂತುಗಳಲ್ಲಿ ವರ್ಷಕ್ಕೆ ₹6,000 ಆದಾಯ ನೆರವು.',
+        eligibility: 'ರಾಜ್ಯದ ಭೂ ದಾಖಲೆಗಳು ಮತ್ತು e-KYC ಪ್ರಕಾರ ಕೃಷಿ ಭೂಮಿ ಹೊಂದಿರುವ ರೈತ ಕುಟುಂಬಗಳು.',
+        documents: ['ಆಧಾರ್ ಕಾರ್ಡ್ (e-KYC)', 'ಪಹಣಿ / RTC', 'ಆಧಾರ್ ಜೋಡಿತ ಬ್ಯಾಂಕ್ ಪಾಸ್‌ಬುಕ್'],
+        howToApply: 'pmkisan.gov.in, CSC ಅಥವಾ ಸ್ಥಳೀಯ ಕಂದಾಯ/ಕೃಷಿ ಕಚೇರಿಯಲ್ಲಿ ನೋಂದಣಿ ಅಥವಾ ಕಂತಿನ ಸ್ಥಿತಿ ಪರಿಶೀಲಿಸಿ.'
       },
       pmfby: {
         name: 'PMFBY (ಪ್ರಧಾನ ಮಂತ್ರಿ ಫಸಲ್ ಬಿಮಾ ಯೋಜನೆ)',
-        benefit: 'ಪರಿಶೀಲಿಸಬೇಕು: ಅಧಿಸೂಚಿತ ಬೆಳೆಗಳು ಮತ್ತು ವಿಮಾ ಘಟಕಗಳಿಗೆ ಬೆಳೆ ನಷ್ಟ ವಿಮಾ ರಕ್ಷಣೆ.',
-        eligibility: 'ಪರಿಶೀಲಿಸಬೇಕು: ಕೊನೆಯ ದಿನಾಂಕದೊಳಗೆ ಅಧಿಸೂಚಿತ ಹೋಬಳಿ/ತಾಲೂಕಿನಲ್ಲಿ ಅಧಿಸೂಚಿತ ಬೆಳೆ ಬೆಳೆಯುವ ರೈತರು.',
-        documents: ['ಆಧಾರ್ ಕಾರ್ಡ್ (ಪರಿಶೀಲಿಸಬೇಕು)', 'ಬಿತ್ತನೆ ದೃಢೀಕರಣ / RTC (ಪರಿಶೀಲಿಸಬೇಕು)', 'ಬ್ಯಾಂಕ್ ಖಾತೆ ವಿವರ (ಪರಿಶೀಲಿಸಬೇಕು)'],
-        howToApply: 'ಪರಿಶೀಲಿಸಬೇಕು: ಹಂಗಾಮಿನ ಕೊನೆಯ ದಿನಾಂಕದೊಳಗೆ PMFBY ಪೋರ್ಟಲ್, ಬ್ಯಾಂಕ್ ಶಾಖೆ ಅಥವಾ CSC ಮೂಲಕ ನೋಂದಾಯಿಸಿ.'
+        benefit: 'ಬಿತ್ತನೆ ವೈಫಲ್ಯ, ಬೆಳೆ ಹಾನಿ ಮತ್ತು ಕಟಾವು ನಂತರದ ಪ್ರಕೃತಿ ವಿಕೋಪಗಳಿಗೆ ಬೆಳೆ ವಿಮಾ ರಕ್ಷಣೆ.',
+        eligibility: 'ಕೊನೆಯ ದಿನಾಂಕದೊಳಗೆ ಅಧಿಸೂಚಿತ ಹೋಬಳಿ/ತಾಲೂಕಿನಲ್ಲಿ ಅಧಿಸೂಚಿತ ಬೆಳೆ ಬೆಳೆಯುವ ರೈತರು.',
+        documents: ['ಆಧಾರ್ ಕಾರ್ಡ್', 'ಬಿತ್ತನೆ ಪ್ರಮಾಣಪತ್ರ / RTC', 'ಬ್ಯಾಂಕ್ ಖಾತೆ ವಿವರ'],
+        howToApply: 'ಮುಂಗಾರು/ಹಿಂಗಾರು ಕೊನೆಯ ದಿನಾಂಕದೊಳಗೆ pmfby.gov.in, ಬ್ಯಾಂಕ್ ಶಾಖೆ ಅಥವಾ CSC ಮೂಲಕ ನೋಂದಾಯಿಸಿ.'
       },
       soil_health_card: {
         name: 'ಮಣ್ಣಿನ ಆರೋಗ್ಯ ಕಾರ್ಡ್ ಯೋಜನೆ (Soil Health Card)',
-        benefit: 'ಪರಿಶೀಲಿಸಬೇಕು: ಕೃಷಿ ಭೂಮಿಯ ಮಣ್ಣು ಪರೀಕ್ಷೆ ಮತ್ತು ಪೋಷಕಾಂಶ ಸ್ಥಿತಿ ವರದಿ.',
-        eligibility: 'ಪರಿಶೀಲಿಸಬೇಕು: ರಾಜ್ಯ ಕೃಷಿ ಇಲಾಖೆ ಅಥವಾ KVK ಕೇಂದ್ರಗಳ ಮೂಲಕ ಮಣ್ಣಿನ ಮಾದರಿ ನೀಡುವ ರೈತರು.',
-        documents: ['ರೈತ ID / ಆಧಾರ್ (ಪರಿಶೀಲಿಸಬೇಕು)', 'ಸರ್ವೆ ನಂಬರ್ ವಿವರ (ಪರಿಶೀಲಿಸಬೇಕು)'],
-        howToApply: 'ಪರಿಶೀಲಿಸಬೇಕು: ಹತ್ತಿರದ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ (RSK), KVK ಅಥವಾ ಜಿಲ್ಲಾ ಮಣ್ಣು ಪರೀಕ್ಷಾ ಪ್ರಯೋಗಾಲಯವನ್ನು ಸಂಪರ್ಕಿಸಿ.'
+        benefit: 'ಉಚಿತ ಪ್ರಯೋಗಾಲಯ ಮಣ್ಣು ಪರೀಕ್ಷೆ (pH, OC, N, P, K ಮತ್ತು ಸೂಕ್ಷ್ಮ ಪೋಷಕಾಂಶಗಳು) ಹಾಗೂ ಬೆಳೆವಾರು ಸಲಹೆ.',
+        eligibility: 'ರಾಜ್ಯ ಕೃಷಿ ಕಚೇರಿ ಅಥವಾ KVK ಕೇಂದ್ರಗಳ ಮೂಲಕ ಮಣ್ಣಿನ ಮಾದರಿ ನೀಡುವ ಎಲ್ಲಾ ರೈತರು.',
+        documents: ['ರೈತ ID / ಆಧಾರ್', 'ಸರ್ವೆ / ಜಮೀನಿನ ವಿವರ'],
+        howToApply: 'ಹತ್ತಿರದ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ (RSK), KVK ಅಥವಾ ಮಣ್ಣು ಪರೀಕ್ಷಾ ಪ್ರಯೋಗಾಲಯದಲ್ಲಿ ಮಾದರಿ ನೀಡಿ.'
       },
       karnataka_raitamitra: {
-        name: 'ಕರ್ನಾಟಕ ರೈತ ಕಲ್ಯಾಣ ಮತ್ತು ಕೃಷಿ ಭಾಗ್ಯ / ರೈತ ಮಿತ್ರ ಯೋಜನೆಗಳು',
-        benefit: 'ಪರಿಶೀಲಿಸಬೇಕು: ಹಂಗಾಮಿನಂತೆ ಅಧಿಸೂಚಿತ ಬೀಜ, ಸೂಕ್ಷ್ಮ ನೀರಾವರಿ ಮತ್ತು ಕೃಷಿ ಹೊಂಡ ಸಹಾಯಧನ.',
-        eligibility: 'ಪರಿಶೀಲಿಸಬೇಕು: FRUITS ಪೋರ್ಟಲ್‌ನಲ್ಲಿ ಮಾನ್ಯ FID ಯೊಂದಿಗೆ ನೋಂದಾಯಿತ ಕರ್ನಾಟಕದ ರೈತರು.',
-        documents: ['FRUITS ರೈತ ID (ಪರಿಶೀಲಿಸಬೇಕು)', 'RTC / ಪಹಣಿ (ಪರಿಶೀಲಿಸಬೇಕು)', 'ಆಧಾರ್ ಮತ್ತು ಬ್ಯಾಂಕ್ ವಿವರ (ಪರಿಶೀಲಿಸಬೇಕು)'],
-        howToApply: 'ಪರಿಶೀಲಿಸಬೇಕು: ಸ್ಥಳೀಯ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ (RSK) ಅಥವಾ ಅಧಿಕೃತ ರೈತ ಮಿತ್ರ ಪೋರ್ಟಲ್ ಮೂಲಕ ಅರ್ಜಿ ಸಲ್ಲಿಸಿ.'
+        name: 'ಕರ್ನಾಟಕ ರೈತ ಮಿತ್ರ / ಕೃಷಿ ಭಾಗ್ಯ ಮತ್ತು FRUITS ಯೋಜನೆಗಳು',
+        benefit: 'ಪ್ರಮಾಣೀಕೃತ ಬೀಜಗಳು, ಹನಿ/ತುಂತುರು ನೀರಾವರಿ, ಕೃಷಿ ಹೊಂಡ ಮತ್ತು ಯಂತ್ರೋಪಕರಣಗಳಿಗೆ ರಾಜ್ಯ ಸಹಾಯಧನ.',
+        eligibility: 'FRUITS ಪೋರ್ಟಲ್‌ನಲ್ಲಿ ಮಾನ್ಯ ರೈತ ID (FID) ಯೊಂದಿಗೆ ನೋಂದಾಯಿತ ಕರ್ನಾಟಕದ ರೈತರು.',
+        documents: ['FRUITS ರೈತ ID (FID)', 'RTC / ಪಹಣಿ', 'ಆಧಾರ್ ಮತ್ತು ಬ್ಯಾಂಕ್ ಪಾಸ್‌ಬುಕ್'],
+        howToApply: 'ಸ್ಥಳೀಯ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ (RSK) ಅಥವಾ raitamitra.karnataka.gov.in ಮೂಲಕ ಅರ್ಜಿ ಸಲ್ಲಿಸಿ.'
       }
     },
     stage4_speech_net_tpl: '{qty} ಕ್ವಿಂಟಾಲ್‌ಗೆ ಒಟ್ಟು ಮಾರಾಟ {gross}, ವೆಚ್ಚ {costs} ಮತ್ತು ನಿವ್ವಳ ಆದಾಯ {net}.',
@@ -1472,9 +1842,9 @@ window.TRANSLATIONS = {
     voice_ans_weather_tpl: '{loc} ಹವಾಮಾನ: ಈಗ {temp}°C, 7 ದಿನಗಳ ಮಿತಿ {minT}° – {maxT}°C, ನಿರೀಕ್ಷಿತ ಮಳೆ {rain} ಮಿ.ಮೀ. (ಸಾಧ್ಯತೆ {prob}).',
     voice_ans_weather_unavail: 'ಈಗ ನೇರ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ. ಇಂಟರ್ನೆಟ್ ಅಥವಾ ಹವಾಮಾನ ವಿಭಾಗ ಪರಿಶೀಲಿಸಿ.',
     voice_ans_price_live_tpl: '{crop} ({market}, {date}) ಇತ್ತೀಚಿನ ಮಾದರಿ ದರ: {modal}/ಕ್ವಿಂಟಾಲ್. ಸರ್ಕಾರಿ MSP: {msp}.',
-    voice_ans_price_unavail_tpl: '{crop} ಬೆಳೆಗೆ ದೈನಂದಿನ ಮಂಡಿ ದರ ಈಗ ಲಭ್ಯವಿಲ್ಲ (API ಕೀ ಅಗತ್ಯವಿದೆ). ಸರ್ಕಾರಿ MSP / FRP: {msp}.',
+    voice_ans_price_unavail_tpl: '{crop} ಬೆಳೆಗೆ ದೈನಂದಿನ ಮಂಡಿ ದರ ಈಗ ಲಭ್ಯವಿಲ್ಲ. ಸರ್ಕಾರಿ MSP / FRP: {msp}.',
     voice_ans_harvest_guide: 'ಕಟಾವಿಗೆ ಮುನ್ನ ವಿಭಾಗ ತೆರೆಯಲಾಗಿದೆ. ಅಂದಾಜು ಕಟಾವು ಸಮಯ, 7 ದಿನಗಳ ಒಣ ಹವಾಮಾನ, ಬಲಿಯುವ ಲಕ್ಷಣ ಮತ್ತು ಹತ್ತಿರದ APMC ದರ ಪರಿಶೀಲಿಸಿ.',
-    voice_ans_schemes_guide: 'ಕಟಾವಿನ ನಂತರ ವಿಭಾಗ ತೆರೆಯಲಾಗಿದೆ. ಸಾಗಾಣಿಕೆ ಮತ್ತು ಶುಲ್ಕ ಕಳೆದ ನಿವ್ವಳ ಆದಾಯವನ್ನು ಲೆಕ್ಕಹಾಕಿ ಮತ್ತು ಪರಿಶೀಲಿಸಬೇಕಾದ ರೈತ ಯೋಜನೆಗಳನ್ನು ನೋಡಿ.',
+    voice_ans_schemes_guide: 'ಕಟಾವಿನ ನಂತರ ವಿಭಾಗ ತೆರೆಯಲಾಗಿದೆ. ಸಾಗಾಣಿಕೆ ಮತ್ತು ಶುಲ್ಕ ಕಳೆದ ನಿವ್ವಳ ಆದಾಯವನ್ನು ಲೆಕ್ಕಹಾಕಿ ಮತ್ತು ಅಧಿಕೃತ ರೈತ ಯೋಜನೆಗಳನ್ನು ನೋಡಿ.',
 
     crops: {
       rice: {
@@ -1570,6 +1940,7 @@ window.TRANSLATIONS = {
     brand_name: 'AgroGuide',
     brand_tagline_short: 'बीज से बाज़ार तक',
     nav_home: 'होम',
+    nav_my_farm: 'मेरा खेत',
     nav_stage_before: '1. बुवाई से पहले',
     nav_stage_during: '2. फसल के दौरान',
     nav_stage_before_harvest: '3. कटाई से पहले',
@@ -1579,13 +1950,13 @@ window.TRANSLATIONS = {
     lang_select_aria: 'भाषा चुनें',
 
     hero_eyebrow: 'AgroGuide – बीज से बाज़ार तक',
-    hero_headline: 'अपनी ज़मीन के लिए सही फसल उगाएँ',
-    hero_subtitle: 'छोटे और सीमांत किसानों के लिए फसल, मौसम और मंडी मार्गदर्शन — ऑफ़लाइन भी चलता है।',
-    hero_btn_find: '1. बुवाई से पहले',
-    hero_btn_dashboard: 'खेत डैशबोर्ड',
+    hero_headline: 'आपकी मेहनत एक बेहतर फसल की हकदार है।',
+    hero_subtitle: 'किसानों को बेहतर निर्णय लेने में मदद करने के लिए स्मार्ट फसल सिफारिशें और व्यावहारिक खेती मार्गदर्शन।',
+    hero_btn_find: 'फसल चुनें',
+    hero_btn_dashboard: 'मेरा खेत',
 
     dash_heading: 'खेत डैशबोर्ड',
-    dash_subtitle: 'आपके सहेजे गए खेत का सारांश, स्थानीय स्थिति और खेती के 4 चरण।',
+    dash_subtitle: 'सहेजे गए खेत का सारांश, मौसम और खेती के 4 चरण।',
     dash_listen_btn: 'सुनें',
     dash_speech_tpl: '{district}, {state}, {acres} एकड़ खेत का सारांश। {weather}। {market}।',
     dash_farm_label: 'मेरा खेत',
@@ -1600,7 +1971,7 @@ window.TRANSLATIONS = {
     dash_alerts_none: 'अगले 7 दिनों में कोई गंभीर मौसम चेतावनी नहीं है। बुवाई से पहले नमी जांच लें।',
 
     weather_heading: 'मौसम और बुवाई सलाहकार',
-    weather_desc: 'आपके जिले या गाँव के लिए 7 दिन का मौसम और आसान बुवाई मार्गदर्शन।',
+    weather_desc: 'आपके जिले या गाँव के लिए 7 दिन का मौसम और बुवाई सलाह।',
     weather_location_label: 'मौसम स्थान:',
     weather_location_note: 'जिला केंद्र का मौसम आपके खेत से थोड़ा अलग हो सकता है। ज़रूरत हो तो अपना गाँव या कस्बा लिखें।',
     weather_village_placeholder: 'गाँव या कस्बे का नाम लिखें (जैसे: Maddur)',
@@ -1749,7 +2120,9 @@ window.TRANSLATIONS = {
     source_chip_market_live: 'Agmarknet · रिपोर्ट',
     dash_market_live_tpl: '{crop}: {market} में मॉडल भाव {price}/क्विंटल ({date})।',
     results_rules_note: 'उपयुक्तता-प्रथम नियम: 55% से कम उपयुक्त फसलें ऊँचे भाव होने पर भी बाहर रखी जाती हैं। कीमत जोखिम के लिए कटाई माह के कम से कम 3 साल का डेटा चाहिए (CV < 10% कम, 10–20% मध्यम, > 20% अधिक)।',
-    market_unavailable_notice: 'दैनिक APMC और पुराने भाव सर्वर अभी उपलब्ध नहीं हैं या मार्केट बैकएंड पर API कुंजी आवश्यक है। कोई नकली भाव नहीं दिखाए गए हैं; सत्यापित सरकारी MSP नीचे दिए गए हैं।',
+    scoring_how_title: 'यह सिफारिश कैसे निकाली जाती है?',
+    scoring_how_desc: 'प्रत्येक फसल को 100 अंकों पर परखा जाता है: मिट्टी मेल (30 अंक), मौसम मेल (30 अंक), वार्षिक बारिश (25 अंक), और पानी की उपलब्धता (15 अंक)। 55% से कम अंक वाली फसलें हटा दी जाती हैं ताकि ऊँचे भाव के कारण गलत फसल न चुनी जाए।',
+    market_unavailable_notice: 'सत्यापित लाइव APMC मंडी भाव अभी उपलब्ध नहीं हैं। सरकारी MSP दरें दिखाई जा रही हैं।',
     market_cached_notice: '{date} को सहेजे गए मंडी भाव दिखाए जा रहे हैं। बाज़ार भाव अब बदल सकते हैं।',
     mandi_section_title: 'मंडी भाव और सरकारी MSP',
     label_modal_price: 'मॉडल भाव:',
@@ -1762,15 +2135,20 @@ window.TRANSLATIONS = {
     msp_none_crop: 'कोई सरकारी MSP नहीं (जल्दी खराब होने वाली फसल)',
     mandi_board_eyebrow: 'एपीएमसी मंडी बोर्ड',
     mandi_board_heading: 'दैनिक एपीएमसी मंडी भाव और बाज़ार तुलना',
-    mandi_board_desc: 'कोई भी फसल खोजें, जिला चुनें (मंड्या और नजदीकी कर्नाटक मंडियां प्राथमिकता में) और ₹/क्विंटल भाव की तुलना करें।',
+    mandi_board_desc: 'राज्य, जिला, फसल और एपीएमसी मंडी चुनें और ₹/क्विंटल में भाव देखें।',
     mandi_label_crop: 'फसल / जिंस खोजें',
-    mandi_label_district: 'जिला (कर्नाटक प्राथमिकता)',
+    mandi_crop_placeholder: 'जैसे: रागी, धान, मक्का, टमाटर',
+    mandi_label_state: 'राज्य',
+    mandi_all_states: 'सभी राज्य',
+    mandi_label_district: 'जिला',
     mandi_label_market: 'एपीएमसी मंडी',
-    mandi_all_districts: 'सभी कर्नाटक जिले (नजदीकी तुलना)',
+    mandi_all_districts: 'सभी जिले',
     mandi_all_markets: 'सभी मंडियां',
     mandi_btn_search: 'भाव देखें',
     mandi_btn_compare: 'नजदीकी मंडियों की तुलना करें',
+    mandi_btn_retry: 'फिर से कोशिश करें',
     mandi_msp_badge: 'सरकारी MSP / FRP (मंडी भाव नहीं)',
+    mandi_msp_explain: 'MSP पात्र फसलों के लिए सरकार द्वारा घोषित न्यूनतम समर्थन मूल्य है; APMC मॉडल भाव मंडी में दर्ज बाज़ार मूल्य है और इन्हें एक-दूसरे के विकल्प के रूप में नहीं लेना चाहिए।',
     mandi_col_commodity: 'फसल',
     mandi_col_market: 'एपीएमसी मंडी',
     mandi_col_district: 'जिला',
@@ -1780,16 +2158,42 @@ window.TRANSLATIONS = {
     mandi_col_max: 'अधिकतम (₹/क्विं)',
     mandi_col_modal: 'मॉडल (₹/क्विं)',
     mandi_col_source: 'डेटा स्रोत',
-    mandi_loading_banner: '{crop} के लिए आधिकारिक Agmarknet और CEDA मंडी भाव जांचे जा रहे हैं...',
+    mandi_loading_banner: '{crop} के लिए आधिकारिक Agmarknet और सहेजे गए मंडी भाव जांचे जा रहे हैं...',
     mandi_delayed_banner: 'आज के मंडी भाव अभी दर्ज नहीं हुए हैं। {date} का नवीनतम उपलब्ध डेटा दिखाया जा रहा है (देरी से डेटा)।',
     mandi_no_records_banner: '{loc} में {crop} के लिए कोई मंडी रिकॉर्ड नहीं मिला। "नजदीकी मंडियों की तुलना करें" आज़माएं।',
-    mandi_unavailable_banner: 'मंडी भाव उपलब्ध नहीं: {reason} कोई नकली भाव नहीं दिखाया गया है।',
+    mandi_unavailable_banner: 'सत्यापित मंडी भाव अभी उपलब्ध नहीं हैं। कृपया थोड़ी देर बाद फिर से कोशिश करें।',
     mandi_compare_highest: 'अधिकतम मॉडल भाव',
     mandi_compare_lowest: 'न्यूनतम मॉडल भाव',
     mandi_compare_spread: 'मंडी भाव अंतर',
+    mandi_apmc_count_tpl: '{count} मंडियाँ',
+    mandi_avg_label: 'औसत',
+    unit_per_qtl: '/क्विंटल',
     mandi_trend_heading: 'पिछला भाव रुझान',
+    mandi_hist_from_label: 'शुरुआती तारीख',
+    mandi_hist_to_label: 'अंतिम तारीख',
+    mandi_hist_apply_btn: 'रुझान अपडेट करें',
+    mandi_hist_reset_btn: 'तारीख रीसेट करें',
     mandi_trend_note_ok: 'मासिक मॉडल भाव रुझान ({start} → {end}, {count} महीने)।',
-    mandi_trend_note_insufficient: 'भाव रुझान चार्ट के लिए कम से कम 3 महीने का CEDA पिछला डेटा चाहिए। {reason}',
+    mandi_trend_note_insufficient: 'भाव रुझान चार्ट के लिए कम से कम 3 महीने का पिछला मंडी डेटा चाहिए। {reason}',
+    admin_upload_open_btn: 'आधिकारिक CSV अपलोड',
+    admin_dialog_title: 'आधिकारिक APMC CSV अपलोड',
+    admin_dialog_desc: 'बाहरी पोर्टल न चलने पर भी किसानों को सही भाव दिखाने के लिए आधिकारिक AGMARKNET, data.gov.in या e-NAM की CSV फ़ाइल अपलोड करें।',
+    admin_setup_intro: 'आधिकारिक CSV अपलोड चालू करने के लिए इस सर्वर हेतु कम से कम 6 अक्षरों का एडमिन पासकोड सेट करें।',
+    admin_passcode_label: 'एडमिन पासकोड',
+    admin_setup_btn: 'पासकोड सहेजें और खोलें',
+    admin_login_btn: 'साइन इन करें',
+    admin_source_label: 'आधिकारिक डेटा स्रोत',
+    admin_file_label: 'CSV फ़ाइल चुनें (₹/क्विंटल रिकॉर्ड)',
+    admin_upload_submit: 'अपलोड करें और प्रकाशित करें',
+    admin_clear_btn: 'सहेजा डेटा मिटाएं',
+    admin_clear_confirm_btn: 'सभी रिकॉर्ड मिटाने की पुष्टि करें',
+    admin_logout_btn: 'एडमिन लॉक करें',
+    admin_records_count_tpl: '{count} आधिकारिक रिकॉर्ड सहेजे गए हैं (ताज़ा रिपोर्ट: {date})।',
+    admin_no_records: 'अभी कोई आधिकारिक CSV रिकॉर्ड अपलोड नहीं किया गया है।',
+    admin_upload_success_tpl: '{accepted} रिकॉर्ड प्रकाशित किए गए (ताज़ा रिपोर्ट: {date})। मंडी बोर्ड अपडेट हो गया।',
+    admin_upload_error: 'CSV अपलोड नहीं हो सका। फ़ाइल का फॉर्मेट और पासकोड जांचें।',
+    admin_cleared_msg: 'अपलोड किए गए सभी आधिकारिक मंडी रिकॉर्ड हटा दिए गए हैं।',
+    admin_auth_required: 'आधिकारिक CSV डेटा अपलोड करने या हटाने के लिए एडमिन पासकोड से साइन इन करें।',
     label_harvest_month: 'अनुमानित कटाई:',
     harvest_history_title: 'पुराना भाव रुझान और कटाई अनुमान',
     label_hist_avg: 'पुराना औसत:',
@@ -1801,7 +2205,7 @@ window.TRANSLATIONS = {
     estimate_method_yoy: 'विधि: कटाई माह के औसत में सालाना रुझान समायोजन ({period})',
     estimate_method_recent: 'विधि: कटाई माह के औसत में हालिया रुझान समायोजन ({period})',
     estimate_method_mean: 'विधि: कई वर्षों के कटाई माह का औसत ({period})',
-    estimate_insufficient: 'कटाई भाव का विश्वसनीय अनुमान लगाने के लिए पर्याप्त मासिक CEDA डेटा नहीं है।',
+    estimate_insufficient: 'कटाई भाव का विश्वसनीय अनुमान लगाने के लिए पर्याप्त मासिक भाव इतिहास नहीं है।',
     risk_label: 'कीमत जोखिम:',
     risk_low: 'कम जोखिम (CV {cv}%)',
     risk_medium: 'मध्यम जोखिम (CV {cv}%)',
@@ -1854,12 +2258,26 @@ window.TRANSLATIONS = {
     results_heading: 'शीर्ष 3 उपयुक्त फसलें',
     results_summary_default: 'मिट्टी, मौसम, बारिश और पानी के आधार पर। सुनने के लिए "सुनें" दबाएं।',
     results_summary_tpl: '{soil}, {season}, {rainfall} {unit} वर्षा और {water} पानी के लिए शीर्ष 3 फसलें ({acres} एकड़, {district})।',
-    rank_best: '★ #1 सर्वश्रेष्ठ विकल्प',
-    rank_other: '#{rank} विकल्प',
-    label_suitability: 'उपयुक्तता स्कोर',
-    match_suffix: '{score}% मेल',
+    rank_best: '★ #1 सर्वश्रेष्ठ फसल सिफारिश',
+    rank_other: '#{rank} उपयुक्त फसल',
+    label_suitability: 'उपयुक्तता',
+    match_suffix: '{score}% उपयुक्त',
     label_duration: 'फसल अवधि:',
-    label_tip: 'किसान सलाह:',
+    result_water_label: 'पानी की जरूरत:',
+    result_reasons_heading: 'यह आपके खेत के लिए क्यों उपयुक्त है',
+    result_considerations_label: 'ध्यान रखने योग्य मुख्य बातें:',
+    result_quick_intel_toggle: 'मंडी भाव, कटाई रुझान व लाभ अनुमान',
+    result_reason_soil_fit: 'आपकी {soil} से सीधे मेल खाती है।',
+    result_reason_soil_alt: '{soils} के लिए अधिक उपयुक्त (खेत की निकासी व जैविक खाद पर ध्यान दें)।',
+    result_reason_season_fit: '{season} के मौसम के लिए बहुत अनुकूल है।',
+    result_reason_season_alt: 'आमतौर पर {seasons} में उगाई जाती है।',
+    result_reason_rain_fit: 'आपकी {rainfall} {unit} बारिश इसकी आदर्श सीमा ({min}–{max} {unit}) में है।',
+    result_reason_rain_low: '{min}–{max} {unit} वर्षा चाहिए ({rainfall} {unit} बारिश में अतिरिक्त सिंचाई दें)।',
+    result_reason_rain_high: '{min}–{max} {unit} वर्षा उपयुक्त ({max} {unit} से अधिक बारिश में जल निकासी रखें)।',
+    result_reason_water_fit: 'आपकी {water} पानी उपलब्धता से मेल खाती है।',
+    result_reason_water_alt: '{cropWater} पानी की जरूरत है (आपका स्रोत: {water})।',
+    label_tip: 'मुख्य खेती सलाह:',
+    result_next_step_label: 'अगला कदम:',
     btn_listen: 'सुनें',
     btn_listening: 'बोल रहा है...',
     btn_view_crop_guide: 'फसल गाइड देखें',
@@ -1956,7 +2374,7 @@ window.TRANSLATIONS = {
 
     stage2_eyebrow: '2. खेती के दौरान',
     stage2_heading: 'फसल बढ़वार, सिंचाई और पत्तियों की देखभाल',
-    stage2_intro: 'बुवाई की तारीख से फसल के दिन देखें, बारिश के पूर्वानुमान के अनुसार सिंचाई बदलें और पत्तियों के लक्षण सुरक्षित रूप से जांचें।',
+    stage2_intro: 'फसल के दिन, सिंचाई योजना और पत्तियों के लक्षण देखें।',
     stage2_label_crop: 'लगी हुई फसल',
     stage2_hint_crop: 'आपकी सबसे उपयुक्त फसल चुनी गई है, या अपनी बोई गई फसल चुनें।',
     stage2_label_sowing_date: 'बुवाई की तारीख',
@@ -1971,9 +2389,142 @@ window.TRANSLATIONS = {
     stage2_phase_between_tpl: 'अगला चरण: {stage} (दिन {day} से)',
     stage2_cal_heading: 'फसल बढ़वार कैलेंडर',
     stage2_cal_disclaimer: 'यह शुरुआती उदाहरण कैलेंडर है — किस्म और बारिश के अनुसार दिन बदलते हैं। स्थानीय KVK से जांचें।',
-    stage2_cal_tag_crop: 'नमूना · {crop}',
-    stage2_cal_tag_generic: 'नमूना · सामान्य कैलेंडर',
+    stage2_cal_tag_crop: 'शुरुआती गाइड · {crop}',
+    stage2_cal_tag_generic: 'शुरुआती गाइड · सामान्य समयरेखा',
     stage2_cal_progress_tpl: 'फसल अवधि: {pct}% पूरी',
+    stage2_sowing_period_label: 'बुवाई:',
+    stage2_harvest_period_label: 'कटाई समय:',
+    stage2_cal_activities_label: 'मुख्य काम:',
+    stage2_cal_precautions_label: 'सावधानी:',
+    calendar_stage_guides: {
+      default: {
+        land_preparation: { title: 'खेत तैयारी और मेड़बंदी', work: 'गहरी जुताई करें, गोबर की खाद मिलाएँ, खेत समतल करें और मेड़ साफ रखें।', caution: 'गीली और भारी चिकनी मिट्टी में जुताई न करें।' },
+        sowing: { title: 'बीज चुनाव और बुवाई', work: 'प्रमाणित बीज चुनें, सलाह होने पर बीजोपचार करें और सही दूरी पर बोएँ।', caution: 'पपड़ी जमने वाली मिट्टी में 3–5 सेमी से अधिक गहराई में न बोएँ।' },
+        growth_monitoring: { title: 'निराई-गुड़ाई और बढ़वार जांच', work: '20–30 दिन में निराई-गुड़ाई करें और पौधों की संख्या जांचें।', caution: 'बादल और बारिश के मौसम में अतिरिक्त यूरिया डालने से बचें।' },
+        flowering: { title: 'फूल अवस्था और नमी देखभाल', work: 'फूल और दाने बनते समय जलभराव के बिना जड़ क्षेत्र में नमी बनाए रखें।', caution: 'दोपहर की तेज़ धूप में छिड़काव न करें; सप्ताह में एक बार पत्तियों के नीचे देखें।' },
+        harvest: { title: 'पकाई जांच और कटाई', work: 'खेत के कई हिस्सों में दाना कड़ा होने पर सूखे मौसम में काटें और धूप में सुखाएँ।', caution: 'गर्म या गीली उपज को हवाबंद बोरियों में कभी न भरें।' }
+      },
+      rice: {
+        land_preparation: { title: 'नर्सरी और लेव (पडलिंग) तैयारी', work: 'उठी हुई नर्सरी मड़ियाँ बनाएँ और मुख्य खेत में समतल लेव करें।', caution: 'मेड़ों की जांच करें ताकि पानी बाहर न रिसे।' },
+        sowing: { title: 'रोपाई / बुवाई', work: '21–25 दिन की पौध की 2–3 सेमी गहराई पर उथली रोपाई करें।', caution: 'गहरी रोपाई से कल्ले निकलने में देरी होती है।' },
+        growth_monitoring: { title: 'कल्ले निकलना और खरपतवार नियंत्रण', work: '2–5 सेमी पानी रखें और 20 व 40 दिन पर निराई करें।', caution: 'घने पौधों में पत्ती लपेटक और तना छेदक कीट पर नजर रखें।' },
+        flowering: { title: 'बाली निकलना और दूधिया अवस्था', work: 'बाली निकलने से दूधिया अवस्था तक लगातार हल्की नमी बनाए रखें।', caution: 'फूल के समय खेत सूखने से दाने खाली रह जाते हैं।' },
+        harvest: { title: 'पानी निकालें और कटाई करें', work: 'कटाई से 7–10 दिन पहले पानी निकालें; 80–85% दाने सुनहरे होने पर काटें।', caution: 'भंडारण से पहले धान को 14% नमी से नीचे सुखाएँ।' }
+      },
+      ragi: {
+        land_preparation: { title: 'भुरभुरी जुताई', work: 'दो बार जुताई करें और नमी रोकने के लिए प्रति एकड़ 4–5 टन गोबर की खाद मिलाएँ।', caution: 'समान अंकुरण के लिए बड़े ढेले तोड़ दें।' },
+        sowing: { title: 'सीधी बुवाई या रोपाई', work: '22–30 सेमी की कतारों में बुवाई करें या 3 सप्ताह की पौध रोपें।', caution: 'पौधों को बहुत घना न रखें; समय पर विरलीकरण करें।' },
+        growth_monitoring: { title: 'अंतर-खेती और विरलीकरण', work: '20–25 दिन में कतारों के बीच कुदाली/कोल्पा चलाकर खरपतवार हटाएँ।', caution: 'बारिश का पानी रोकने के लिए छोटी नालियाँ बनाएँ।' },
+        flowering: { title: 'बाली निकलना और दाना भराव', work: 'फूल अवस्था में 15 दिन से अधिक सूखा पड़े तो एक हल्की सिंचाई दें।', caution: 'नमी वाली फुहार के बाद नेक ब्लास्ट रोग की जांच करें।' },
+        harvest: { title: 'पकी बालियाँ काटें और सुखाएँ', work: 'सूखे मौसम में भूरी पकी बालियाँ काटें और धूप में अच्छी तरह सुखाएँ।', caution: 'मड़ाई के बाद दाने को साफ तिरपाल पर सुखाएँ।' }
+      },
+      wheat: {
+        land_preparation: { title: 'समतलीकरण और पलेवा नमी', work: 'खेत समतल करें और अच्छी बची हुई नमी या हल्के पलेवा के बाद बुवाई करें।', caution: 'बहुत सूखे और ढेलेदार खेत में बुवाई न करें।' },
+        sowing: { title: 'कतार में बुवाई', work: '20–22 सेमी दूरी की कतारों में 4–5 सेमी गहराई पर बीज डालें।', caution: 'पछेती गर्मी से बचने के लिए नवंबर में समय पर बुवाई करें।' },
+        growth_monitoring: { title: 'CRI अवस्था और निराई', work: 'बुवाई के करीब 21 दिन पर (मुख्य जड़ निकलने पर) पहली सिंचाई और निराई करें।', caution: '21 दिन वाली पहली सिंचाई कभी न छोड़ें।' },
+        flowering: { title: 'बाली आना और दाना भरना', work: 'गभोट और दूधिया अवस्था में मिट्टी में समान नमी रखें।', caution: 'तेज़ हवा चलते समय फसल गिरने से बचाने के लिए सिंचाई टालें।' },
+        harvest: { title: 'सुनहरी फसल की कटाई', work: 'डंठल सुनहरे होने और नाखून से दबाने पर दाना सख्त लगने पर काटें।', caution: 'बेमौसम बारिश से अनाज को ढककर बचाएँ।' }
+      },
+      maize: {
+        land_preparation: { title: 'मेड़ और नाली तैयारी', work: 'बुवाई से पहले 60 सेमी दूरी की मेड़ें और जल निकासी नालियाँ बनाएँ।', caution: 'पानी भरने से छोटे मक्के की बढ़वार जल्दी रुक जाती है।' },
+        sowing: { title: 'मेड़ के किनारे बुवाई', work: 'मेड़ों के किनारे 20–25 सेमी दूरी पर बीज लगाएँ।', caution: 'उगते हुए बीजों के पास पानी खड़ा न होने दें।' },
+        growth_monitoring: { title: 'मिट्टी चढ़ाना और निराई', work: '20 दिन पर निराई करें और 30 दिन के आसपास जड़ों पर मिट्टी चढ़ाएँ।', caution: 'सुबह के समय गोभ की पत्तियों में फॉल आर्मीवर्म कीट की जांच करें।' },
+        flowering: { title: 'नर मंजरी और भुट्टा भराव', work: 'मंजरी निकलने से भुट्टा भरने तक जड़ क्षेत्र में नमी रखें।', caution: 'रेशे निकलते समय सूखे से भुट्टों में दाने कम भरते हैं।' },
+        harvest: { title: 'भुट्टा सुखाना और कटाई', work: 'भुट्टे का बाहरी छिलका हल्का भूरा होने और दाने की जड़ में काला धब्बा बनने पर तोड़ें।', caution: 'भुट्टों या दानों को धूप में अच्छी तरह सुखाएँ।' }
+      }
+    },
+    irrigation_crops: {
+      rice: {
+        stages: {
+          germination: 'नर्सरी और खेत में गहरा पानी भरे बिना हल्की नमी रखें।',
+          vegetative: 'कल्ले निकलते समय खेत में 2–5 सेमी उथला पानी बनाए रखें।',
+          flowering: 'बाली निकलने और दाना भरने का समय सबसे अहम है; मिट्टी में दरार न पड़ने दें।',
+          maturity: 'कटाई से 10–12 दिन पहले पानी निकालकर सिंचाई बंद कर दें।'
+        },
+        practices: ['वैकल्पिक तर-बतर सिंचाई (AWD)', 'समतल खेत और मजबूत मेड़ें']
+      },
+      wheat: {
+        stages: {
+          germination: 'समान अंकुरण के लिए पलेवा नमी या हल्की सिंचाई दें।',
+          vegetative: 'बुवाई के 20–25 दिन बाद मुख्य जड़ (CRI) अवस्था पर पहली जरूरी सिंचाई करें।',
+          flowering: 'गभोट, फूल और दूधिया अवस्था में लगातार नमी बनाए रखें।',
+          maturity: 'कटाई से करीब 2 सप्ताह पहले दाना सख्त होने पर पानी देना बंद करें।'
+        },
+        practices: ['क्यारी या स्प्रिंकलर सिंचाई', 'दाना भरते समय तेज़ हवा में सिंचाई से बचें']
+      },
+      maize: {
+        stages: {
+          germination: 'बीज सड़ने से बचाने के लिए पानी जमा किए बिना मेड़ों में नमी रखें।',
+          vegetative: 'घुटने तक की ऊँचाई पर 10 दिन से ज्यादा सूखा हो तो सिंचाई करें।',
+          flowering: 'नर मंजरी और रेशे निकलते समय नमी की कमी बिल्कुल न होने दें।',
+          maturity: 'भुट्टे का छिलका पीला पड़ने लगे तो सिंचाई बंद कर दें।'
+        },
+        practices: ['मेड़-नाली में एक छोड़कर एक नाली सिंचाई', 'मानसून का अतिरिक्त पानी तुरंत निकालें']
+      },
+      cotton: {
+        stages: {
+          germination: 'समान पौध के लिए बुवाई समय हल्की नमी रखें।',
+          vegetative: 'जड़ें गहरी जाने के लिए शुरुआत में अधिक सिंचाई से बचें।',
+          flowering: 'कलियाँ और टिंडे बनते समय सूखा पड़े तो जरूरी सिंचाई दें।',
+          maturity: 'टिंडे खिलने लगें तो साफ चुनाई के लिए पानी बंद कर दें।'
+        },
+        practices: ['मेड़ों पर ड्रिप सिंचाई', 'नमी बचाने के लिए कतारों के बीच पलवार (मल्च)']
+      },
+      sugarcane: {
+        stages: {
+          germination: 'अच्छी फूट के लिए बार-बार हल्की सिंचाई करें।',
+          vegetative: 'कल्ले निकलने और तेज़ बढ़वार के समय नियमित नमी रखें।',
+          flowering: 'जलभराव के बिना जड़ क्षेत्र में नमी बनाए रखें।',
+          maturity: 'मिठास बढ़ाने के लिए कटाई से 3–4 सप्ताह पहले सिंचाई कम कर दें।'
+        },
+        practices: ['ड्रिप सिंचाई प्रणाली', 'एक छोड़कर एक नाली में सूखी पत्ती (ट्राश) मल्चिंग']
+      },
+      groundnut: {
+        stages: {
+          germination: 'बुवाई के समय हल्की नमी; अंकुरण से पहले पपड़ी न बनने दें।',
+          vegetative: 'ऊपरी मिट्टी ज्यादा सूखने पर ही मध्यम सिंचाई करें।',
+          flowering: 'फूल आने और सूइयाँ मिट्टी में उतरते समय मिट्टी को भुरभुरा और नम रखें।',
+          maturity: 'खुदाई से पहले हल्की नमी रहने से फलियाँ बिना टूटे निकलती हैं।'
+        },
+        practices: ['हल्की मिट्टी में स्प्रिंकलर या ड्रिप सिंचाई', 'चौड़ी मेड़ और नाली नमी संरक्षण']
+      },
+      ragi: {
+        stages: {
+          germination: 'मिट्टी सूखी हो तो बुवाई या रोपाई के बाद हल्की सिंचाई दें।',
+          vegetative: 'आमतौर पर वर्षा आधारित; केवल लंबे सूखे दौर में पानी दें।',
+          flowering: 'बाली निकलते समय सूखा हो तो एक रक्षक सिंचाई से दाने अच्छे भरते हैं।',
+          maturity: 'दाने सख्त होने के बाद पानी देना बंद करें।'
+        },
+        practices: ['नमी संरक्षण नालियाँ', 'कतारों के बीच जैविक पलवार']
+      },
+      chickpea: {
+        stages: {
+          germination: 'बची हुई नमी में बोएँ या बुवाई से पहले हल्का पलेवा दें।',
+          vegetative: 'सर्दी की बारिश न हो तो शाखाएँ निकलते समय एक हल्की सिंचाई करें।',
+          flowering: 'सूखे की स्थिति में फूल आने से पहले या फली बनते समय एक हल्की सिंचाई दें।',
+          maturity: 'अधिक सिंचाई न करें; ज्यादा पानी से पौधा बढ़ता है और उकठा रोग आ सकता है।'
+        },
+        practices: ['बाढ़ सिंचाई की जगह स्प्रिंकलर सिंचाई', 'भारी काली मिट्टी में मेड़ पर बुवाई']
+      },
+      soybean: {
+        stages: {
+          germination: 'बुवाई पर पर्याप्त नमी और अच्छी सतही जल निकासी रखें।',
+          vegetative: 'मानसून में प्रायः वर्षा आधारित; केवल लंबे सूखे अंतराल में पानी दें।',
+          flowering: 'मोटे दानों के लिए फूल और फली भराव अवस्था में नमी जरूरी है।',
+          maturity: 'फलियाँ पीली-भूरी होने पर सिंचाई बंद करें।'
+        },
+        practices: ['चौड़ी मेड़-नाली जल निकासी एवं संरक्षण', 'कतारों के बीच पुआल मल्च']
+      },
+      watermelon: {
+        stages: {
+          germination: 'बीज के गड्ढों के पास हल्की नमी रखें।',
+          vegetative: 'बेल फैलने पर मध्यम ड्रिप सिंचाई दें।',
+          flowering: 'फूल आने और फल बढ़ने के दौरान लगातार नमी बनाए रखें।',
+          maturity: 'फल में मिठास बढ़ाने के लिए कटाई के पास पानी धीरे-धीरे कम करें।'
+        },
+        practices: ['प्लास्टिक या पुआल मल्च के साथ ड्रिप सिंचाई', 'सुबह के समय सिंचाई']
+      }
+    },
     stage2_stage_statuses: {
       done: 'पूर्ण',
       current: 'अभी',
@@ -1996,7 +2547,9 @@ window.TRANSLATIONS = {
     stage2_irrig_drip_mismatch: 'सूचना: ड्रिप/स्प्रिंकलर चुना गया है, लेकिन {crop} आमतौर पर सतही/क्यारी सिंचाई से उगाई जाती है।',
     stage2_sym_heading: 'सुरक्षित पत्ती और पौधा लक्षण जांच',
     stage2_sym_desc: 'खेत में दिख रहे लक्षण चुनें ताकि सुरक्षित शुरुआती उपाय और मृदा स्वास्थ्य कार्ड जांच देख सकें।',
-    stage2_sym_nondiag_tag: 'केवल उदाहरण · बीमारी निदान नहीं',
+    stage2_sym_nondiag_tag: 'संदर्भ गाइड · बीमारी निदान नहीं',
+    stage2_sym_checked_for_tpl: 'जांची गई फसल: {crop}',
+    stage2_sym_uncertainty_note: 'पत्तियों के दिखने वाले संकेत पोषक तत्व की कमी, नमी तनाव और शुरुआती कीट या रोग में एक जैसे हो सकते हैं। छिड़काव से पहले स्थानीय जांच जरूर करें।',
     stage2_sym_opt_leaf_spot_title: 'पत्तियों पर भूरे या धूसर धब्बे',
     stage2_sym_opt_leaf_spot_desc: 'पीले किनारे वाले धब्बे या गीले दाग।',
     stage2_sym_opt_yellowing_title: 'पूरी पत्तियों का हल्का हरा या पीला पड़ना',
@@ -2056,7 +2609,7 @@ window.TRANSLATIONS = {
     /* Stage 3: Before Harvest (कटाई से पहले) */
     stage3_eyebrow: '3. कटाई से पहले',
     stage3_heading: 'कटाई का समय और नज़दीकी मंडी (APMC) जांच',
-    stage3_intro: 'जांचें कि आपकी फसल कटाई के समय के कितनी करीब है, अगले 7 दिनों का सुखाने का मौसम देखें, पकने के संकेत और नज़दीकी APMC भाव मिलाएँ।',
+    stage3_intro: 'कटाई का समय, सुखाने का मौसम और नज़दीकी APMC भाव देखें।',
     stage3_label_crop: 'कटाई के करीब की फसल',
     stage3_window_label: 'अनुमानित कटाई समय (आपकी बुवाई की तारीख के आधार पर)',
     stage3_badge_ready_window: 'कटाई के समय में है',
@@ -2133,18 +2686,20 @@ window.TRANSLATIONS = {
     /* Stage 4: After Harvest (कटाई के बाद) */
     stage4_eyebrow: '4. कटाई के बाद',
     stage4_heading: 'शुद्ध बिक्री कैलकुलेटर और किसान योजनाएँ',
-    stage4_intro: 'परिवहन, मंडी शुल्क और भंडारण खर्च घटाने के बाद घर आने वाली शुद्ध कमाई का हिसाब करें और आधिकारिक किसान योजनाओं की जानकारी देखें।',
+    stage4_intro: 'मंडी खर्च घटाकर शुद्ध कमाई जानें और सरकारी किसान योजनाएँ देखें।',
     stage4_calc_heading: 'शुद्ध बिक्री कमाई कैलकुलेटर',
     stage4_calc_tag: 'आपके दर्ज किए खर्च',
-    stage4_calc_desc: 'अपनी उपज की मात्रा, अनुमानित भाव और वास्तविक स्थानीय खर्च (गाड़ी भाड़ा, हमाली, मंडी शुल्क, भंडारण) दर्ज करें। AgroGuide किराया या खर्च अपने मन से नहीं मानता।',
-    stage4_label_qty: 'बेचने की मात्रा (क्विंटल)',
-    stage4_label_rate: 'बिक्री भाव (₹ / क्विंटल)',
+    stage4_calc_desc: 'अपनी उपज की मात्रा और वास्तविक परिवहन या मंडी खर्च दर्ज करें।',
+    stage4_label_qty: 'मात्रा (क्विंटल)',
+    stage4_label_rate: 'प्रति इकाई बिक्री भाव (₹ / क्विंटल)',
     stage4_use_msp_btn_tpl: 'सरकारी MSP भरें ({msp})',
-    stage4_label_transport: 'परिवहन / गाड़ी खर्च (कुल ₹)',
-    stage4_label_fees: 'मंडी / हमाली / तुलाई खर्च (कुल ₹)',
-    stage4_label_storage: 'भंडारण / सुखाई / बोरी खर्च (कुल ₹)',
-    stage4_enter_rate_prompt: 'शुद्ध कमाई जानने के लिए मात्रा और भाव दर्ज करें (या ताज़ा APMC भाव लोड करें)।',
-    stage4_rate_source_entered: 'आपके दर्ज किए गए बिक्री भाव का उपयोग हो रहा है।',
+    stage4_use_apmc_btn_tpl: 'APMC भाव भरें ({rate})',
+    stage4_label_transport: 'परिवहन खर्च (₹)',
+    stage4_label_fees: 'मजदूरी / मंडी खर्च (₹)',
+    stage4_label_storage: 'अन्य खर्च (₹, वैकल्पिक)',
+    stage4_enter_rate_prompt: 'शुद्ध कमाई जानने के लिए मात्रा और प्रति क्विंटल बिक्री भाव दर्ज करें (या सरकारी MSP / APMC भाव चुनें)।',
+    stage4_rate_source_entered: 'आपके दर्ज किए गए प्रति इकाई बिक्री भाव का उपयोग हो रहा है।',
+    stage4_rate_source_apmc_btn: '{market} के दर्ज APMC मॉडल भाव का उपयोग हो रहा है (आप ऊपर इसे बदल सकते हैं)।',
     stage4_rate_source_apmc_tpl: '{market} के शीर्ष APMC मॉडल भाव का उपयोग हो रहा है (आप ऊपर इसे बदल सकते हैं)।',
     stage4_gross_label: 'कुल बिक्री मूल्य',
     stage4_costs_label: 'कटाई के बाद के खर्च',
@@ -2152,13 +2707,13 @@ window.TRANSLATIONS = {
     stage4_net_per_qtl_tpl: 'शुद्ध औसत भाव: {rate}/क्विंटल',
     stage4_market_net_heading_tpl: '{qty} क्विंटल के लिए दर्ज APMC मंडियों में शुद्ध कमाई (आपके समान खर्च पर)',
     stage4_net_short: 'शुद्ध',
-    stage4_schemes_heading: 'सरकारी किसान कल्याण योजनाएँ',
-    stage4_schemes_verify_tag: 'सत्यापन आवश्यक',
-    stage4_label_category: 'किसान भूमि श्रेणी',
+    stage4_schemes_heading: 'सरकारी योजनाएँ और फसल बीमा',
+    stage4_schemes_verify_tag: 'आधिकारिक पोर्टल',
+    stage4_label_category: 'किसान श्रेणी',
     stage4_cat_small: 'लघु किसान (1–2 हेक्टेयर)',
-    stage4_cat_marginal: 'सीमांत किसान (1 हेक्टेयर तक)',
-    stage4_cat_other: 'अन्य / मध्यम / बड़े किसान',
-    stage4_schemes_disclaimer: 'योजना के नियम, अंतिम तिथियाँ और सहायता राशि सरकारी आदेश के अनुसार बदलती हैं। हमेशा आधिकारिक पोर्टल या नज़दीकी कृषि केंद्र (RSK) से पुष्टि करें।',
+    stage4_cat_marginal: 'सीमांत किसान (< 1 हेक्टेयर)',
+    stage4_cat_other: 'सभी किसान',
+    stage4_schemes_disclaimer: 'पात्रता और सब्सिडी की जानकारी अपने कृषि केंद्र (RSK) या आधिकारिक पोर्टल पर जांचें।',
     stage4_scheme_benefit_label: 'लाभ:',
     stage4_scheme_elig_label: 'पात्रता:',
     stage4_scheme_docs_label: 'सामान्य दस्तावेज़:',
@@ -2166,31 +2721,31 @@ window.TRANSLATIONS = {
     stage4_scheme_items: {
       pm_kisan: {
         name: 'PM-KISAN (प्रधानमंत्री किसान सम्मान निधि)',
-        benefit: 'सत्यापन आवश्यक: आधिकारिक पोर्टल पर अधिसूचित वार्षिक आय सहायता किस्तें।',
-        eligibility: 'सत्यापन आवश्यक: राज्य भूमि अभिलेख और e-KYC के अनुसार भूमिधारक किसान परिवार।',
-        documents: ['आधार कार्ड (सत्यापन आवश्यक)', 'भूमि अभिलेख / खतौनी / RTC (सत्यापन आवश्यक)', 'आधार-लिंक्ड बैंक पासबुक (सत्यापन आवश्यक)'],
-        howToApply: 'सत्यापन आवश्यक: आधिकारिक PM-KISAN पोर्टल, CSC या नज़दीकी राजस्व/कृषि कार्यालय से स्थिति जांचें या आवेदन करें।'
+        benefit: 'पात्र किसान परिवारों को तीन ₹2,000 की किस्तों में प्रति वर्ष ₹6,000 की आय सहायता।',
+        eligibility: 'राज्य भूमि अभिलेख और e-KYC सत्यापन के अनुसार खेती योग्य भूमि धारक किसान परिवार।',
+        documents: ['आधार कार्ड (e-KYC)', 'भूमि अभिलेख / खतौनी / RTC', 'आधार-लिंक्ड बैंक पासबुक'],
+        howToApply: 'pmkisan.gov.in, CSC या स्थानीय राजस्व/कृषि कार्यालय के माध्यम से पंजीकरण या किस्त स्थिति जांचें।'
       },
       pmfby: {
         name: 'PMFBY (प्रधानमंत्री फसल बीमा योजना)',
-        benefit: 'सत्यापन आवश्यक: अधिसूचित फसलों और क्षेत्रों के लिए फसल नुकसान बीमा सहायता।',
-        eligibility: 'सत्यापन आवश्यक: अंतिम तिथि से पहले अधिसूचित क्षेत्र में अधिसूचित फसल बोने वाले किसान।',
-        documents: ['आधार कार्ड (सत्यापन आवश्यक)', 'बुवाई प्रमाणपत्र / भूमि अभिलेख (सत्यापन आवश्यक)', 'बैंक खाता विवरण (सत्यापन आवश्यक)'],
-        howToApply: 'सत्यापन आवश्यक: मौसमी अंतिम तिथि से पहले PMFBY पोर्टल, बैंक शाखा या CSC पर पंजीकरण कराएँ।'
+        benefit: 'रोकी गई बुवाई, खड़ी फसल के नुकसान और कटाई के बाद आपदाओं के लिए फसल बीमा सुरक्षा।',
+        eligibility: 'अंतिम तिथि से पहले अधिसूचित क्षेत्र में अधिसूचित फसल उगाने वाले पंजीकृत किसान।',
+        documents: ['आधार कार्ड', 'बुवाई प्रमाणपत्र / RTC', 'बैंक खाता विवरण'],
+        howToApply: 'खरीफ/रबी की अंतिम तिथि से पहले pmfby.gov.in, बैंक शाखा या CSC के माध्यम से नामांकन कराएँ।'
       },
       soil_health_card: {
         name: 'मृदा स्वास्थ्य कार्ड योजना (Soil Health Card)',
-        benefit: 'सत्यापन आवश्यक: खेत की मिट्टी की जांच और पोषक तत्व रिपोर्ट कार्ड।',
-        eligibility: 'सत्यापन आवश्यक: राज्य कृषि या KVK केंद्रों के माध्यम से मिट्टी का नमूना देने वाले किसान।',
-        documents: ['किसान ID / आधार (सत्यापन आवश्यक)', 'खसरा / सर्वे विवरण (सत्यापन आवश्यक)'],
-        howToApply: 'सत्यापन आवश्यक: अपने नज़दीकी कृषि केंद्र (RSK), KVK या जिला मिट्टी जांच प्रयोगशाला से संपर्क करें।'
+        benefit: 'मुफ्त लैब मिट्टी जांच (pH, OC, N, P, K व सूक्ष्म पोषक तत्व) और फसलवार खाद सलाह।',
+        eligibility: 'राज्य कृषि कार्यालय या KVK केंद्रों के माध्यम से मिट्टी का नमूना देने वाले सभी किसान।',
+        documents: ['किसान ID / आधार', 'खसरा / सर्वे विवरण'],
+        howToApply: 'अपने नज़दीकी कृषि केंद्र (RSK), KVK या मिट्टी जांच प्रयोगशाला में मिट्टी का नमूना दें।'
       },
       karnataka_raitamitra: {
-        name: 'कर्नाटक किसान कल्याण एवं कृषि भाग्य / रैयत मित्र योजनाएँ',
-        benefit: 'सत्यापन आवश्यक: बीज, सूक्ष्म सिंचाई और खेत तालाब पर राज्य स्तरीय सहायता (नोटिफिकेशन के अनुसार)।',
-        eligibility: 'सत्यापन आवश्यक: FRUITS पोर्टल पर वैध FID के साथ पंजीकृत कर्नाटक के किसान।',
-        documents: ['FRUITS किसान ID (सत्यापन आवश्यक)', 'RTC / पहनी (सत्यापन आवश्यक)', 'आधार एवं बैंक विवरण (सत्यापन आवश्यक)'],
-        howToApply: 'सत्यापन आवश्यक: नज़दीकी रैयत संपर्क केंद्र (RSK) या आधिकारिक रैयत मित्र पोर्टल के माध्यम से आवेदन करें।'
+        name: 'कर्नाटक रैयत मित्र / कृषि भाग्य एवं FRUITS योजनाएँ',
+        benefit: 'प्रमाणित बीज, ड्रिप/स्प्रिंकलर सिंचाई, खेत तालाब और कृषि यंत्रों पर राज्य अनुदान।',
+        eligibility: 'FRUITS पोर्टल पर वैध किसान ID (FID) के साथ पंजीकृत कर्नाटक के किसान।',
+        documents: ['FRUITS किसान ID (FID)', 'RTC / पहनी', 'आधार एवं बैंक पासबुक'],
+        howToApply: 'अपने स्थानीय रैयत संपर्क केंद्र (RSK) या raitamitra.karnataka.gov.in के माध्यम से आवेदन करें।'
       }
     },
     stage4_speech_net_tpl: '{qty} क्विंटल पर कुल बिक्री {gross}, खर्च {costs} और शुद्ध कमाई {net} है।',
@@ -2226,9 +2781,9 @@ window.TRANSLATIONS = {
     voice_ans_weather_tpl: '{loc} का मौसम: अभी {temp}°C, 7 दिन की सीमा {minT}° से {maxT}°C, संभावित बारिश {rain} मि.मी. (संभावना {prob})।',
     voice_ans_weather_unavail: 'अभी मौसम की जानकारी उपलब्ध नहीं है। इंटरनेट या मौसम अनुभाग जांचें।',
     voice_ans_price_live_tpl: '{crop} का {market} ({date}) में ताज़ा मॉडल भाव: {modal}/क्विंटल। सरकारी MSP: {msp}।',
-    voice_ans_price_unavail_tpl: '{crop} के लिए दैनिक मंडी भाव अभी उपलब्ध नहीं हैं (API कुंजी आवश्यक है)। सरकारी MSP / FRP: {msp}।',
+    voice_ans_price_unavail_tpl: '{crop} के लिए दैनिक मंडी भाव अभी उपलब्ध नहीं हैं। सरकारी MSP / FRP: {msp}।',
     voice_ans_harvest_guide: 'कटाई से पहले अनुभाग खुल गया है। अनुमानित कटाई समय, 7 दिन का सुखाने का मौसम, पकने के संकेत और नज़दीकी मंडी भाव देखें।',
-    voice_ans_schemes_guide: 'कटाई के बाद अनुभाग खुल गया है। किराया व खर्च घटाकर शुद्ध कमाई का हिसाब करें और सत्यापन योग्य किसान योजनाएँ देखें।',
+    voice_ans_schemes_guide: 'कटाई के बाद अनुभाग खुल गया है। किराया व खर्च घटाकर शुद्ध कमाई का हिसाब करें और आधिकारिक किसान योजनाएँ देखें।',
 
     crops: {
       rice: {

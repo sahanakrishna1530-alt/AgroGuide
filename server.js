@@ -97,7 +97,11 @@ export const KNOWN_LOCATIONS = {
     'Raichur',
     'Shivamogga',
     'Udupi'
-  ]
+  ],
+  Maharashtra: ['Pune', 'Nashik', 'Nagpur', 'Kolhapur', 'Solapur', 'Satara'],
+  'Andhra Pradesh': ['Guntur', 'Krishna', 'Kurnool', 'Anantapur', 'East Godavari'],
+  Telangana: ['Nizamabad', 'Warangal', 'Karimnagar', 'Nalgonda', 'Khammam'],
+  'Tamil Nadu': ['Thanjavur', 'Coimbatore', 'Erode', 'Madurai', 'Salem']
 };
 
 const KARNATAKA_DISTRICT_PRIORITY = new Map([
@@ -146,6 +150,39 @@ const KARNATAKA_APMC_REFERENCE = {
   Raichur: ['Raichur', 'Sindhanur', 'Manvi', 'Lingasugur'],
   Shivamogga: ['Shivamogga', 'Sagara', 'Shikaripura', 'Bhadravathi'],
   Udupi: ['Udupi', 'Kundapura', 'Karkala']
+};
+
+const APMC_REFERENCE_BY_STATE = {
+  Karnataka: KARNATAKA_APMC_REFERENCE,
+  Maharashtra: {
+    Pune: ['Pune (Gultekdi)', 'Baramati', 'Junnar', 'Manchar'],
+    Nashik: ['Lasalgaon', 'Pimpalgaon Baswant', 'Nashik', 'Malegaon'],
+    Nagpur: ['Nagpur (Kalamna)', 'Kamptee', 'Katol'],
+    Kolhapur: ['Kolhapur', 'Gadhinglaj', 'Jaysingpur'],
+    Solapur: ['Solapur', 'Barshi', 'Pandharpur', 'Akluj'],
+    Satara: ['Satara', 'Karad', 'Phaltan']
+  },
+  'Andhra Pradesh': {
+    Guntur: ['Guntur', 'Tenali', 'Piduguralla', 'Duggirala'],
+    Krishna: ['Vijayawada', 'Gudivada', 'Machilipatnam', 'Nuzvid'],
+    Kurnool: ['Kurnool', 'Adoni', 'Nandyal', 'Yemmiganur'],
+    Anantapur: ['Anantapur', 'Hindupur', 'Tadipatri', 'Dharmavaram'],
+    'East Godavari': ['Rajahmundry', 'Kakinada', 'Ravulapalem']
+  },
+  Telangana: {
+    Nizamabad: ['Nizamabad', 'Bodhan', 'Armoor'],
+    Warangal: ['Warangal (Enumamula)', 'Jangaon', 'Mahabubabad'],
+    Karimnagar: ['Karimnagar', 'Jammikunta', 'Peddapalli'],
+    Nalgonda: ['Nalgonda', 'Suryapet', 'Miryalaguda'],
+    Khammam: ['Khammam', 'Kothagudem', 'Madhira']
+  },
+  'Tamil Nadu': {
+    Thanjavur: ['Thanjavur', 'Kumbakonam', 'Pattukkottai'],
+    Coimbatore: ['Coimbatore', 'Pollachi', 'Mettupalayam'],
+    Erode: ['Erode', 'Gobichettipalayam', 'Perundurai'],
+    Madurai: ['Madurai', 'Melur', 'Thirumangalam'],
+    Salem: ['Salem', 'Attur', 'Mettur']
+  }
 };
 
 const COMMODITY_ALIASES = {
@@ -214,9 +251,26 @@ function isoDateDaysAgo(daysAgo) {
 
 export function parsePrice(rawVal) {
   if (rawVal === null || rawVal === undefined || rawVal === '') return null;
-  const num = Number.parseFloat(String(rawVal).replace(/,/g, '').trim());
+  const cleaned = String(rawVal).replace(/,/g, '').trim();
+  if (!cleaned) return null;
+  const num = Number.parseFloat(cleaned);
   if (!Number.isFinite(num) || num < 0) return null;
   return Math.round(num * 100) / 100;
+}
+
+function parseStrictCsvPrice(rawCell, { allowBlank = true } = {}) {
+  const cleaned = String(rawCell ?? '').replace(/,/g, '').trim();
+  if (!cleaned) {
+    return allowBlank ? { ok: true, value: null } : { ok: false, reason: 'missing' };
+  }
+  if (!/^-?\d+(?:\.\d+)?$/.test(cleaned)) {
+    return { ok: false, reason: 'non_numeric' };
+  }
+  const num = Number(cleaned);
+  if (!Number.isFinite(num) || num <= 0 || num > 1000000) {
+    return { ok: false, reason: num <= 0 ? 'non_positive' : 'out_of_range' };
+  }
+  return { ok: true, value: Math.round(num * 100) / 100 };
 }
 
 export function normalizeMarketRecord({
@@ -645,8 +699,9 @@ export function parseAgmarknetCsv(csvText, { sourceLabel, uploadedAt } = {}) {
   }
 
   const nowIso = uploadedAt || utcNowIso();
-  const records = [];
+  const dedupMap = new Map();
   let rejected = 0;
+  let duplicatesSkipped = 0;
   let skippedUnits = 0;
   const sampleErrors = [];
 
@@ -699,41 +754,82 @@ export function parseAgmarknetCsv(csvText, { sourceLabel, uploadedAt } = {}) {
       continue;
     }
 
-    const modalPrice = parsePrice(colMap.modal_price !== -1 ? cells[colMap.modal_price] : null);
-    const minPrice = parsePrice(colMap.min_price !== -1 ? cells[colMap.min_price] : null);
-    const maxPrice = parsePrice(colMap.max_price !== -1 ? cells[colMap.max_price] : null);
+    const modalCheck = parseStrictCsvPrice(colMap.modal_price !== -1 ? cells[colMap.modal_price] : '', {
+      allowBlank: false
+    });
+    const minCheck = parseStrictCsvPrice(colMap.min_price !== -1 ? cells[colMap.min_price] : '', {
+      allowBlank: true
+    });
+    const maxCheck = parseStrictCsvPrice(colMap.max_price !== -1 ? cells[colMap.max_price] : '', {
+      allowBlank: true
+    });
 
-    if (modalPrice === null || modalPrice <= 0 || modalPrice > 1000000) {
-      pushErr(lineNum, 'Modal price must be a positive INR/quintal number.');
+    if (!modalCheck.ok || modalCheck.value === null) {
+      pushErr(lineNum, 'Modal price must be a positive INR/quintal number (<= 1000000).');
       continue;
     }
+    if (!minCheck.ok) {
+      pushErr(lineNum, 'Min price must be blank or a positive INR/quintal number.');
+      continue;
+    }
+    if (!maxCheck.ok) {
+      pushErr(lineNum, 'Max price must be blank or a positive INR/quintal number.');
+      continue;
+    }
+
+    const modalPrice = modalCheck.value;
+    const minPrice = minCheck.value;
+    const maxPrice = maxCheck.value;
+
     if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
       pushErr(lineNum, 'Min price cannot exceed Max price.');
       continue;
     }
+    if (minPrice !== null && modalPrice < minPrice) {
+      pushErr(lineNum, 'Modal price cannot be lower than Min price.');
+      continue;
+    }
+    if (maxPrice !== null && modalPrice > maxPrice) {
+      pushErr(lineNum, 'Modal price cannot exceed Max price.');
+      continue;
+    }
 
-    records.push(
-      normalizeMarketRecord({
-        commodity,
-        variety: varietyRaw || null,
-        state,
-        district,
-        market,
-        min_price: minPrice,
-        max_price: maxPrice,
-        modal_price: modalPrice,
-        unit: 'INR/quintal',
-        reporting_date: isoDate,
-        source: safeSource,
-        retrieved_at: nowIso,
-        uploaded_at: nowIso,
-        is_uploaded: true,
-        // Uploaded official CSV records are never labeled as today's live automated feed
-        data_status: 'stored',
-        is_delayed: daysOld === null || daysOld > 1
-      })
-    );
+    const normalizedRec = normalizeMarketRecord({
+      commodity,
+      variety: varietyRaw || null,
+      state,
+      district,
+      market,
+      min_price: minPrice,
+      max_price: maxPrice,
+      modal_price: modalPrice,
+      unit: 'INR/quintal',
+      reporting_date: isoDate,
+      source: safeSource,
+      retrieved_at: nowIso,
+      uploaded_at: nowIso,
+      is_uploaded: true,
+      // Uploaded official CSV records are never labeled as today's live automated feed
+      data_status: 'stored',
+      is_delayed: daysOld === null || daysOld > 1
+    });
+
+    const dedupKey = [
+      normalizedRec.commodity.toLowerCase(),
+      normalizedRec.state.toLowerCase(),
+      normalizedRec.district.toLowerCase(),
+      normalizedRec.market.toLowerCase(),
+      String(normalizedRec.variety || '').toLowerCase(),
+      normalizedRec.reporting_date
+    ].join('|');
+
+    if (dedupMap.has(dedupKey)) {
+      duplicatesSkipped += 1;
+    }
+    dedupMap.set(dedupKey, normalizedRec);
   }
+
+  const records = Array.from(dedupMap.values());
 
   if (records.length === 0) {
     return {
@@ -741,6 +837,7 @@ export function parseAgmarknetCsv(csvText, { sourceLabel, uploadedAt } = {}) {
       message: 'No valid quintal mandi rows could be imported from this CSV.',
       accepted_count: 0,
       rejected_count: rejected,
+      duplicate_count: duplicatesSkipped,
       skipped_incompatible_units: skippedUnits,
       records: [],
       sample_errors: sampleErrors
@@ -754,6 +851,7 @@ export function parseAgmarknetCsv(csvText, { sourceLabel, uploadedAt } = {}) {
     ok: true,
     accepted_count: sorted.length,
     rejected_count: rejected,
+    duplicate_count: duplicatesSkipped,
     skipped_incompatible_units: skippedUnits,
     reporting_dates: reportingDates,
     latest_reporting_date: reportingDates[reportingDates.length - 1],
@@ -1707,10 +1805,10 @@ export function createApp({ config: configOverrides = {}, fetchImpl = globalThis
       diagnostics.ceda_optional = 'unavailable_or_empty';
     }
 
-    // 5. Honest unavailable response (no fabricated prices, no CEDA dependency message)
+    // 5. Honest unavailable response (no fabricated prices, farmer-friendly wording)
     const guidance = !config.dataGovInApiKey
-      ? 'Official data.gov.in AGMARKNET API key (DATA_GOV_IN_API_KEY) is not configured and no verified stored mandi records match this query. Configure DATA_GOV_IN_API_KEY or upload an official AGMARKNET / data.gov.in CSV in Admin Upload.'
-      : `${lastReason || 'Official automated AGMARKNET feed is unreachable.'} No verified stored mandi records match this query yet — upload an official AGMARKNET / data.gov.in CSV in Admin Upload.`;
+      ? 'Official data.gov.in AGMARKNET API key (DATA_GOV_IN_API_KEY) is not configured and verified mandi prices are currently unavailable for this query.'
+      : 'Verified live APMC market prices are temporarily unavailable for this query right now.';
 
     return agmarknetUnavailable(guidance, diagnostics);
   }
@@ -1875,6 +1973,7 @@ export function createApp({ config: configOverrides = {}, fetchImpl = globalThis
       uploaded_at: parsed.uploaded_at,
       accepted_count: parsed.accepted_count,
       rejected_count: parsed.rejected_count,
+      duplicate_count: parsed.duplicate_count || 0,
       skipped_incompatible_units: parsed.skipped_incompatible_units,
       latest_reporting_date: parsed.latest_reporting_date
     };
@@ -2030,7 +2129,7 @@ export function createApp({ config: configOverrides = {}, fetchImpl = globalThis
       count: 0,
       records: [],
       message:
-        'No verified historical mandi records are stored for this filter yet. Upload official historical AGMARKNET / data.gov.in CSV data in Admin Upload to enable multi-month price trends.'
+        'Verified historical mandi records are not available for this crop and filter yet.'
     });
   });
 
@@ -2062,51 +2161,73 @@ export function createApp({ config: configOverrides = {}, fetchImpl = globalThis
     return res.json({
       ok: true,
       data_status: 'verified',
-      source: 'AgroGuide Karnataka district priority directory',
+      source: 'AgroGuide State & District APMC Directory (Karnataka priority)',
       retrieved_at: utcNowIso(),
       states: matched
     });
   });
 
   app.get('/api/markets/apmc', async (req, res) => {
+    const [stateFilter, errState] = validateOptionalText(req.query.state, 'state');
+    if (errState) {
+      return res.status(400).json({ ok: false, data_status: 'unavailable', message: errState });
+    }
     const [district, errDistrict] = validateOptionalText(req.query.district, 'district');
     if (errDistrict) {
       return res.status(400).json({ ok: false, data_status: 'unavailable', message: errDistrict });
     }
 
     const storedMarkets = new Set();
-    for (const r of storedStore.query({ district, limit: 200 })) {
+    for (const r of storedStore.query({ state: stateFilter, district, limit: 200 })) {
       if (r.market) storedMarkets.add(r.market);
     }
 
+    const stateEntries = stateFilter
+      ? Object.entries(APMC_REFERENCE_BY_STATE).filter(
+          ([s]) => s.toLowerCase() === stateFilter.toLowerCase()
+        )
+      : Object.entries(APMC_REFERENCE_BY_STATE);
+
     if (district) {
-      const entry = Object.entries(KARNATAKA_APMC_REFERENCE).find(
-        ([k]) => k.toLowerCase() === district.toLowerCase()
-      );
-      const list = new Set([...(entry ? entry[1] : []), ...storedMarkets]);
-      if (list.size > 0) {
+      let matchedDistrictName = district;
+      const districtMarkets = new Set(storedMarkets);
+      for (const [, distMap] of stateEntries) {
+        const entry = Object.entries(distMap).find(
+          ([d]) => d.toLowerCase() === district.toLowerCase()
+        );
+        if (entry) {
+          matchedDistrictName = entry[0];
+          for (const m of entry[1]) districtMarkets.add(m);
+        }
+      }
+      if (districtMarkets.size > 0) {
         return res.json({
           ok: true,
           data_status: 'reference',
-          source: 'Karnataka APMC Market Directory',
+          source: stateEntries.length === 1 ? `${stateEntries[0][0]} APMC Market Directory` : 'AgroGuide APMC Market Directory',
           retrieved_at: utcNowIso(),
-          district: entry ? entry[0] : district,
-          markets: Array.from(list)
+          state: stateEntries.length === 1 ? stateEntries[0][0] : stateFilter || 'All States',
+          district: matchedDistrictName,
+          markets: Array.from(districtMarkets)
         });
       }
     }
 
-    const allMarkets = new Set([
-      ...Object.values(KARNATAKA_APMC_REFERENCE).flat(),
-      ...storedMarkets
-    ]);
+    const stateMarkets = new Set(storedMarkets);
+    for (const [, distMap] of stateEntries) {
+      for (const m of Object.values(distMap).flat()) {
+        stateMarkets.add(m);
+      }
+    }
+    const resolvedState = stateEntries.length === 1 ? stateEntries[0][0] : stateFilter || 'All States';
     return res.json({
       ok: true,
       data_status: 'reference',
-      source: 'Karnataka APMC Market Directory',
+      source: stateEntries.length === 1 ? `${stateEntries[0][0]} APMC Market Directory` : 'AgroGuide APMC Market Directory',
       retrieved_at: utcNowIso(),
-      district: district || 'All Karnataka',
-      markets: Array.from(allMarkets)
+      state: resolvedState,
+      district: district || `All ${resolvedState}`,
+      markets: Array.from(stateMarkets)
     });
   });
 
