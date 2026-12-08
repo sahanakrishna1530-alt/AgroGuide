@@ -1,72 +1,55 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <!-- Document metadata for proper character encoding and responsive mobile scaling -->
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AgroGuide – Smart Crop Recommendation System</title>
-  <meta name="description" content="AgroGuide recommends the top 3 suitable crops based on your soil type, growing season, annual rainfall, and water availability." />
+  <title>AgroGuide – From Seed to Sale</title>
+  <meta name="description" content="AgroGuide – From Seed to Sale: practical crop, weather, and market guidance for small and marginal farmers." />
+  <meta name="theme-color" content="#1E5B2B" />
 
-  <!-- Google Fonts: Poppins (English), Noto Sans Kannada (ಕನ್ನಡ), Noto Sans Devanagari (हिन्दी) -->
+  <!-- Inline SVG leaf favicon prevents automatic /favicon.ico 404 -->
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M26 6C16.5 6 8.5 11.2 6.5 21.5C6.2 23 6 24.5 6 26C7.5 26 9 25.8 10.5 25.5C20.8 23.5 26 15.5 26 6Z' fill='%23A8F04A' stroke='%231E5B2B' stroke-width='2'/%3E%3C/svg%3E"
+  />
+
+  <!-- Google Fonts: Noto Sans (English), Noto Sans Kannada (ಕನ್ನಡ), Noto Sans Devanagari (हिन्दी) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Kannada:wght@400;500;600;700&family=Poppins:wght@400;500;600;700;800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Kannada:wght@400;500;600;700&family=Noto+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
 
-  <!-- External Stylesheet (all CSS is kept out of index.html) -->
   <link rel="stylesheet" href="style.css" />
-
-  <!-- Pinned Three.js v0.160.0 Import Map for consistent core & post-processing ES modules -->
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
-      }
-    }
-  </script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
 </head>
 <body>
-  <!-- =========================================================
-       SHORT LOADING OVERLAY
-       Shown briefly while Three.js initializes the 3D landscape
-       ========================================================= -->
-  <div id="loading-screen" class="loading-screen" role="status" aria-live="polite" aria-label="Loading 3D AgroGuide scene">
-    <div class="loading-card">
-      <div class="loading-spinner" aria-hidden="true"></div>
-      <p class="loading-brand" data-i18n="brand_name">AgroGuide</p>
-      <p class="loading-subtext" data-i18n="loading_subtext">Preparing your 3D farm landscape...</p>
-    </div>
+  <!-- Offline Status Banner -->
+  <div id="offline-banner" class="offline-banner" role="status" aria-live="polite" hidden>
+    <span aria-hidden="true">📶</span>
+    <span data-i18n="offline_banner">You are offline. Your saved farm details, language, and cached crop guide still work.</span>
   </div>
 
   <!-- =========================================================
-       FIXED FULL-SCREEN THREE.JS CANVAS
-       Renders the 2.5D depth-mapped landscape, mist, lighting & foreground crops
-       ========================================================= -->
-  <canvas id="agro-canvas" class="agro-canvas" aria-hidden="true"></canvas>
-
-  <!-- Minimal contrast helper (keeps the photorealistic scene bright) -->
-  <div class="scene-scrim" aria-hidden="true"></div>
-
-  <!-- =========================================================
-       FLOATING FROSTED-GLASS NAVIGATION BAR + LANGUAGE SWITCHER
+       TOP NAVIGATION BAR (4-STAGE JOURNEY STRUCTURE)
        ========================================================= -->
   <header class="site-header">
-    <nav class="floating-nav" aria-label="Primary navigation">
-      <!-- Left: Custom inline SVG Leaf Logo + AgroGuide brand name -->
+    <nav class="main-nav container" aria-label="Primary navigation">
       <a href="#hero" class="brand-link" aria-label="AgroGuide Home">
         <span class="brand-icon" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <svg viewBox="0 0 32 32" width="22" height="22" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path d="M26 6C16.5 6 8.5 11.2 6.5 21.5C6.2 23 6 24.5 6 26C7.5 26 9 25.8 10.5 25.5C20.8 23.5 26 15.5 26 6Z" fill="#A8F04A" stroke="#1E5B2B" stroke-width="2" stroke-linejoin="round" />
             <path d="M7 25C11.5 20.5 16.5 15.5 22 10" stroke="#1E5B2B" stroke-width="2" stroke-linecap="round" />
           </svg>
         </span>
-        <span class="brand-name" data-i18n="brand_name">AgroGuide</span>
+        <span class="brand-text">
+          <span class="brand-name" data-i18n="brand_name">AgroGuide</span>
+          <span class="brand-sub" data-i18n="brand_tagline_short">From Seed to Sale</span>
+        </span>
       </a>
 
-      <!-- Mobile menu toggle button (visible on small screens) -->
       <button
         type="button"
         id="nav-toggle"
@@ -80,98 +63,403 @@
         <span class="nav-toggle-bar"></span>
       </button>
 
-      <!-- Middle navigation links + Right Language Switcher & Get Started CTA -->
       <div id="nav-menu" class="nav-menu">
         <ul class="nav-links">
-          <li><a href="#hero" class="nav-link" data-i18n="nav_home">Home</a></li>
-          <li><a href="#finder" class="nav-link" data-i18n="nav_finder">Find My Crop</a></li>
-          <li><a href="#how-it-works" class="nav-link" data-i18n="nav_how">How It Works</a></li>
-          <li><a href="#crops-covered" class="nav-link" data-i18n="nav_crops">Crops</a></li>
+          <li><a href="#dashboard" class="nav-link" data-i18n="nav_home">Home</a></li>
+          <li><a href="#stage-before" class="nav-link is-active" data-i18n="nav_stage_before">1. Before Cultivation</a></li>
+          <li><span class="nav-link is-disabled" aria-disabled="true" data-i18n="nav_stage_during">2. During Cultivation</span></li>
+          <li><span class="nav-link is-disabled" aria-disabled="true" data-i18n="nav_stage_before_harvest">3. Before Harvest</span></li>
+          <li><span class="nav-link is-disabled" aria-disabled="true" data-i18n="nav_stage_after_harvest">4. After Harvest</span></li>
         </ul>
 
         <div class="nav-actions">
-          <div class="lang-switcher">
-            <select id="lang-select" class="lang-select" aria-label="Select language">
-              <option value="en">English</option>
-              <option value="kn">ಕನ್ನಡ</option>
-              <option value="hi">हिन्दी</option>
-            </select>
-          </div>
-          <a href="#finder" class="btn btn-lime nav-cta" data-i18n="nav_cta">Get Started</a>
+          <select id="lang-select" class="lang-select" aria-label="Select language">
+            <option value="en">English</option>
+            <option value="kn">ಕನ್ನಡ</option>
+            <option value="hi">हिन्दी</option>
+          </select>
+          <a href="#stage-before" class="btn btn-lime nav-cta" data-i18n="nav_cta">Find Crop</a>
         </div>
       </div>
     </nav>
   </header>
 
-  <!-- =========================================================
-       MAIN PAGE CONTENT
-       ========================================================= -->
   <main id="main-content">
-    <!-- -------------------------------------------------------
-         SECTION 1: HERO SECTION
-         ------------------------------------------------------- -->
-    <section id="hero" class="hero-section" aria-labelledby="hero-title">
-      <div class="hero-center">
+    <!-- =======================================================
+         COMPACT HERO BANNER (assets/landscape.jpg used ONLY here)
+         ======================================================= -->
+    <section id="hero" class="hero-banner" aria-labelledby="hero-title">
+      <div class="container hero-inner">
+        <p class="hero-eyebrow" data-i18n="hero_eyebrow">AgroGuide – From Seed to Sale</p>
         <h1 id="hero-title" class="hero-headline" data-i18n="hero_headline">Grow the Right Crop for Your Land</h1>
         <p class="hero-subtitle" data-i18n="hero_subtitle">
-          Enter your soil, season, rainfall, and water supply to discover the best-matching crops in seconds.
+          Simple crop, weather, and market guidance for small and marginal farmers — works offline in your language.
         </p>
-
         <div class="hero-actions">
-          <a href="#finder" class="btn btn-lime btn-pill" data-i18n="hero_btn_find">Find My Crop</a>
-          <a href="#how-it-works" class="btn btn-glass btn-pill" data-i18n="hero_btn_learn">Learn More</a>
+          <a href="#stage-before" class="btn btn-lime" data-i18n="hero_btn_find">1. Before Cultivation</a>
+          <a href="#dashboard" class="btn btn-outline-light" data-i18n="hero_btn_dashboard">Farm Dashboard</a>
         </div>
-      </div>
-
-      <!-- Bottom corner glass pills matching the reference layout -->
-      <div class="hero-bottom-bar">
-        <div class="glass-pill trust-pill">
-          <div class="avatar-stack" aria-hidden="true">
-            <span class="avatar avatar-1">AK</span>
-            <span class="avatar avatar-2">RP</span>
-            <span class="avatar avatar-3">MS</span>
-          </div>
-          <span class="trust-text" data-i18n="pill_trusted">Trusted by farmers</span>
-        </div>
-
-        <a href="#finder" class="glass-pill scroll-pill">
-          <span data-i18n="pill_scroll">Scroll now ↓</span>
-        </a>
       </div>
     </section>
 
-    <!-- -------------------------------------------------------
-         SECTION 2: FIND MY CROP (FROSTED-GLASS FORM CARD)
-         ------------------------------------------------------- -->
-    <section id="finder" class="section-block finder-section" aria-labelledby="finder-heading">
+    <!-- =======================================================
+         HOME DASHBOARD (CREAM/WHITE CONTENT AREA)
+         ======================================================= -->
+    <section id="dashboard" class="section-band" aria-labelledby="dash-heading">
       <div class="container">
-        <div class="section-intro">
-          <span class="section-badge" data-i18n="finder_badge">Smart Crop Finder</span>
-          <h2 id="finder-heading" class="section-title" data-i18n="finder_heading">Tell Us About Your Field</h2>
-          <p class="section-desc" data-i18n="finder_desc">
-            Adjust the parameters below to see the top crop matches and preview them growing in the 3D field.
-          </p>
+        <div class="section-header-row">
+          <div>
+            <h2 id="dash-heading" class="section-title" data-i18n="dash_heading">Farm Dashboard</h2>
+            <p class="section-desc" data-i18n="dash_subtitle">
+              Your saved farm summary, local status, and the 4 stages of your crop journey.
+            </p>
+          </div>
+          <div class="section-actions">
+            <button type="button" id="dash-listen-btn" class="listen-btn" hidden>
+              <span aria-hidden="true">🔊</span>
+              <span data-i18n="dash_listen_btn">Listen</span>
+            </button>
+          </div>
         </div>
 
-        <form id="crop-form" class="glass-card finder-card" novalidate>
-          <div class="form-grid">
-            <!-- Soil Type Dropdown (stable internal IDs preserved for language-independent scoring) -->
-            <div class="form-group">
-              <label for="soil-select" class="form-label" data-i18n="label_soil">Soil Type</label>
-              <div class="select-wrapper">
-                <select id="soil-select" name="soil" class="form-select" aria-label="Soil Type">
-                  <option value="alluvial" data-i18n="soils.alluvial">Alluvial</option>
-                  <option value="black" data-i18n="soils.black">Black</option>
-                  <option value="red" data-i18n="soils.red">Red</option>
-                  <option value="laterite" data-i18n="soils.laterite">Laterite</option>
-                  <option value="sandy" data-i18n="soils.sandy">Sandy</option>
-                  <option value="clay_loam" data-i18n="soils.clay_loam">Clay loam</option>
-                </select>
+        <!-- Useful Dashboard Info Grid -->
+        <div class="dashboard-grid">
+          <div class="card dash-card">
+            <div class="dash-card-head">
+              <span class="dash-label" data-i18n="dash_farm_label">My Farm</span>
+              <a href="#farm-profile" class="text-link" data-i18n="dash_farm_edit">Edit details</a>
+            </div>
+            <p id="dash-farm-location" class="dash-value">Mandya, Karnataka</p>
+            <p id="dash-farm-size" class="dash-subvalue">2 acres</p>
+          </div>
+
+          <div class="card dash-card">
+            <div class="dash-card-head">
+              <span class="dash-label" data-i18n="dash_weather_label">Weather Summary</span>
+              <button type="button" id="dash-weather-chip" class="source-chip" data-source-id="weather" data-i18n="source_chip_unavailable">
+                Unavailable
+              </button>
+            </div>
+            <p id="dash-weather-summary" class="dash-muted" data-i18n="dash_weather_unavailable">
+              Weather forecast could not be loaded right now.
+            </p>
+          </div>
+
+          <div class="card dash-card">
+            <div class="dash-card-head">
+              <span class="dash-label" data-i18n="dash_market_label">Latest Mandi Prices</span>
+              <button type="button" id="dash-market-chip" class="source-chip" data-source-id="market" data-i18n="source_chip_unavailable">
+                Unavailable
+              </button>
+            </div>
+            <p id="dash-market-summary" class="dash-muted" data-i18n="dash_market_unavailable">
+              Daily APMC market prices are not connected yet.
+            </p>
+          </div>
+
+          <div class="card dash-card">
+            <div class="dash-card-head">
+              <span class="dash-label" data-i18n="dash_alerts_label">Farming Alerts</span>
+            </div>
+            <p id="dash-alerts-summary" class="dash-muted" data-i18n="dash_alerts_none">
+              No extreme weather alerts for the next 7 days. Check soil moisture before sowing.
+            </p>
+          </div>
+        </div>
+
+        <!-- PART 5: VOICE-FIRST FARMER ASSISTANT -->
+        <div id="voice-assistant" class="card voice-assistant-card" aria-labelledby="voice-heading">
+          <div class="voice-header">
+            <div>
+              <h3 id="voice-heading" class="card-title" data-i18n="voice_assistant_heading">Ask AgroGuide by Voice</h3>
+              <p class="card-subtitle" data-i18n="voice_assistant_desc">
+                Tap the microphone or type a question in Kannada, Hindi, or English for crops, sowing, weather, or mandi rates.
+              </p>
+            </div>
+            <button type="button" id="voice-mic-btn" class="btn btn-lime voice-mic-btn" aria-pressed="false">
+              <span aria-hidden="true">🎤</span>
+              <span id="voice-mic-label" data-i18n="voice_mic_btn">Speak Question</span>
+            </button>
+          </div>
+
+          <p id="voice-unsupported-note" class="weather-notice" role="status" hidden></p>
+          <p id="voice-status" class="voice-status-msg" role="status" aria-live="polite" hidden></p>
+
+          <form id="voice-query-form" class="voice-query-form" novalidate>
+            <input
+              type="text"
+              id="voice-query-input"
+              class="form-input voice-query-input"
+              placeholder="Which crop is suitable for my soil?"
+              aria-label="Ask a farming question"
+            />
+            <button type="submit" id="voice-ask-btn" class="btn btn-deep-green" data-i18n="voice_ask_btn">
+              Get Answer
+            </button>
+            <button type="button" id="voice-retry-btn" class="btn btn-outline-dark" data-i18n="voice_retry_btn" hidden>
+              Repeat Voice
+            </button>
+          </form>
+
+          <div class="voice-examples-row">
+            <span class="shc-mini-label" data-i18n="voice_examples_label">Tap a common question:</span>
+            <div class="voice-chips">
+              <button type="button" class="voice-chip" data-voice-intent="crop" data-i18n="voice_q_crop">Which crop is suitable for my soil?</button>
+              <button type="button" class="voice-chip" data-voice-intent="sow" data-i18n="voice_q_sow">Should I sow now?</button>
+              <button type="button" class="voice-chip" data-voice-intent="price" data-i18n="voice_q_price">What is the latest mandi price?</button>
+              <button type="button" class="voice-chip" data-voice-intent="weather" data-i18n="voice_q_weather">Will it rain this week?</button>
+            </div>
+          </div>
+
+          <div id="voice-answer-box" class="voice-answer-box" role="region" aria-live="polite" hidden>
+            <div class="voice-answer-head">
+              <span class="dash-label" data-i18n="voice_answer_heading">Answer from AgroGuide</span>
+              <div class="voice-answer-actions">
+                <a id="voice-jump-link" href="#results" class="text-link" data-i18n="voice_jump_section" hidden>View section</a>
+                <button type="button" id="voice-answer-listen-btn" class="listen-btn" hidden>
+                  <span aria-hidden="true">🔊</span>
+                  <span data-i18n="btn_listen">Listen</span>
+                </button>
               </div>
-              <p class="field-hint" data-i18n="hint_soil">Choose the dominant soil texture in your plot.</p>
+            </div>
+            <p id="voice-answer-text" class="voice-answer-text"></p>
+          </div>
+        </div>
+
+        <!-- 4 Farming Stages Strip (Only active tools link to active sections) -->
+        <h3 class="subsection-title" data-i18n="journey_heading">4 Farming Stages</h3>
+        <div class="journey-grid">
+          <a href="#stage-before" class="card journey-card is-active-stage">
+            <div class="journey-top">
+              <span class="stage-status is-live" data-i18n="stage_active_badge">Available now</span>
+            </div>
+            <h4 class="journey-title" data-i18n="stage1_title">1. Before Cultivation</h4>
+            <p class="journey-desc" data-i18n="stage1_desc">Match crops to your soil, season, rainfall, and water supply.</p>
+          </a>
+
+          <div class="card journey-card is-upcoming-stage" aria-disabled="true">
+            <div class="journey-top">
+              <span class="stage-status" data-i18n="stage_upcoming_badge">Coming soon</span>
+            </div>
+            <h4 class="journey-title" data-i18n="stage2_title">2. During Cultivation</h4>
+            <p class="journey-desc" data-i18n="stage2_desc">Crop calendar, irrigation guidance, and leaf symptom checks.</p>
+          </div>
+
+          <div class="card journey-card is-upcoming-stage" aria-disabled="true">
+            <div class="journey-top">
+              <span class="stage-status" data-i18n="stage_upcoming_badge">Coming soon</span>
+            </div>
+            <h4 class="journey-title" data-i18n="stage3_title">3. Before Harvest</h4>
+            <p class="journey-desc" data-i18n="stage3_desc">Harvest timing and nearby APMC market comparisons.</p>
+          </div>
+
+          <div class="card journey-card is-upcoming-stage" aria-disabled="true">
+            <div class="journey-top">
+              <span class="stage-status" data-i18n="stage_upcoming_badge">Coming soon</span>
+            </div>
+            <h4 class="journey-title" data-i18n="stage4_title">4. After Harvest</h4>
+            <p class="journey-desc" data-i18n="stage4_desc">Net earnings after transport and government support schemes.</p>
+          </div>
+        </div>
+
+        <!-- Compact Farm Details Editor -->
+        <div id="farm-profile" class="card profile-card">
+          <div class="profile-header">
+            <div>
+              <h3 class="card-title" data-i18n="profile_heading">My Farm Details</h3>
+              <p class="card-subtitle" data-i18n="profile_desc">Saved automatically on your phone. No login required.</p>
+            </div>
+            <div class="profile-status-actions">
+              <span id="profile-saved-pill" class="saved-pill" role="status" aria-live="polite" data-i18n="profile_saved">
+                Saved on device
+              </span>
+              <button type="button" id="profile-listen-btn" class="listen-btn" hidden>
+                <span aria-hidden="true">🔊</span>
+                <span data-i18n="profile_listen_btn">Listen</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="profile-grid">
+            <div class="form-group">
+              <label for="profile-state" class="form-label" data-i18n="label_state">State</label>
+              <select id="profile-state" class="form-select">
+                <option value="karnataka" data-i18n="states.karnataka">Karnataka</option>
+                <option value="maharashtra" data-i18n="states.maharashtra">Maharashtra</option>
+                <option value="andhra_pradesh" data-i18n="states.andhra_pradesh">Andhra Pradesh</option>
+                <option value="telangana" data-i18n="states.telangana">Telangana</option>
+                <option value="tamil_nadu" data-i18n="states.tamil_nadu">Tamil Nadu</option>
+                <option value="other" data-i18n="states.other">Other State</option>
+              </select>
             </div>
 
-            <!-- Season Button Group (stable internal IDs: kharif, rabi, zaid) -->
+            <div class="form-group">
+              <label for="profile-district" class="form-label" data-i18n="label_district">District</label>
+              <select id="profile-district" class="form-select"></select>
+            </div>
+
+            <div class="form-group">
+              <div class="label-row">
+                <label for="profile-land-size" class="form-label" data-i18n="label_land_size">Land Size (Acres)</label>
+                <output id="land-size-badge" for="profile-land-size" class="value-badge">2 acres</output>
+              </div>
+              <input
+                type="number"
+                id="profile-land-size"
+                class="form-input"
+                min="0.25"
+                max="200"
+                step="0.25"
+                value="2"
+                inputmode="decimal"
+              />
+              <div class="quick-acre-row">
+                <button type="button" class="acre-chip" data-acres="0.5">0.5</button>
+                <button type="button" class="acre-chip" data-acres="1">1</button>
+                <button type="button" class="acre-chip is-active" data-acres="2">2</button>
+                <button type="button" class="acre-chip" data-acres="5">5</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================
+         STAGE 1: BEFORE CULTIVATION (WEATHER + FIND MY CROP)
+         ======================================================= -->
+    <section id="stage-before" class="section-band section-alt" aria-labelledby="finder-heading">
+      <div class="container">
+        <!-- PART 3: WEATHER & SOWING ADVISOR (OPEN-METEO) -->
+        <div id="weather-advisor" class="weather-block" aria-labelledby="weather-heading">
+          <div class="section-header-row">
+            <div>
+              <span class="stage-eyebrow" data-i18n="finder_badge">1. Before Cultivation</span>
+              <h2 id="weather-heading" class="section-title" data-i18n="weather_heading">Weather &amp; Sowing Advisor</h2>
+              <p class="section-desc" data-i18n="weather_desc">
+                7-day local forecast and simple sowing guidance based on your saved district or village.
+              </p>
+            </div>
+            <div class="section-actions">
+              <button type="button" id="weather-source-chip" class="source-chip" data-source-id="weather" data-i18n="source_chip_unavailable">
+                Unavailable
+              </button>
+              <button type="button" id="weather-listen-btn" class="listen-btn" hidden>
+                <span aria-hidden="true">🔊</span>
+                <span data-i18n="btn_listen">Listen</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="card weather-card">
+            <!-- Location verification & farmer village/town correction -->
+            <div class="weather-loc-bar">
+              <div>
+                <p class="weather-loc-active">
+                  <strong data-i18n="weather_location_label">Forecast location:</strong>
+                  <span id="weather-loc-display">Mandya, Karnataka</span>
+                </p>
+                <p class="field-hint" data-i18n="weather_location_note">
+                  District centre may differ from your exact field. Enter your village or town if needed.
+                </p>
+              </div>
+              <form id="weather-loc-form" class="weather-loc-form" novalidate>
+                <input
+                  type="text"
+                  id="weather-village-input"
+                  class="form-input weather-loc-input"
+                  placeholder="Enter village or town (e.g. Maddur)"
+                  aria-label="Village or town name"
+                />
+                <button type="submit" id="weather-loc-btn" class="btn btn-deep-green" data-i18n="weather_btn_update_loc">
+                  Update Location
+                </button>
+                <button type="button" id="weather-reset-loc-btn" class="btn btn-outline-dark" data-i18n="weather_btn_reset_loc">
+                  Use District
+                </button>
+                <button type="button" id="weather-refresh-btn" class="btn btn-outline-dark" data-i18n="weather_btn_refresh">
+                  Refresh Weather
+                </button>
+              </form>
+            </div>
+            <p id="weather-loc-feedback" class="field-hint" role="status" aria-live="polite" hidden></p>
+
+            <!-- Cached / Error Notice -->
+            <div id="weather-notice" class="weather-notice" role="status" aria-live="polite" hidden></div>
+
+            <!-- Weather Metrics Summary -->
+            <div id="weather-metrics" class="weather-metrics-grid" hidden>
+              <div class="weather-stat">
+                <span class="weather-stat-label" data-i18n="weather_current_temp">Current Temp</span>
+                <strong id="w-current-temp" class="weather-stat-val">—</strong>
+              </div>
+              <div class="weather-stat">
+                <span class="weather-stat-label" data-i18n="weather_7day_rain">Next 7 Days Rain</span>
+                <strong id="w-total-rain" class="weather-stat-val">—</strong>
+              </div>
+              <div class="weather-stat">
+                <span class="weather-stat-label" data-i18n="weather_temp_range">7-Day Min / Max</span>
+                <strong id="w-temp-range" class="weather-stat-val">—</strong>
+              </div>
+              <div class="weather-stat">
+                <span class="weather-stat-label" data-i18n="weather_rain_prob">Max Rain Chance</span>
+                <strong id="w-rain-prob" class="weather-stat-val">—</strong>
+              </div>
+            </div>
+
+            <!-- Sow Now / Wait Advisory + Threshold Warnings -->
+            <div id="sow-advisory-box" class="sow-advisory-box" hidden>
+              <div class="sow-advisory-top">
+                <span class="dash-label" data-i18n="sow_advisory_label">Sowing Advisory</span>
+                <span id="sow-badge" class="sow-badge">—</span>
+              </div>
+              <p id="sow-reason" class="sow-reason"></p>
+              <p id="sow-warning" class="sow-warning"></p>
+              <p class="sow-meta">
+                <strong data-i18n="weather_period_label">Forecast period:</strong>
+                <span id="w-forecast-period">—</span>
+              </p>
+              <p id="sow-limitation" class="field-hint"></p>
+            </div>
+
+            <!-- 7-Day Compact Daily Forecast List -->
+            <div id="weather-daily-wrap" class="weather-daily-wrap" hidden>
+              <h3 class="weather-daily-heading" data-i18n="weather_daily_heading">7-Day Daily Forecast</h3>
+              <div id="weather-daily-grid" class="weather-daily-grid" role="list"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-header-row finder-header-row">
+          <div>
+            <span class="stage-eyebrow" data-i18n="finder_badge">1. Before Cultivation</span>
+            <h2 id="finder-heading" class="section-title" data-i18n="finder_heading">Find My Crop</h2>
+            <p class="section-desc" data-i18n="finder_desc">
+              Enter your soil, season, rainfall, and water supply to see the top 3 suitable crops.
+            </p>
+          </div>
+          <div class="section-actions">
+            <button type="button" id="crops-source-chip" class="source-chip" data-source-id="crops" data-i18n="source_chip_sample">
+              Sample data
+            </button>
+          </div>
+        </div>
+
+        <form id="crop-form" class="card form-card" novalidate>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="soil-select" class="form-label" data-i18n="label_soil">Soil Type</label>
+              <select id="soil-select" name="soil" class="form-select">
+                <option value="alluvial" data-i18n="soils.alluvial">Alluvial</option>
+                <option value="black" data-i18n="soils.black">Black</option>
+                <option value="red" data-i18n="soils.red">Red</option>
+                <option value="laterite" data-i18n="soils.laterite">Laterite</option>
+                <option value="sandy" data-i18n="soils.sandy">Sandy</option>
+                <option value="clay_loam" data-i18n="soils.clay_loam">Clay loam</option>
+              </select>
+              <p class="field-hint" data-i18n="hint_soil">Choose the main soil type in your plot.</p>
+            </div>
+
             <div class="form-group">
               <span id="season-label" class="form-label" data-i18n="label_season">Cropping Season</span>
               <div class="button-group" role="group" aria-labelledby="season-label">
@@ -185,10 +473,9 @@
                   Zaid (Mar–Jun)
                 </button>
               </div>
-              <p id="season-hint" class="field-hint">Kharif (Monsoon): Jun – Oct • Rain-fed &amp; monsoon season</p>
+              <p id="season-hint" class="field-hint">Kharif (Monsoon): Jun – Oct • Rain-fed season</p>
             </div>
 
-            <!-- Annual Rainfall Slider -->
             <div class="form-group">
               <div class="label-row">
                 <label for="rainfall-slider" class="form-label" data-i18n="label_rainfall">Annual Rainfall</label>
@@ -212,7 +499,6 @@
               </div>
             </div>
 
-            <!-- Water Availability Button Group -->
             <div class="form-group">
               <span id="water-label" class="form-label" data-i18n="label_water">Water Availability</span>
               <div class="button-group" role="group" aria-labelledby="water-label">
@@ -226,119 +512,147 @@
                   High
                 </button>
               </div>
-              <p class="field-hint" data-i18n="hint_water">Includes irrigation canals, borewells, and pond supply.</p>
+              <p class="field-hint" data-i18n="hint_water">Includes canal, borewell, and farm pond water.</p>
+            </div>
+
+            <div class="form-group">
+              <label for="sowing-date-input" class="form-label" data-i18n="label_sowing_date">Planned Sowing Date</label>
+              <input type="date" id="sowing-date-input" name="sowingDate" class="form-input" />
+              <p class="field-hint" data-i18n="hint_sowing_date">Used to estimate each suitable crop's harvest month.</p>
+            </div>
+
+            <div class="form-group">
+              <div class="label-row">
+                <span class="form-label" data-i18n="label_shc">Soil Health Card (Optional)</span>
+                <button type="button" id="shc-toggle-btn" class="text-link" aria-expanded="false" aria-controls="shc-panel" data-i18n="btn_shc_toggle">
+                  Add N / P / K / pH
+                </button>
+              </div>
+              <div id="shc-panel" class="shc-grid" hidden>
+                <div>
+                  <label for="shc-n" class="shc-mini-label" data-i18n="shc_n_label">N (kg/ha)</label>
+                  <input type="number" id="shc-n" class="form-input shc-input" min="0" max="1000" step="1" placeholder="—" />
+                </div>
+                <div>
+                  <label for="shc-p" class="shc-mini-label" data-i18n="shc_p_label">P (kg/ha)</label>
+                  <input type="number" id="shc-p" class="form-input shc-input" min="0" max="500" step="1" placeholder="—" />
+                </div>
+                <div>
+                  <label for="shc-k" class="shc-mini-label" data-i18n="shc_k_label">K (kg/ha)</label>
+                  <input type="number" id="shc-k" class="form-input shc-input" min="0" max="1000" step="1" placeholder="—" />
+                </div>
+                <div>
+                  <label for="shc-ph" class="shc-mini-label" data-i18n="shc_ph_label">Soil pH</label>
+                  <input type="number" id="shc-ph" class="form-input shc-input" min="3.5" max="10" step="0.1" placeholder="6.5" />
+                </div>
+              </div>
+              <p id="shc-note" class="field-hint" data-i18n="hint_shc">Optional Soil Health Card values add nutrient notes without altering core crop scores.</p>
             </div>
           </div>
 
           <div class="form-actions">
-            <button type="submit" id="recommend-btn" class="btn btn-lime btn-pill btn-submit" data-i18n="btn_recommend">
+            <button type="submit" id="recommend-btn" class="btn btn-lime btn-submit" data-i18n="btn_recommend">
               Recommend Crops
             </button>
           </div>
         </form>
-      </div>
-    </section>
 
-    <!-- -------------------------------------------------------
-         SECTION 3: TOP 3 CROP RECOMMENDATION RESULTS
-         ------------------------------------------------------- -->
-    <section id="results" class="section-block results-section" aria-labelledby="results-heading">
-      <div class="container">
-        <div class="section-intro">
-          <span class="section-badge" data-i18n="results_badge">Top Recommendations</span>
-          <h2 id="results-heading" class="section-title" data-i18n="results_heading">Best Crops for Your Conditions</h2>
-          <p id="results-summary" class="section-desc" aria-live="polite" data-i18n="results_summary_default">
-            Click any recommended crop card below to grow it row by row in the 3D field.
+        <!-- Results inside Stage 1 -->
+        <div id="results" class="results-block" aria-labelledby="results-heading">
+          <div class="section-header-row">
+            <div>
+              <h3 id="results-heading" class="subsection-title" data-i18n="results_heading">Top 3 Suitable Crops</h3>
+              <p id="results-summary" class="section-desc" aria-live="polite" data-i18n="results_summary_default">
+                Ranked by soil, season, rainfall, and water fit. Tap Listen to hear any card aloud.
+              </p>
+              <p id="results-voice-note" class="voice-status-note" hidden></p>
+            </div>
+            <div class="section-actions">
+              <button type="button" id="market-source-chip" class="source-chip" data-source-id="market" data-i18n="source_chip_unavailable">
+                Unavailable
+              </button>
+              <button type="button" id="refresh-market-btn" class="btn btn-outline-dark btn-compact" data-i18n="btn_refresh_market">
+                Refresh Prices
+              </button>
+            </div>
+          </div>
+
+          <div id="results-market-notice" class="weather-notice" role="status" aria-live="polite" hidden></div>
+          <p id="results-rules-note" class="rules-note" data-i18n="results_rules_note">
+            Suitability-first rule: Crops below 55% suitability are excluded regardless of price. Price risk requires at least 3 years of harvest-month history (CV &lt; 10% Low, 10–20% Medium, &gt; 20% High).
           </p>
-          <p id="results-voice-note" class="voice-status-note" hidden></p>
+
+          <div id="results-grid" class="results-grid" role="list"></div>
+          <div id="excluded-crops-note" class="excluded-note" hidden></div>
         </div>
 
-        <!-- Three crop result cards are injected dynamically by script.js -->
-        <div id="results-grid" class="results-grid" role="list"></div>
-      </div>
-    </section>
-
-    <!-- -------------------------------------------------------
-         SECTION 4: HOW IT WORKS (THREE SIMPLE STEPS)
-         ------------------------------------------------------- -->
-    <section id="how-it-works" class="section-block how-section" aria-labelledby="how-heading">
-      <div class="container">
-        <div class="section-intro">
-          <span class="section-badge" data-i18n="how_badge">How It Works</span>
-          <h2 id="how-heading" class="section-title" data-i18n="how_heading">Three Simple Steps to Better Yields</h2>
-          <p class="section-desc" data-i18n="how_desc">
-            Transparent, weighted scoring evaluates every crop out of 100 points for your land.
-          </p>
+        <!-- Crops Included -->
+        <div id="crops-covered" class="crops-block" aria-labelledby="crops-heading">
+          <h3 id="crops-heading" class="subsection-title" data-i18n="crops_heading">Crops Included</h3>
+          <p class="section-desc" data-i18n="crops_desc">All 10 crops supported by the suitability guide.</p>
+          <div id="crop-chips" class="crop-chips" role="list"></div>
         </div>
-
-        <div class="steps-grid">
-          <article class="glass-card step-card">
-            <span class="step-number" aria-hidden="true">01</span>
-            <h3 class="step-title" data-i18n="step1_title">Enter Field Details</h3>
-            <p class="step-text" data-i18n="step1_text">
-              Select your soil type, target cropping season, expected annual rainfall, and available irrigation water.
-            </p>
-          </article>
-
-          <article class="glass-card step-card">
-            <span class="step-number" aria-hidden="true">02</span>
-            <h3 class="step-title" data-i18n="step2_title">100-Point Crop Scoring</h3>
-            <p class="step-text" data-i18n="step2_text">
-              AgroGuide scores each crop using Soil (30 pts), Season (30 pts), Rainfall fit (25 pts), and Water need (15 pts).
-            </p>
-          </article>
-
-          <article class="glass-card step-card">
-            <span class="step-number" aria-hidden="true">03</span>
-            <h3 class="step-title" data-i18n="step3_title">Compare &amp; Preview in 3D</h3>
-            <p class="step-text" data-i18n="step3_text">
-              Inspect the top 3 matches with growing durations and field tips, and preview each crop growing in 3D.
-            </p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- -------------------------------------------------------
-         SECTION 5: CROPS WE COVER (CHIPS FOR ALL CROPS)
-         ------------------------------------------------------- -->
-    <section id="crops-covered" class="section-block crops-section" aria-labelledby="crops-heading">
-      <div class="container">
-        <div class="section-intro">
-          <span class="section-badge" data-i18n="crops_badge">Crop Database</span>
-          <h2 id="crops-heading" class="section-title" data-i18n="crops_heading">Crops We Cover</h2>
-          <p class="section-desc" data-i18n="crops_desc">
-            Select any crop chip to preview it growing in the 3D field.
-          </p>
-        </div>
-
-        <!-- Crop chips are rendered dynamically from the CROPS array in script.js -->
-        <div id="crop-chips" class="crop-chips" role="list" aria-label="Supported crops"></div>
       </div>
     </section>
   </main>
 
   <!-- =========================================================
-       SECTION 6: FOOTER
+       COMPACT DATA SOURCE INFORMATION DIALOG
+       ========================================================= -->
+  <dialog id="source-dialog" class="source-dialog" aria-labelledby="source-dialog-title">
+    <div class="source-dialog-inner">
+      <div class="source-dialog-head">
+        <h3 id="source-dialog-title" class="card-title" data-i18n="source_panel_title">Data Source Details</h3>
+        <button type="button" id="source-close-x" class="icon-close-btn" aria-label="Close">✕</button>
+      </div>
+      <dl class="source-details-list">
+        <div class="source-detail-row">
+          <dt data-i18n="source_status_label">Data status</dt>
+          <dd id="sd-status">—</dd>
+        </div>
+        <div class="source-detail-row">
+          <dt data-i18n="source_name_label">Source</dt>
+          <dd id="sd-name">—</dd>
+        </div>
+        <div class="source-detail-row">
+          <dt data-i18n="source_url_label">Source URL</dt>
+          <dd id="sd-url">—</dd>
+        </div>
+        <div class="source-detail-row">
+          <dt data-i18n="source_report_date_label">Data reporting date</dt>
+          <dd id="sd-report-date">—</dd>
+        </div>
+        <div class="source-detail-row">
+          <dt data-i18n="source_retrieved_label">Last retrieved</dt>
+          <dd id="sd-retrieved">—</dd>
+        </div>
+        <div class="source-detail-row">
+          <dt data-i18n="source_licence_label">Licence / terms</dt>
+          <dd id="sd-licence">—</dd>
+        </div>
+      </dl>
+      <div class="source-dialog-actions">
+        <button type="button" id="source-close-btn" class="btn btn-deep-green" data-i18n="source_close_btn">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- =========================================================
+       FOOTER
        ========================================================= -->
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
         <span class="brand-name" data-i18n="brand_name">AgroGuide</span>
-        <span class="footer-tagline" data-i18n="footer_tagline">Smart Crop Recommendation System</span>
+        <span class="footer-tagline" data-i18n="footer_tagline">From Seed to Sale</span>
       </div>
       <p class="footer-note" data-i18n="footer_note">
-        Project 7: Basic Crop Recommendation System. Suggestions are a starting point; check with your local agriculture office before sowing.
+        AgroGuide shows estimates and starter crop guidance, not guarantees. Confirm with your local agriculture office or Raitha Samparka Kendra before sowing.
       </p>
     </div>
   </footer>
 
-  <!-- GSAP & ScrollTrigger from cdnjs for smooth restrained camera scroll choreography -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
-  <!-- Language dictionary loaded before script.js -->
   <script src="translations.js"></script>
-  <!-- Main application ES module (2.5D Three.js scene, post-processing, crop data, scoring, UI) -->
   <script type="module" src="script.js"></script>
 </body>
 </html>

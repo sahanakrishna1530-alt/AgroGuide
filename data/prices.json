@@ -1,0 +1,108 @@
+{
+  "dataStatus": "SAMPLE",
+  "source": "SAMPLE – Illustrative APMC & MSP Reference (Replace with Agmarknet / CACP data)",
+  "lastUpdated": "2026-12-01",
+  "disclaimer": "SAMPLE estimates based on illustrative past data. Prices are not guaranteed.",
+  "crops": {
+    "rice": {
+      "dataStatus": "SAMPLE",
+      "unit": "quintal",
+      "mspINR": 2300,
+      "mspNote": "TO VERIFY current KMS MSP",
+      "recentTrendPct": 3.4,
+      "estimatedRangeINR": { "min": 2250, "max": 2650 },
+      "volatilityRisk": "Low",
+      "history": [2180, 2210, 2240, 2290, 2340, 2380]
+    },
+    "wheat": {
+      "dataStatus": "SAMPLE",
+      "unit": "quintal",
+      "mspINR": 2275,
+      "mspNote": "TO VERIFY current RMS MSP",
+      "recentTrendPct": 2.8,
+      "estimatedRangeINR": { "min": 2300, "max": 2600 },
+      "volatilityRisk": "Low",
+      "history": [2220, 2250, 2290, 2320, 2350, 2390]
+    },
+    "maize": {
+      "dataStatus": "SAMPLE",
+      "unit": "quintal",
+      "mspINR": 2225,
+      "mspNote": "TO VERIFY current MSP",
+      "recentTrendPct": 4.1,
+      "estimatedRangeINR": { "min": 2050, "max": 2450 },
+      "volatilityRisk": "Medium",
+      "history": [1980, 2020, 2090, 2140, 2190, 2240]
+    },
+    "cotton": {
+      "dataStatus": "SAMPLE",
+      "unit": "quintal",
+      "mspINR": 7121,
+      "mspNote": "TO VERIFY medium/long staple MSP",
+      "recentTrendPct": -1.5,
+      "estimatedRangeINR": { "min": 6700, "max": 7500 },
+      "volatilityRisk": "Medium",
+      "history": [7200, 7150, 7080, 7040, 6990, 6950]
+    },
+    "sugarcane": {
+      "dataStatus": "SAMPLE",
+      "unit": "quintal",
+      "mspINR": 340,
+      "mspNote": "TO VERIFY FRP per quintal",
+      "recentTrendPct": 2.0,
+      "estimatedRangeINR": { "min": 315, "max": 355 },
+      "volatilityRisk": "Low",
+      "history": [315, 318, 322, 325, 330, 335]
+    },
+    "groundnut": {
+      "dataStatus": "SAMPLE",
+      "unit": "quintal",
+      "mspINR": 6783,
+      "mspNote": "TO VERIFY current MSP",
+      "recentTrendPct": 3.8,
+      "estimatedRangeINR": { "min": 6200, "max": 7100 },
+      "volatilityRisk": "Medium",
+      "history": [6100, 6220, 6350, 6480, 6550, 6620]
+    },
+    "ragi": {
+      "dataStatus": "SAMPLE",
+      "unit": "quintal",
+      "mspINR": 4290,
+      "mspNote": "TO VERIFY current MSP",
+      "recentTrendPct": 4.5,
+      "estimatedRangeINR": { "min": 3950, "max": 4450 },
+      "volatilityRisk": "Low",
+      "history": [3850, 3920, 4010, 4090, 4160, 4220]
+    },
+    "chickpea": {
+      "dataStatus": "SAMPLE",
+      "unit": "quintal",
+      "mspINR": 5440,
+      "mspNote": "TO VERIFY current MSP",
+      "recentTrendPct": 5.2,
+      "estimatedRangeINR": { "min": 5300, "max": 6100 },
+      "volatilityRisk": "Medium",
+      "history": [5150, 5260, 5380, 5490, 5580, 5650]
+    },
+    "soybean": {
+      "dataStatus": "SAMPLE",
+      "unit": "quintal",
+      "mspINR": 4892,
+      "mspNote": "TO VERIFY current MSP",
+      "recentTrendPct": -2.1,
+      "estimatedRangeINR": { "min": 4400, "max": 5050 },
+      "volatilityRisk": "Medium",
+      "history": [4780, 4720, 4690, 4640, 4590, 4560]
+    },
+    "watermelon": {
+      "dataStatus": "SAMPLE",
+      "unit": "quintal",
+      "mspINR": null,
+      "mspNote": "No MSP (perishable horticulture crop)",
+      "recentTrendPct": 6.0,
+      "estimatedRangeINR": { "min": 750, "max": 1250 },
+      "volatilityRisk": "High",
+      "history": [820, 860, 910, 950, 990, 1040]
+    }
+  }
+}

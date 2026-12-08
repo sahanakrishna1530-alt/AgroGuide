@@ -3,6 +3,12 @@
 .env.*
 !.env.example
 
+# Python & server cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+server/.cache/
+
 # System files
 .DS_Store
 Thumbs.db

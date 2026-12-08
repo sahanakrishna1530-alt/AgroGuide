@@ -1,0 +1,60 @@
+{
+  "dataStatus": "TO VERIFY",
+  "source": "TO VERIFY – Official Central & State Agriculture Portals",
+  "lastUpdated": "2026-12-01",
+  "disclaimer": "Eligibility is decided by the department. Check the official portal or your local agriculture office.",
+  "schemes": [
+    {
+      "id": "pm_kisan",
+      "dataStatus": "TO VERIFY",
+      "name": "PM-KISAN (Pradhan Mantri Kisan Samman Nidhi)",
+      "states": ["All India", "Karnataka"],
+      "categories": ["small", "marginal", "other"],
+      "benefit": "TO VERIFY: Annual income support details on official portal",
+      "eligibility": "TO VERIFY: Landholding farmer families as per official state land records",
+      "documents": ["Aadhaar Card (TO VERIFY)", "Land Record / RTC (TO VERIFY)", "Bank Passbook (TO VERIFY)"],
+      "howToApply": "TO VERIFY: Apply through official PM-KISAN portal, CSC, or local revenue/agriculture office.",
+      "officialUrl": "https://pmkisan.gov.in/",
+      "lastVerified": "TO VERIFY"
+    },
+    {
+      "id": "pmfby",
+      "dataStatus": "TO VERIFY",
+      "name": "PMFBY (Pradhan Mantri Fasal Bima Yojana)",
+      "states": ["All India", "Karnataka"],
+      "categories": ["small", "marginal", "other"],
+      "benefit": "TO VERIFY: Crop loss insurance coverage for notified crops and areas",
+      "eligibility": "TO VERIFY: Farmers cultivating notified crops in notified insurance units",
+      "documents": ["Aadhaar Card (TO VERIFY)", "Sowing Certificate / RTC (TO VERIFY)", "Bank Account Details (TO VERIFY)"],
+      "howToApply": "TO VERIFY: Enrol via PMFBY portal, bank branch, or CSC before seasonal cut-off date.",
+      "officialUrl": "https://pmfby.gov.in/",
+      "lastVerified": "TO VERIFY"
+    },
+    {
+      "id": "soil_health_card",
+      "dataStatus": "TO VERIFY",
+      "name": "Soil Health Card Scheme",
+      "states": ["All India", "Karnataka"],
+      "categories": ["small", "marginal", "other"],
+      "benefit": "TO VERIFY: Soil testing and nutrient status card for farm plots",
+      "eligibility": "TO VERIFY: Farmers requesting soil testing through state agriculture centres",
+      "documents": ["Farmer ID / Aadhaar (TO VERIFY)", "Survey / Plot Details (TO VERIFY)"],
+      "howToApply": "TO VERIFY: Contact your nearest Raitha Samparka Kendra (RSK) / KVK / agriculture office.",
+      "officialUrl": "https://soilhealth.dac.gov.in/",
+      "lastVerified": "TO VERIFY"
+    },
+    {
+      "id": "karnataka_raitamitra",
+      "dataStatus": "TO VERIFY",
+      "name": "Karnataka State Farmer Welfare & Krishi Bhagya / Raita Mitra Schemes",
+      "states": ["Karnataka"],
+      "categories": ["small", "marginal", "other"],
+      "benefit": "TO VERIFY: State subsidies on seeds, micro-irrigation, and farm ponds as notified",
+      "eligibility": "TO VERIFY: Karnataka farmers registered on FRUITS portal with valid FID",
+      "documents": ["FRUITS Farmer ID (TO VERIFY)", "RTC / Pahani (TO VERIFY)", "Aadhaar & Bank Details (TO VERIFY)"],
+      "howToApply": "TO VERIFY: Apply through Raitha Samparka Kendra (RSK) or official Raita Mitra portal.",
+      "officialUrl": "https://raitamitra.karnataka.gov.in/",
+      "lastVerified": "TO VERIFY"
+    }
+  ]
+}

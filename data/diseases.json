@@ -1,0 +1,33 @@
+{
+  "dataStatus": "SAMPLE",
+  "source": "SAMPLE – Illustrative Crop Symptom Checklist (Not a medical/chemical prescription)",
+  "lastUpdated": "2026-12-01",
+  "safetyNote": "Illustrative guidance only. Never apply pesticides without confirming with your local agriculture office or Kisan Call Centre (1800-180-1551).",
+  "conditions": [
+    {
+      "id": "leaf_spot_sample",
+      "dataStatus": "SAMPLE",
+      "possibleIssue": "Fungal / Leaf Spot Symptoms (Illustrative)",
+      "visibleSymptoms": "Brown or grey spindle-shaped spots on leaves with yellow margins.",
+      "possibleCauses": ["High humidity or prolonged leaf wetness", "Dense plant spacing reducing airflow"],
+      "safeFirstSteps": [
+        "Inspect nearby plants to check if symptoms are spreading.",
+        "Avoid overhead irrigation late in the evening so leaves dry faster.",
+        "Remove and dispose of severely dried lower leaves away from the field.",
+        "Consult your local Raitha Samparka Kendra / agriculture officer before any treatment."
+      ]
+    },
+    {
+      "id": "nutrient_yellowing_sample",
+      "dataStatus": "SAMPLE",
+      "possibleIssue": "Possible Nutrient Deficiency / Chlorosis (Illustrative)",
+      "visibleSymptoms": "Uniform pale green or yellowing starting on older or younger leaves.",
+      "possibleCauses": ["Low soil nitrogen or organic carbon", "Waterlogging affecting root uptake"],
+      "safeFirstSteps": [
+        "Check soil drainage and avoid standing water where not required.",
+        "Compare leaf symptoms against your Soil Health Card nutrient levels.",
+        "Ask a local agriculture officer before applying any foliar feed or fertiliser."
+      ]
+    }
+  ]
+}

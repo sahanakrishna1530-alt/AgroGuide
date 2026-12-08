@@ -1,0 +1,48 @@
+{
+  "dataStatus": "SAMPLE",
+  "source": "SAMPLE – General Crop Irrigation Guidelines (To verify with local agriculture office)",
+  "lastUpdated": "2026-12-01",
+  "rainReductionThresholdMm": 20,
+  "crops": {
+    "rice": {
+      "dripSuitable": false,
+      "stages": {
+        "germination": "Keep nursery / field moist without deep flooding.",
+        "vegetative": "Maintain shallow water (2–5 cm) during tillering.",
+        "flowering": "Critical moisture stage; avoid soil cracking.",
+        "maturity": "Stop irrigation 10–12 days before harvest."
+      },
+      "waterSavingPractices": ["Alternate Wetting and Drying (AWD) (SAMPLE)", "Proper field bund maintenance"]
+    },
+    "ragi": {
+      "dripSuitable": true,
+      "stages": {
+        "germination": "Light irrigation after sowing if soil is dry.",
+        "vegetative": "Mostly rainfed; irrigate only during prolonged dry spells.",
+        "flowering": "One protective irrigation during earhead emergence helps yield.",
+        "maturity": "Stop watering once grains harden."
+      },
+      "waterSavingPractices": ["Conservation furrows", "Organic mulching between rows"]
+    },
+    "sugarcane": {
+      "dripSuitable": true,
+      "stages": {
+        "germination": "Frequent light irrigation for uniform sprouting.",
+        "vegetative": "Moderate steady moisture during tillering and grand growth.",
+        "flowering": "Maintain soil moisture without waterlogging.",
+        "maturity": "Reduce watering 3–4 weeks before harvest to improve sugar recovery."
+      },
+      "waterSavingPractices": ["Sub-surface or surface drip irrigation", "Trash mulching in alternate furrows"]
+    },
+    "watermelon": {
+      "dripSuitable": true,
+      "stages": {
+        "germination": "Light moisture around seed pits.",
+        "vegetative": "Moderate drip irrigation as vines spread.",
+        "flowering": "Steady moisture during fruit set.",
+        "maturity": "Reduce watering slightly near harvest for better sweetness."
+      },
+      "waterSavingPractices": ["Drip irrigation with plastic or straw mulch", "Early morning watering"]
+    }
+  }
+}

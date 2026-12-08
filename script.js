@@ -1,171 +1,227 @@
 /* ==========================================================================
-   AgroGuide – Smart Crop Recommendation System
-   script.js (ES Module):
-   - Preserved Crop Database, 100-Point Scoring Logic & UI Event Bindings
-   - Photorealistic 2.5D Photo-Depth Environment (assets/landscape.jpg +
-     assets/depth.png), Subtle Mist & Clouds, God-Rays, Dust Particles,
-     PBR InstancedMesh Foreground Crops with Wind Sway, Post-Processing,
-     and GSAP ScrollTrigger Camera Choreography
+   AgroGuide – From Seed to Sale | Application Script (script.js)
+   Parts 1, 3, 4 & 5 – Farmer Profile, Weather & Sowing Advisor, Market
+   Intelligence, Suitability-First Ranking, Risk/Backtest, Charts, Profit & Voice
    ========================================================================== */
 
-import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import {
+  DEFAULT_MARKET_CONFIG,
+  filterSuitableCrops,
+  estimateHarvestMonth,
+  summarizeHistoricalPrices,
+  calculateHarvestEstimate,
+  calculateCvRisk,
+  runWalkForwardBacktest,
+  calculateProfitEstimate,
+  rankSuitableCrops
+} from './market_intel.js';
 
-/* ==========================================================================
-   0. EASY-TO-TUNE 2.5D SCENE PARAMETERS
-   ========================================================================== */
-const SCENE_TUNING = {
-  displacement: 0.65,    // Depth displacement in world units (0.3 to 0.8 avoids edge tearing)
-  invertDepth: false,    // False = white is near, black is far; set true to flip depth
-  overscan: 1.15,        // ~15% overscan so plane edges stay outside the viewport
-  maxMistOpacity: 0.21,  // Keep mist subtle (< 0.25) so the photo never looks washed out
-  pixelRatioCap: 1.5     // Cap devicePixelRatio at 1.5 for smooth performance
+import {
+  matchVoiceIntent,
+  buildVoiceAssistantAnswer
+} from './voice_assistant.js';
+
+const LANG_STORAGE_KEY = 'agroguide_lang';
+const PROFILE_STORAGE_KEY = 'agroguide_profile_v1';
+const ASSUMPTIONS_STORAGE_KEY = 'agroguide_crop_assumptions_v1';
+const DATA_CACHE_PREFIX = 'agroguide_data_';
+const WEATHER_CACHE_KEY = 'agroguide_weather_cache_v1';
+const MARKET_CACHE_KEY = 'agroguide_market_cache_v1';
+const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+const OPEN_METEO_GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
+
+let VERIFIED_DISTRICTS = {};
+let MARKET_CONFIG = DEFAULT_MARKET_CONFIG;
+const chartInstances = new Map();
+
+function getTodayISO() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+const DISTRICTS_BY_STATE = {
+  karnataka: [
+    'Bengaluru Rural',
+    'Mandya',
+    'Mysuru',
+    'Hassan',
+    'Tumakuru',
+    'Belagavi',
+    'Dharwad',
+    'Kalaburagi',
+    'Raichur',
+    'Shivamogga',
+    'Ballari',
+    'Kolar',
+    'Chikkamagaluru',
+    'Dakshina Kannada',
+    'Udupi',
+    'Other'
+  ],
+  maharashtra: ['Pune', 'Nashik', 'Nagpur', 'Kolhapur', 'Solapur', 'Satara', 'Other'],
+  andhra_pradesh: ['Guntur', 'Krishna', 'Kurnool', 'Anantapur', 'East Godavari', 'Other'],
+  telangana: ['Nizamabad', 'Warangal', 'Karimnagar', 'Nalgonda', 'Khammam', 'Other'],
+  tamil_nadu: ['Thanjavur', 'Coimbatore', 'Erode', 'Madurai', 'Salem', 'Other'],
+  other: ['Local District']
 };
 
 /* ==========================================================================
-   1. CROP DATABASE (Single Editable Array — Preserved)
-   Each crop stores agronomic suitability rules and visual properties:
-   - name: Display name of the crop
-   - suitableSoils: Array of soil types where the crop thrives
-   - seasons: Array of Indian cropping seasons ('Kharif', 'Rabi', 'Zaid')
-   - rainfallRange: Ideal annual rainfall window in millimeters { min, max }
-   - waterNeed: 1 = Low, 2 = Medium, 3 = High irrigation requirement
-   - duration: Typical seed-to-harvest growing period
-   - tip: Practical cultivation tip shown on the result card
-   - colour: Accent hex color used for UI swatches and botanical leaf/grain tints
-   - shape: Plant morphology style ('blades', 'ears', 'stalks', 'balls', 'bushes')
+   1. INDIAN NUMBER & CURRENCY FORMATTERS + SAFE STORAGE
    ========================================================================== */
-const CROPS = [
-  {
-    id: 'rice',
-    name: 'Rice',
-    suitableSoils: ['alluvial', 'clay_loam', 'laterite'],
-    seasons: ['kharif', 'rabi'],
-    rainfallRange: { min: 1100, max: 2500 },
-    waterNeed: 3,
-    duration: '110–140 days',
-    tip: 'Maintain 2–5 cm standing water during active tillering and drain the field 10 days before harvest.',
-    colour: '#8BE04E',
-    shape: 'blades'
-  },
-  {
-    id: 'wheat',
-    name: 'Wheat',
-    suitableSoils: ['alluvial', 'clay_loam', 'black'],
-    seasons: ['rabi'],
-    rainfallRange: { min: 400, max: 1000 },
-    waterNeed: 2,
-    duration: '115–135 days',
-    tip: 'Give the first irrigation at the Crown Root Initiation (CRI) stage around 21 days after sowing.',
-    colour: '#F2C94C',
-    shape: 'ears'
-  },
-  {
-    id: 'maize',
-    name: 'Maize',
-    suitableSoils: ['alluvial', 'red', 'black', 'clay_loam'],
-    seasons: ['kharif', 'rabi', 'zaid'],
-    rainfallRange: { min: 500, max: 1100 },
-    waterNeed: 2,
-    duration: '90–110 days',
-    tip: 'Sow on raised ridges to prevent waterlogging and ensure moisture during tasseling and silking.',
-    colour: '#F5D547',
-    shape: 'stalks'
-  },
-  {
-    id: 'cotton',
-    name: 'Cotton',
-    suitableSoils: ['black', 'alluvial', 'red'],
-    seasons: ['kharif'],
-    rainfallRange: { min: 500, max: 1000 },
-    waterNeed: 2,
-    duration: '150–180 days',
-    tip: 'Use deep ploughing before monsoon onset and avoid excess nitrogen so plants focus on boll formation.',
-    colour: '#F6F8F1',
-    shape: 'balls'
-  },
-  {
-    id: 'sugarcane',
-    name: 'Sugarcane',
-    suitableSoils: ['alluvial', 'black', 'clay_loam', 'laterite'],
-    seasons: ['kharif', 'rabi'],
-    rainfallRange: { min: 1000, max: 2200 },
-    waterNeed: 3,
-    duration: '300–360 days',
-    tip: 'Plant healthy three-budded setts in deep furrows and earth up the rows at 4 months for stalk support.',
-    colour: '#79D94C',
-    shape: 'stalks'
-  },
-  {
-    id: 'groundnut',
-    name: 'Groundnut',
-    suitableSoils: ['sandy', 'red', 'alluvial', 'laterite'],
-    seasons: ['kharif', 'zaid'],
-    rainfallRange: { min: 500, max: 1100 },
-    waterNeed: 1,
-    duration: '100–120 days',
-    tip: 'Apply gypsum at the flowering stage to support strong peg penetration and well-filled pods.',
-    colour: '#A8F04A',
-    shape: 'bushes'
-  },
-  {
-    id: 'ragi',
-    name: 'Ragi',
-    suitableSoils: ['red', 'laterite', 'sandy'],
-    seasons: ['kharif', 'rabi'],
-    rainfallRange: { min: 400, max: 1000 },
-    waterNeed: 1,
-    duration: '100–120 days',
-    tip: 'Transplant 21-day-old seedlings at uniform spacing to boost tillering even in dryland red soils.',
-    colour: '#9AD95A',
-    shape: 'blades'
-  },
-  {
-    id: 'chickpea',
-    name: 'Chickpea',
-    suitableSoils: ['black', 'alluvial', 'sandy', 'clay_loam'],
-    seasons: ['rabi'],
-    rainfallRange: { min: 300, max: 750 },
-    waterNeed: 1,
-    duration: '95–115 days',
-    tip: 'Nip the apical buds 35–40 days after sowing to encourage lateral branches and more pods.',
-    colour: '#7DC95E',
-    shape: 'bushes'
-  },
-  {
-    id: 'soybean',
-    name: 'Soybean',
-    suitableSoils: ['black', 'clay_loam', 'red'],
-    seasons: ['kharif'],
-    rainfallRange: { min: 600, max: 1200 },
-    waterNeed: 2,
-    duration: '90–105 days',
-    tip: 'Treat seeds with Rhizobium culture before sowing to naturally improve nitrogen fixation in the soil.',
-    colour: '#8CE063',
-    shape: 'bushes'
-  },
-  {
-    id: 'watermelon',
-    name: 'Watermelon',
-    suitableSoils: ['sandy', 'alluvial', 'red', 'laterite'],
-    seasons: ['zaid'],
-    rainfallRange: { min: 200, max: 650 },
-    waterNeed: 2,
-    duration: '75–90 days',
-    tip: 'Use straw mulch under developing fruits to keep moisture steady and prevent soil rot.',
-    colour: '#42A84D',
-    shape: 'balls'
+function formatIndianNumber(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return String(value ?? '');
+  return new Intl.NumberFormat('en-IN').format(num);
+}
+
+function formatINR(amount) {
+  const num = Number(amount);
+  if (!Number.isFinite(num)) return '₹0';
+  return `₹${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(Math.round(num))}`;
+}
+
+function readStorageJSON(key, fallback) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : fallback;
+  } catch (_) {
+    return fallback;
   }
-];
+}
 
-/* Language dictionary helper (reads from window.TRANSLATIONS loaded before script.js) */
-const LANG_STORAGE_KEY = 'agroguide_lang';
+function writeStorageJSON(key, value) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
+/* ==========================================================================
+   2. DATA LOADING & HONEST SOURCE METADATA TRACKING
+   ========================================================================== */
+let CROPS = [];
+
+const sourceRegistry = {
+  crops: {
+    statusKey: 'status_unavailable',
+    chipKey: 'source_chip_unavailable',
+    sourceName: 'data/crops.json',
+    sourceUrl: '',
+    reportingDate: '',
+    retrievedAt: '',
+    licence: ''
+  },
+  weather: {
+    statusKey: 'status_unavailable',
+    chipKey: 'source_chip_unavailable',
+    sourceName: 'Open-Meteo Weather Forecast API',
+    sourceUrl: 'https://open-meteo.com/',
+    reportingDate: '',
+    retrievedAt: '',
+    licence: 'CC BY 4.0 (Creative Commons Attribution 4.0)'
+  },
+  market: {
+    statusKey: 'status_unavailable',
+    chipKey: 'source_chip_unavailable',
+    sourceName: 'Agmarknet / CEDA (Part 2 backend pending)',
+    sourceUrl: 'https://data.gov.in/',
+    reportingDate: '',
+    retrievedAt: '',
+    licence: 'Government Open Data Licence (to verify in Part 2)'
+  }
+};
+
+async function loadCropsData() {
+  const cacheKey = `${DATA_CACHE_PREFIX}crops_v2`;
+  try {
+    const response = await fetch('data/crops.json', { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    const retrievedAt = new Date().toLocaleString('en-IN', {
+      dateStyle: 'medium',
+      timeStyle: 'short'
+    });
+
+    writeStorageJSON(cacheKey, { payload, retrievedAt });
+
+    if (payload && Array.isArray(payload.crops)) {
+      CROPS = payload.crops;
+    }
+
+    sourceRegistry.crops = {
+      statusKey: 'status_sample',
+      chipKey: 'source_chip_sample',
+      sourceName: payload.sourceName || 'data/crops.json',
+      sourceUrl: payload.sourceUrl || '',
+      reportingDate: payload.reportingDate || '',
+      retrievedAt,
+      licence: payload.licence || ''
+    };
+  } catch (_) {
+    const cached = readStorageJSON(cacheKey, null);
+    if (cached && cached.payload && Array.isArray(cached.payload.crops)) {
+      CROPS = cached.payload.crops;
+      sourceRegistry.crops = {
+        statusKey: 'status_cached',
+        chipKey: 'source_chip_cached',
+        sourceName: cached.payload.sourceName || 'data/crops.json',
+        sourceUrl: cached.payload.sourceUrl || '',
+        reportingDate: cached.payload.reportingDate || '',
+        retrievedAt: cached.retrievedAt || '',
+        licence: cached.payload.licence || ''
+      };
+    }
+  }
+}
+
+async function loadDistrictsData() {
+  const cacheKey = `${DATA_CACHE_PREFIX}districts_v1`;
+  try {
+    const response = await fetch('data/districts.json', { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    writeStorageJSON(cacheKey, payload);
+    if (payload && payload.districts) {
+      VERIFIED_DISTRICTS = payload.districts;
+    }
+  } catch (_) {
+    const cached = readStorageJSON(cacheKey, null);
+    if (cached && cached.districts) {
+      VERIFIED_DISTRICTS = cached.districts;
+    }
+  }
+}
+
+async function loadMarketConfig() {
+  const cacheKey = `${DATA_CACHE_PREFIX}market_config_v1`;
+  try {
+    const response = await fetch('data/market_config.json', { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    writeStorageJSON(cacheKey, payload);
+    if (payload && payload.riskThresholds && payload.suitabilityThreshold) {
+      MARKET_CONFIG = payload;
+    }
+  } catch (_) {
+    const cached = readStorageJSON(cacheKey, null);
+    if (cached && cached.riskThresholds) {
+      MARKET_CONFIG = cached;
+    }
+  }
+}
+
+/* ==========================================================================
+   3. TRANSLATION HELPERS
+   ========================================================================== */
 function getTranslationsMap() {
-  return (typeof window !== 'undefined' && window.TRANSLATIONS) ? window.TRANSLATIONS : {};
+  return typeof window !== 'undefined' && window.TRANSLATIONS ? window.TRANSLATIONS : {};
 }
 
 function getLangPack(lang = appState.lang) {
@@ -181,31 +237,27 @@ function formatTemplate(template, vars) {
 }
 
 function getNestedValue(obj, dotPath) {
-  return dotPath.split('.').reduce((acc, part) => (acc && acc[part] !== undefined ? acc[part] : undefined), obj);
+  return dotPath
+    .split('.')
+    .reduce((acc, part) => (acc && acc[part] !== undefined ? acc[part] : undefined), obj);
 }
 
 /* ==========================================================================
-   2. CROP SCORING LOGIC (Preserved Separate, Well-Commented Function)
-   Uses stable internal IDs so scores and top 3 crops are identical in all languages.
-   Total possible score = 100 points:
+   4. PRESERVED 100-POINT CROP SCORING LOGIC (Uses Stable Internal IDs)
    - Soil match      : 30 points
    - Season match    : 30 points
    - Rainfall fit    : 25 points
    - Water-need fit  : 15 points
    ========================================================================== */
-
-/**
- * Builds a localized explanation sentence from translated parts (never joins English strings).
- */
 function buildLocalizedReason(crop, input, metrics, lang = appState.lang) {
   const t = getLangPack(lang);
   if (!t) return '';
 
   const { soilExact, seasonExact, rainfallDistance, waterDiff } = metrics;
   const { min, max } = crop.rainfallRange;
-  const soilLabel = t.soils[input.soil] || input.soil;
-  const seasonLabel = t.seasons[input.season] || input.season;
-  const waterLabel = t.water_levels[input.water] || String(input.water);
+  const soilLabel = (t.soils && t.soils[input.soil]) || input.soil;
+  const seasonLabel = (t.seasons && t.seasons[input.season]) || input.season;
+  const waterLabel = (t.water_levels && t.water_levels[input.water]) || String(input.water);
   const unit = t.unit_mm || 'mm';
 
   const parts = [];
@@ -215,7 +267,7 @@ function buildLocalizedReason(crop, input, metrics, lang = appState.lang) {
   } else {
     const preferredSoils = crop.suitableSoils
       .slice(0, 2)
-      .map((sId) => t.soils[sId] || sId)
+      .map((sId) => (t.soils && t.soils[sId]) || sId)
       .join(t.reason_or || ' / ');
     parts.push(formatTemplate(t.reason_soil_other, { soils: preferredSoils }));
   }
@@ -224,7 +276,7 @@ function buildLocalizedReason(crop, input, metrics, lang = appState.lang) {
     parts.push(formatTemplate(t.reason_season_exact, { season: seasonLabel }));
   } else {
     const typicalSeasons = crop.seasons
-      .map((seId) => t.seasons[seId] || seId)
+      .map((seId) => (t.seasons && t.seasons[seId]) || seId)
       .join(t.reason_slash || ' / ');
     parts.push(formatTemplate(t.reason_season_other, { seasons: typicalSeasons }));
   }
@@ -245,42 +297,27 @@ function buildLocalizedReason(crop, input, metrics, lang = appState.lang) {
   return lang === 'en' ? joined.charAt(0).toUpperCase() + joined.slice(1) : joined;
 }
 
-/**
- * Calculates how well a single crop fits the farmer's field conditions.
- * @param {Object} crop - One crop entry from the CROPS array.
- * @param {Object} input - User inputs with stable IDs { soil, season, rainfall, water }.
- * @returns {Object} Detailed result with total score (0-100), breakdown, and metrics.
- */
 function scoreCrop(crop, input) {
-  // 1. Soil Match (max 30 points)
   const soilExact = crop.suitableSoils.includes(input.soil);
   const soilScore = soilExact ? 30 : 0;
 
-  // 2. Season Match (max 30 points)
   const seasonExact = crop.seasons.includes(input.season);
   const seasonScore = seasonExact ? 30 : 0;
 
-  // 3. Rainfall Fit (max 25 points)
   const { min, max } = crop.rainfallRange;
   let rainfallDistance = 0;
-  if (input.rainfall < min) {
-    rainfallDistance = min - input.rainfall;
-  } else if (input.rainfall > max) {
-    rainfallDistance = input.rainfall - max;
-  }
+  if (input.rainfall < min) rainfallDistance = min - input.rainfall;
+  else if (input.rainfall > max) rainfallDistance = input.rainfall - max;
+
   const rainfallScore =
     rainfallDistance === 0
       ? 25
       : Math.max(0, Math.round(25 - (rainfallDistance / 550) * 25));
 
-  // 4. Water-Need Fit (max 15 points)
   const waterDiff = Math.abs(crop.waterNeed - input.water);
   let waterScore = 0;
-  if (waterDiff === 0) {
-    waterScore = 15;
-  } else if (waterDiff === 1) {
-    waterScore = 8;
-  }
+  if (waterDiff === 0) waterScore = 15;
+  else if (waterDiff === 1) waterScore = 8;
 
   const totalScore = soilScore + seasonScore + rainfallScore + waterScore;
   const metrics = { soilExact, seasonExact, rainfallDistance, waterDiff };
@@ -296,11 +333,6 @@ function scoreCrop(crop, input) {
   };
 }
 
-/**
- * Scores all crops in CROPS, sorts from highest to lowest, and returns top 3.
- * @param {Object} input - { soil, season, rainfall, water }
- * @returns {Array<Object>} Top 3 scored crop objects
- */
 function getTopRecommendations(input) {
   return CROPS.map((crop) => scoreCrop(crop, input))
     .sort((a, b) => {
@@ -314,1495 +346,109 @@ function getTopRecommendations(input) {
 }
 
 /* ==========================================================================
-   3. APPLICATION STATE (Uses Stable Internal IDs)
+   5. APPLICATION STATE & LOCALSTORAGE PROFILE
    ========================================================================== */
 const appState = {
   lang: 'en',
+  state: 'karnataka',
+  district: 'Mandya',
+  customLocation: null,
+  landSize: 2,
   soil: 'alluvial',
   season: 'kharif',
   rainfall: 1200,
   water: 2,
-  activeCropId: 'rice',
+  sowingDate: getTodayISO(),
+  soilHealthCard: { n: '', p: '', k: '', ph: '' },
+  cropAssumptions: {},
   speakingCropId: null,
-  recommendations: []
+  recommendations: [],
+  excludedRecommendations: [],
+  marketDataByCrop: {},
+  marketMode: 'unavailable', // 'live' | 'historical' | 'cached' | 'unavailable'
+  marketUpdatedAt: '',
+  weatherForecast: null,
+  weatherMode: 'unavailable' // 'live' | 'cached' | 'unavailable'
 };
 
-/* ==========================================================================
-   4. PHOTOREALISTIC 2.5D PHOTO-DEPTH SCENE, ATMOSPHERE, PBR CROPS & POST-FX
-   ========================================================================== */
-const AgroScene3D = (() => {
-  const PHOTO_PATH = 'assets/landscape.jpg';
-  const DEPTH_PATH = 'assets/depth.png';
-  const PHOTO_PLANE_Z = -8.0;
-  const CAMERA_BASE_Z = 10.2;
-
-  const urlParams = new URLSearchParams(window.location.search);
-  const DEBUG_DEPTH_VIEW = urlParams.has('debug');
-
-  // Detect prefers-reduced-motion live
-  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let prefersReducedMotion = motionQuery.matches;
-
-  // Season lighting & atmospheric color grading presets (keyed by stable season ID)
-  const SEASON_MOODS = {
-    kharif: {
-      topSky: new THREE.Color(0x7395b0),
-      midValley: new THREE.Color(0x3b6e49),
-      lowValley: new THREE.Color(0x1b4029),
-      mistColor: new THREE.Color(0xcbdce9),
-      mistOpacity: 0.2,
-      fogColor: new THREE.Color(0x9fb8c9),
-      fogDensity: 0.0052,
-      sunColor: new THREE.Color(0xe6eff7),
-      sunIntensity: 1.65,
-      hemiSky: new THREE.Color(0xc4d8e8),
-      hemiGround: new THREE.Color(0x284729),
-      gradeWarm: new THREE.Color(0xfff6ea),
-      gradeCool: new THREE.Color(0xa6c1d6),
-      photoTint: new THREE.Color(0xf6fafd),
-      windStrength: 1.15
-    },
-    rabi: {
-      topSky: new THREE.Color(0x6da9db),
-      midValley: new THREE.Color(0x478246),
-      lowValley: new THREE.Color(0x1e4a2a),
-      mistColor: new THREE.Color(0xeaf4fc),
-      mistOpacity: 0.14,
-      fogColor: new THREE.Color(0xb6d3e8),
-      fogDensity: 0.0038,
-      sunColor: new THREE.Color(0xfff6e0),
-      sunIntensity: 2.1,
-      hemiSky: new THREE.Color(0xc6e4ff),
-      hemiGround: new THREE.Color(0x2f5228),
-      gradeWarm: new THREE.Color(0xfff3db),
-      gradeCool: new THREE.Color(0x9bc0e0),
-      photoTint: new THREE.Color(0xffffff),
-      windStrength: 0.85
-    },
-    zaid: {
-      topSky: new THREE.Color(0xdba96e),
-      midValley: new THREE.Color(0x6b8c3f),
-      lowValley: new THREE.Color(0x2c4720),
-      mistColor: new THREE.Color(0xfce9c7),
-      mistOpacity: 0.16,
-      fogColor: new THREE.Color(0xd9be96),
-      fogDensity: 0.0044,
-      sunColor: new THREE.Color(0xffd796),
-      sunIntensity: 2.4,
-      hemiSky: new THREE.Color(0xffe3b5),
-      hemiGround: new THREE.Color(0x474f24),
-      gradeWarm: new THREE.Color(0xffe6ba),
-      gradeCool: new THREE.Color(0x8aa3bf),
-      photoTint: new THREE.Color(0xfff2dc),
-      windStrength: 0.95
-    }
-  };
-
-  let scene, camera, renderer, composer, gradePass, bloomPass;
-  let usePostProcessing = true;
-  let webglAvailable = true;
-  let rafId = null;
-
-  let hemiLight, dirLight, rimLight;
-  let fallbackBackdropMesh, depthPhotoMesh;
-  let photoAspect = 1600 / 1039;
-  let mistLayers = [];
-  let cloudLayers = [];
-  let godRaysGroup, sunGlowSprite;
-  let pollenPoints, rainPoints, rainPositions, rainVelocities, rainMaxCount;
-
-  let foregroundGroup;
-  let activeCropMesh = null;
-  let activeCropMaterial = null;
-
-  let currentMood = cloneMood(SEASON_MOODS.kharif);
-  let targetMood = SEASON_MOODS.kharif;
-  let currentRainfall = 1200;
-  let cropGrowElapsed = 0;
-  let isMobileDevice = window.innerWidth < 768;
-
-  // Clamped camera state driven by GSAP ScrollTrigger + subtle mouse parallax + drift
-  const scrollCam = { x: 0, y: 1.25, z: CAMERA_BASE_Z, lookY: 0.35 };
-  const mouse = { x: 0, y: 0, targetX: 0, targetY: 0 };
-
-  function cloneMood(src) {
-    return {
-      topSky: src.topSky.clone(),
-      midValley: src.midValley.clone(),
-      lowValley: src.lowValley.clone(),
-      mistColor: src.mistColor.clone(),
-      mistOpacity: src.mistOpacity,
-      fogColor: src.fogColor.clone(),
-      fogDensity: src.fogDensity,
-      sunColor: src.sunColor.clone(),
-      sunIntensity: src.sunIntensity,
-      hemiSky: src.hemiSky.clone(),
-      hemiGround: src.hemiGround.clone(),
-      gradeWarm: src.gradeWarm.clone(),
-      gradeCool: src.gradeCool.clone(),
-      photoTint: src.photoTint.clone(),
-      windStrength: src.windStrength
-    };
-  }
-
-  /* ------------------------------------------------------------------------
-     A. FALLBACK GRADIENT & 2.5D DEPTH-DISPLACED PHOTOGRAPH (256x256)
-     ------------------------------------------------------------------------ */
-  function buildGradientFallback() {
-    const geo = new THREE.PlaneGeometry(54, 34, 1, 1);
-    const mat = new THREE.ShaderMaterial({
-      depthWrite: false,
-      uniforms: {
-        uTopColor: { value: currentMood.topSky },
-        uMidColor: { value: currentMood.midValley },
-        uLowColor: { value: currentMood.lowValley }
-      },
-      vertexShader: `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 uTopColor;
-        uniform vec3 uMidColor;
-        uniform vec3 uLowColor;
-        varying vec2 vUv;
-        void main() {
-          vec3 topMix = mix(uMidColor, uTopColor, smoothstep(0.32, 0.92, vUv.y));
-          vec3 col = mix(uLowColor, topMix, smoothstep(0.0, 0.48, vUv.y));
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `
-    });
-    fallbackBackdropMesh = new THREE.Mesh(geo, mat);
-    fallbackBackdropMesh.position.set(0, 1.0, PHOTO_PLANE_Z - 1.5);
-    scene.add(fallbackBackdropMesh);
-  }
-
-  /**
-   * Scales the 2.5D photo plane to behave identically to CSS background-size: cover
-   * while maintaining photoAspect and ~15% overscan on any screen size.
-   */
-  function fitPhotoPlaneToViewport() {
-    if (!depthPhotoMesh || !camera) return;
-
-    const maxDistance = CAMERA_BASE_Z - PHOTO_PLANE_Z;
-    const fovRad = THREE.MathUtils.degToRad(camera.fov);
-    const visibleH = 2 * maxDistance * Math.tan(fovRad / 2);
-    const visibleW = visibleH * camera.aspect;
-
-    const targetW = visibleW * SCENE_TUNING.overscan;
-    const targetH = visibleH * SCENE_TUNING.overscan;
-
-    let planeH = targetH;
-    let planeW = planeH * photoAspect;
-    if (planeW < targetW) {
-      planeW = targetW;
-      planeH = planeW / photoAspect;
-    }
-
-    depthPhotoMesh.scale.set(planeW, planeH, 1);
-  }
-
-  function loadPhotoDepthLandscape() {
-    const loader = new THREE.TextureLoader();
-    let photoTex = null;
-    let depthTex = null;
-
-    const tryBuildPhotoPlane = () => {
-      if (!photoTex || !depthTex || depthPhotoMesh) return;
-
-      // Exact texture configuration requested for color photo & linear depth map
-      photoTex.colorSpace = THREE.SRGBColorSpace;
-      photoTex.generateMipmaps = true;
-      photoTex.minFilter = THREE.LinearMipmapLinearFilter;
-      photoTex.magFilter = THREE.LinearFilter;
-      photoTex.wrapS = THREE.ClampToEdgeWrapping;
-      photoTex.wrapT = THREE.ClampToEdgeWrapping;
-
-      depthTex.colorSpace = THREE.NoColorSpace;
-      depthTex.generateMipmaps = true;
-      depthTex.minFilter = THREE.LinearMipmapLinearFilter;
-      depthTex.magFilter = THREE.LinearFilter;
-      depthTex.wrapS = THREE.ClampToEdgeWrapping;
-      depthTex.wrapT = THREE.ClampToEdgeWrapping;
-
-      if (photoTex.image && photoTex.image.height) {
-        photoAspect = photoTex.image.width / photoTex.image.height;
-      }
-
-      // Unit 1x1 plane finely subdivided 256x256 and scaled smoothly via fitPhotoPlaneToViewport()
-      const geo = new THREE.PlaneGeometry(1, 1, 256, 256);
-      const mat = new THREE.ShaderMaterial({
-        uniforms: {
-          uPhotoMap: { value: photoTex },
-          uDepthMap: { value: depthTex },
-          uDisplacement: { value: SCENE_TUNING.displacement },
-          uInvertDepth: { value: SCENE_TUNING.invertDepth ? 1.0 : 0.0 },
-          uDebugDepth: { value: DEBUG_DEPTH_VIEW ? 1.0 : 0.0 },
-          uMouse: { value: new THREE.Vector2(0, 0) },
-          uSeasonTint: { value: currentMood.photoTint },
-          uMistColor: { value: currentMood.mistColor },
-          uAerialHaze: { value: 0.14 }
-        },
-        vertexShader: `
-          uniform sampler2D uDepthMap;
-          uniform float uDisplacement;
-          uniform float uInvertDepth;
-          uniform vec2 uMouse;
-          varying vec2 vUv;
-          varying float vDepth;
-
-          void main() {
-            vUv = uv;
-            float rawDepth = texture2D(uDepthMap, uv).r;
-            // Convention: white (1.0) = near, black (0.0) = far; uInvertDepth flips if needed
-            float depth = mix(rawDepth, 1.0 - rawDepth, uInvertDepth);
-            vDepth = depth;
-
-            vec4 worldPos = modelMatrix * vec4(position, 1.0);
-
-            // Restrained Z displacement in world units (0.3 to 0.8 prevents tearing)
-            worldPos.z += (depth - 0.35) * uDisplacement;
-
-            // Depth-weighted parallax motion when the mouse moves
-            worldPos.x += uMouse.x * (depth - 0.2) * 0.28;
-            worldPos.y += uMouse.y * (depth - 0.2) * 0.14;
-
-            gl_Position = projectionMatrix * viewMatrix * worldPos;
-          }
-        `,
-        fragmentShader: `
-          uniform sampler2D uPhotoMap;
-          uniform float uDebugDepth;
-          uniform vec3 uSeasonTint;
-          uniform vec3 uMistColor;
-          uniform float uAerialHaze;
-          varying vec2 vUv;
-          varying float vDepth;
-
-          void main() {
-            // ?debug URL option: show raw grayscale depth map directly
-            if (uDebugDepth > 0.5) {
-              gl_FragColor = vec4(vec3(vDepth), 1.0);
-              return;
-            }
-
-            vec3 photo = texture2D(uPhotoMap, vUv).rgb * uSeasonTint;
-
-            // Subtle depth-based atmospheric separation in distant valleys/peaks
-            float farMask = 1.0 - smoothstep(0.12, 0.72, vDepth);
-            vec3 color = mix(photo, uMistColor, farMask * uAerialHaze);
-
-            gl_FragColor = vec4(color, 1.0);
-          }
-        `
-      });
-
-      depthPhotoMesh = new THREE.Mesh(geo, mat);
-      depthPhotoMesh.position.set(0, 0.85, PHOTO_PLANE_Z);
-      fitPhotoPlaneToViewport();
-      scene.add(depthPhotoMesh);
-
-      if (fallbackBackdropMesh) {
-        fallbackBackdropMesh.visible = false;
-      }
-    };
-
-    loader.load(
-      PHOTO_PATH,
-      (tex) => {
-        photoTex = tex;
-        tryBuildPhotoPlane();
-      },
-      undefined,
-      () => {
-        console.warn(`[AgroGuide] Failed to load ${PHOTO_PATH}. Ensure the file exists and the site is served via Live Server or HTTP.`);
-      }
-    );
-
-    loader.load(
-      DEPTH_PATH,
-      (tex) => {
-        depthTex = tex;
-        tryBuildPhotoPlane();
-      },
-      undefined,
-      () => {
-        console.warn(`[AgroGuide] Failed to load ${DEPTH_PATH}. Ensure the file exists and the site is served via Live Server or HTTP.`);
-      }
-    );
-  }
-
-  /* ------------------------------------------------------------------------
-     B. ATMOSPHERE: SUBTLE MIST LAYERS, DRIFTING CLOUDS, GOD-RAYS, DUST & RAIN
-     ------------------------------------------------------------------------ */
-  function createSoftWispTexture(alphaScale = 1.0) {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 256;
-    const ctx = c.getContext('2d');
-    ctx.clearRect(0, 0, 512, 256);
-
-    const puffs = [
-      [135, 138, 118, 0.22 * alphaScale],
-      [256, 126, 146, 0.28 * alphaScale],
-      [378, 142, 112, 0.2 * alphaScale],
-      [205, 152, 108, 0.18 * alphaScale],
-      [318, 112, 98, 0.16 * alphaScale]
-    ];
-    puffs.forEach(([px, py, r, alpha]) => {
-      const g = ctx.createRadialGradient(px, py, r * 0.1, px, py, r);
-      g.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
-      g.addColorStop(0.55, `rgba(255, 255, 255, ${alpha * 0.42})`);
-      g.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(px, py, r, 0, Math.PI * 2);
-      ctx.fill();
-    });
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
-
-  function createRadialGlowTexture(innerRgba, outerRgba) {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
-    const ctx = c.getContext('2d');
-    const g = ctx.createRadialGradient(128, 128, 4, 128, 128, 128);
-    g.addColorStop(0, innerRgba);
-    g.addColorStop(0.35, outerRgba);
-    g.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 256, 256);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
-
-  function createGodRayTexture() {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 512;
-    const ctx = c.getContext('2d');
-
-    const vGrad = ctx.createLinearGradient(0, 0, 0, 512);
-    vGrad.addColorStop(0, 'rgba(255, 245, 215, 0.5)');
-    vGrad.addColorStop(0.5, 'rgba(255, 245, 215, 0.2)');
-    vGrad.addColorStop(1, 'rgba(255, 245, 215, 0)');
-    ctx.fillStyle = vGrad;
-    ctx.fillRect(0, 0, 256, 512);
-
-    ctx.globalCompositeOperation = 'destination-in';
-    const hGrad = ctx.createLinearGradient(0, 0, 256, 0);
-    hGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-    hGrad.addColorStop(0.5, 'rgba(255, 255, 255, 1)');
-    hGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = hGrad;
-    ctx.fillRect(0, 0, 256, 512);
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
-
-  function buildAtmosphere() {
-    if (DEBUG_DEPTH_VIEW) return;
-
-    const mistTex = createSoftWispTexture(1.0);
-    const mistSpecs = [
-      { x: -2.8, y: 0.25, z: -5.8, w: 22, h: 7.5, speed: 0.09, ratio: 0.9 },
-      { x: 3.4, y: -0.4, z: -3.5, w: 20, h: 6.4, speed: -0.12, ratio: 0.72 },
-      { x: 0.0, y: -1.1, z: -0.5, w: 18, h: 5.2, speed: 0.14, ratio: 0.52 }
-    ];
-
-    mistLayers = mistSpecs.map((spec, idx) => {
-      const opacity = Math.min(SCENE_TUNING.maxMistOpacity, currentMood.mistOpacity * spec.ratio);
-      const mat = new THREE.MeshBasicMaterial({
-        map: mistTex,
-        color: currentMood.mistColor.clone(),
-        transparent: true,
-        opacity,
-        depthWrite: false
-      });
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(spec.w, spec.h), mat);
-      mesh.position.set(spec.x, spec.y, spec.z);
-      mesh.userData = { originX: spec.x, speed: spec.speed, phase: idx * 2.1, ratio: spec.ratio };
-      scene.add(mesh);
-      return mesh;
-    });
-
-    // Subtle upper-sky drifting atmospheric cloud wisps (non-cartoonish)
-    const cloudTex = createSoftWispTexture(0.85);
-    const cloudSpecs = [
-      { x: -5.5, y: 4.5, z: -6.2, w: 14, h: 4.6, speed: 0.18, op: 0.12 },
-      { x: 4.2, y: 4.9, z: -6.0, w: 16, h: 5.0, speed: 0.14, op: 0.1 }
-    ];
-    cloudLayers = cloudSpecs.map((cs) => {
-      const mat = new THREE.MeshBasicMaterial({
-        map: cloudTex,
-        color: 0xffffff,
-        transparent: true,
-        opacity: cs.op,
-        depthWrite: false
-      });
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(cs.w, cs.h), mat);
-      mesh.position.set(cs.x, cs.y, cs.z);
-      mesh.userData = { speed: cs.speed, baseOpacity: cs.op };
-      scene.add(mesh);
-      return mesh;
-    });
-
-    // Subtle natural sun glow
-    const sunTex = createRadialGlowTexture('rgba(255, 248, 224, 0.78)', 'rgba(255, 222, 160, 0.22)');
-    sunGlowSprite = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: sunTex,
-        color: currentMood.sunColor,
-        transparent: true,
-        opacity: 0.36,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      })
-    );
-    sunGlowSprite.position.set(-4.8, 5.2, -6.4);
-    sunGlowSprite.scale.set(10.5, 10.5, 1);
-    scene.add(sunGlowSprite);
-
-    // Soft volumetric-looking sun rays
-    godRaysGroup = new THREE.Group();
-    const rayTex = createGodRayTexture();
-    const rayConfigs = [
-      { x: -3.2, y: 2.3, z: -5.2, rot: -0.36, w: 3.4, h: 13.0, op: 0.075 },
-      { x: -1.4, y: 2.0, z: -4.6, rot: -0.45, w: 4.2, h: 14.5, op: 0.06 },
-      { x: -5.0, y: 2.2, z: -5.5, rot: -0.25, w: 2.8, h: 12.0, op: 0.055 }
-    ];
-    rayConfigs.forEach((rc, idx) => {
-      const rayMat = new THREE.MeshBasicMaterial({
-        map: rayTex,
-        color: currentMood.sunColor,
-        transparent: true,
-        opacity: rc.op,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide
-      });
-      const ray = new THREE.Mesh(new THREE.PlaneGeometry(rc.w, rc.h), rayMat);
-      ray.position.set(rc.x, rc.y, rc.z);
-      ray.rotation.z = rc.rot;
-      ray.userData = { baseOpacity: rc.op, phase: idx * 1.7 };
-      godRaysGroup.add(ray);
-    });
-    scene.add(godRaysGroup);
-
-    // Floating sunlit dust / pollen particles (reduced on mobile)
-    const pollenCount = isMobileDevice ? 55 : 125;
-    const pollenGeo = new THREE.BufferGeometry();
-    const pollenPos = new Float32Array(pollenCount * 3);
-    const pollenSeeds = new Float32Array(pollenCount);
-
-    for (let i = 0; i < pollenCount; i++) {
-      pollenPos[i * 3] = (Math.random() - 0.5) * 16;
-      pollenPos[i * 3 + 1] = -2.2 + Math.random() * 6.0;
-      pollenPos[i * 3 + 2] = -3.5 + Math.random() * 9.5;
-      pollenSeeds[i] = Math.random() * Math.PI * 2;
-    }
-    pollenGeo.setAttribute('position', new THREE.BufferAttribute(pollenPos, 3));
-    pollenGeo.setAttribute('aSeed', new THREE.BufferAttribute(pollenSeeds, 1));
-
-    const pollenTex = createRadialGlowTexture('rgba(255, 250, 224, 0.9)', 'rgba(255, 240, 180, 0.3)');
-    pollenPoints = new THREE.Points(
-      pollenGeo,
-      new THREE.PointsMaterial({
-        map: pollenTex,
-        color: 0xfff5d6,
-        size: isMobileDevice ? 0.1 : 0.08,
-        transparent: true,
-        opacity: prefersReducedMotion ? 0 : 0.55,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      })
-    );
-    scene.add(pollenPoints);
-  }
-
-  function createRainStreakTexture() {
-    const c = document.createElement('canvas');
-    c.width = 12;
-    c.height = 64;
-    const ctx = c.getContext('2d');
-    const g = ctx.createLinearGradient(0, 0, 0, 64);
-    g.addColorStop(0, 'rgba(220, 240, 255, 0)');
-    g.addColorStop(0.55, 'rgba(220, 240, 255, 0.7)');
-    g.addColorStop(1, 'rgba(255, 255, 255, 0.85)');
-    ctx.fillStyle = g;
-    ctx.fillRect(4, 2, 4, 60);
-    return new THREE.CanvasTexture(c);
-  }
-
-  function buildRainSystem() {
-    if (DEBUG_DEPTH_VIEW) return;
-
-    rainMaxCount = isMobileDevice ? 360 : 820;
-    const geo = new THREE.BufferGeometry();
-    rainPositions = new Float32Array(rainMaxCount * 3);
-    rainVelocities = new Float32Array(rainMaxCount);
-
-    for (let i = 0; i < rainMaxCount; i++) {
-      rainPositions[i * 3] = (Math.random() - 0.5) * 22;
-      rainPositions[i * 3 + 1] = -2.5 + Math.random() * 13;
-      rainPositions[i * 3 + 2] = -2.5 + Math.random() * 10;
-      rainVelocities[i] = 9.5 + Math.random() * 6.5;
-    }
-
-    geo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
-    rainPoints = new THREE.Points(
-      geo,
-      new THREE.PointsMaterial({
-        map: createRainStreakTexture(),
-        color: 0xdff0ff,
-        size: isMobileDevice ? 0.4 : 0.32,
-        transparent: true,
-        opacity: 0.35,
-        depthWrite: false
-      })
-    );
-    scene.add(rainPoints);
-    updateRainIntensity(currentRainfall);
-  }
-
-  function updateRainIntensity(rainfallMm) {
-    currentRainfall = rainfallMm;
-    if (!rainPoints) return;
-
-    const norm = Math.max(0, Math.min(1, (rainfallMm - 200) / (2500 - 200)));
-    const activeCount = prefersReducedMotion ? 0 : Math.floor(norm * rainMaxCount);
-    rainPoints.geometry.setDrawRange(0, activeCount);
-    rainPoints.material.opacity = norm < 0.12 || prefersReducedMotion ? 0 : 0.12 + norm * 0.44;
-  }
-
-  /* ------------------------------------------------------------------------
-     C. REALISTIC FOREGROUND CROP FIELD (InstancedMesh + PBR Leaves & Stems)
-     ------------------------------------------------------------------------ */
-  function heightToNormalCanvas(heightData, size, strength) {
-    const c = document.createElement('canvas');
-    c.width = size;
-    c.height = size;
-    const ctx = c.getContext('2d');
-    const out = ctx.createImageData(size, size);
-
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const xm = (x - 1 + size) % size;
-        const xp = (x + 1) % size;
-        const ym = (y - 1 + size) % size;
-        const yp = (y + 1) % size;
-
-        const dx = (heightData[y * size + xp] - heightData[y * size + xm]) * strength;
-        const dy = (heightData[yp * size + x] - heightData[ym * size + x]) * strength;
-
-        const len = Math.hypot(-dx, -dy, 1.0);
-        const nx = (-dx / len) * 0.5 + 0.5;
-        const ny = (-dy / len) * 0.5 + 0.5;
-        const nz = (1.0 / len) * 0.5 + 0.5;
-
-        const i = (y * size + x) * 4;
-        out.data[i] = Math.round(nx * 255);
-        out.data[i + 1] = Math.round(ny * 255);
-        out.data[i + 2] = Math.round(nz * 255);
-        out.data[i + 3] = 255;
-      }
-    }
-    ctx.putImageData(out, 0, 0);
-    return c;
-  }
-
-  function createSoilPBRTextures() {
-    const size = 256;
-    const albedoCanvas = document.createElement('canvas');
-    albedoCanvas.width = size;
-    albedoCanvas.height = size;
-    const aCtx = albedoCanvas.getContext('2d');
-
-    const heightData = new Float32Array(size * size);
-    const imgData = aCtx.createImageData(size, size);
-
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const idx = y * size + x;
-        const furrow = Math.sin((y / size) * Math.PI * 12) * 0.5 + 0.5;
-        const grain = (Math.sin(x * 0.45 + y * 0.31) * Math.cos(x * 0.23 - y * 0.57) + 1) * 0.5;
-        const h = furrow * 0.45 + grain * 0.55;
-        heightData[idx] = h;
-
-        const shade = 0.65 + h * 0.45;
-        imgData.data[idx * 4] = Math.min(255, Math.round(84 * shade));
-        imgData.data[idx * 4 + 1] = Math.min(255, Math.round(58 * shade));
-        imgData.data[idx * 4 + 2] = Math.min(255, Math.round(35 * shade));
-        imgData.data[idx * 4 + 3] = 255;
-      }
-    }
-    aCtx.putImageData(imgData, 0, 0);
-
-    const normalCanvas = heightToNormalCanvas(heightData, size, 2.2);
-    const map = new THREE.CanvasTexture(albedoCanvas);
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.wrapS = map.wrapT = THREE.RepeatWrapping;
-    map.repeat.set(4, 2);
-
-    const normalMap = new THREE.CanvasTexture(normalCanvas);
-    normalMap.colorSpace = THREE.NoColorSpace;
-    normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
-    normalMap.repeat.set(4, 2);
-
-    return { map, normalMap };
-  }
-
-  function buildForegroundSoil() {
-    foregroundGroup = new THREE.Group();
-    if (DEBUG_DEPTH_VIEW) {
-      foregroundGroup.visible = false;
-    }
-    scene.add(foregroundGroup);
-
-    const { map, normalMap } = createSoilPBRTextures();
-    const soilGeo = new THREE.PlaneGeometry(24, 9.2, 48, 24);
-    soilGeo.rotateX(-Math.PI / 2);
-
-    const pos = soilGeo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      pos.setY(i, Math.sin(z * 2.2) * 0.045 + Math.cos(x * 0.7) * 0.025);
-    }
-    soilGeo.computeVertexNormals();
-
-    const soilMat = new THREE.MeshStandardMaterial({
-      map,
-      normalMap,
-      roughness: 0.92,
-      metalness: 0.02
-    });
-    const soilMesh = new THREE.Mesh(soilGeo, soilMat);
-    soilMesh.position.set(0, -2.42, 4.6);
-    soilMesh.receiveShadow = true;
-    foregroundGroup.add(soilMesh);
-  }
-
-  function createCropPBRTextures(crop) {
-    const size = 256;
-    const albedo = document.createElement('canvas');
-    albedo.width = size;
-    albedo.height = size;
-    const ctx = albedo.getContext('2d');
-
-    const roughCanvas = document.createElement('canvas');
-    roughCanvas.width = size;
-    roughCanvas.height = size;
-    const rCtx = roughCanvas.getContext('2d');
-
-    ctx.clearRect(0, 0, size, size);
-    rCtx.fillStyle = 'rgb(140, 140, 140)';
-    rCtx.fillRect(0, 0, size, size);
-
-    const baseCol = new THREE.Color(crop.colour);
-    const deepFoliage = new THREE.Color(0x1f5427);
-    const stemHex = '#' + baseCol.clone().lerp(deepFoliage, 0.5).getHexString();
-    const midHex = '#' + baseCol.clone().lerp(deepFoliage, 0.24).getHexString();
-    const tipHex = crop.colour;
-
-    const drawLeafBlade = (cx, baseY, tipY, width, bend, topCol, botCol) => {
-      const grad = ctx.createLinearGradient(cx, baseY, cx + bend, tipY);
-      grad.addColorStop(0, botCol);
-      grad.addColorStop(1, topCol);
-      ctx.fillStyle = grad;
-
-      ctx.beginPath();
-      ctx.moveTo(cx - width * 0.5, baseY);
-      ctx.quadraticCurveTo(cx - width * 0.34 + bend * 0.42, (baseY + tipY) * 0.5, cx + bend, tipY);
-      ctx.quadraticCurveTo(cx + width * 0.34 + bend * 0.42, (baseY + tipY) * 0.5, cx + width * 0.5, baseY);
-      ctx.closePath();
-      ctx.fill();
-
-      // Botanical midrib vein
-      ctx.strokeStyle = 'rgba(235, 255, 212, 0.36)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(cx, baseY);
-      ctx.quadraticCurveTo(cx + bend * 0.42, (baseY + tipY) * 0.5, cx + bend, tipY + 4);
-      ctx.stroke();
-    };
-
-    if (crop.shape === 'blades' || crop.shape === 'ears') {
-      const bladeSpecs = [
-        [86, 254, 46, 20, -28],
-        [114, 254, 20, 22, -8],
-        [136, 254, 18, 22, 10],
-        [166, 254, 42, 20, 30],
-        [128, 254, 30, 18, 0]
-      ];
-      bladeSpecs.forEach(([cx, by, ty, w, bend]) => {
-        drawLeafBlade(cx, by, ty, w, bend, crop.shape === 'ears' ? midHex : tipHex, stemHex);
-      });
-
-      if (crop.shape === 'ears') {
-        [
-          [106, 26, -0.15],
-          [142, 22, 0.14],
-          [128, 36, 0.0]
-        ].forEach(([ex, ey, rot]) => {
-          ctx.save();
-          ctx.translate(ex, ey);
-          ctx.rotate(rot);
-          ctx.fillStyle = tipHex;
-          for (let g = 0; g < 7; g++) {
-            ctx.beginPath();
-            ctx.ellipse(g % 2 === 0 ? -4 : 4, g * 7, 5, 8, rot, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          ctx.restore();
-        });
-      }
-    } else if (crop.shape === 'stalks') {
-      ctx.fillStyle = stemHex;
-      ctx.fillRect(122, 24, 12, 230);
-      drawLeafBlade(124, 196, 74, 28, -82, tipHex, stemHex);
-      drawLeafBlade(132, 166, 56, 28, 82, tipHex, stemHex);
-      drawLeafBlade(124, 122, 30, 24, -64, midHex, stemHex);
-      drawLeafBlade(132, 96, 20, 24, 62, midHex, stemHex);
-    } else if (crop.shape === 'balls') {
-      drawLeafBlade(128, 254, 62, 22, 0, midHex, stemHex);
-      drawLeafBlade(116, 230, 102, 34, -56, midHex, stemHex);
-      drawLeafBlade(140, 225, 98, 34, 56, midHex, stemHex);
-
-      if (crop.name === 'Watermelon') {
-        ctx.fillStyle = '#266d33';
-        ctx.beginPath();
-        ctx.ellipse(128, 202, 42, 34, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#8ce063';
-        ctx.lineWidth = 4;
-        for (let s = -20; s <= 20; s += 13) {
-          ctx.beginPath();
-          ctx.moveTo(128 + s, 170);
-          ctx.quadraticCurveTo(128 + s * 1.2, 202, 128 + s, 234);
-          ctx.stroke();
-        }
-      } else {
-        [
-          [128, 72, 20],
-          [82, 122, 17],
-          [172, 118, 17]
-        ].forEach(([bx, by, r]) => {
-          ctx.fillStyle = '#F6F8F1';
-          ctx.beginPath();
-          ctx.arc(bx, by, r, 0, Math.PI * 2);
-          ctx.fill();
-        });
-      }
-    } else {
-      const leaves = [
-        [128, 248, 70, 38, -32],
-        [128, 248, 66, 38, 34],
-        [102, 250, 104, 34, -62],
-        [154, 250, 104, 34, 62],
-        [128, 250, 50, 34, 4]
-      ];
-      leaves.forEach(([cx, by, ty, w, bend], idx) => {
-        drawLeafBlade(cx, by, ty, w, bend, idx % 2 === 0 ? tipHex : midHex, stemHex);
-      });
-    }
-
-    const pixels = ctx.getImageData(0, 0, size, size).data;
-    const heightData = new Float32Array(size * size);
-    for (let i = 0; i < size * size; i++) {
-      const a = pixels[i * 4 + 3] / 255;
-      const lum = (pixels[i * 4] * 0.3 + pixels[i * 4 + 1] * 0.59 + pixels[i * 4 + 2] * 0.11) / 255;
-      heightData[i] = a * (0.5 + lum * 0.5);
-    }
-    const normalCanvas = heightToNormalCanvas(heightData, size, 2.8);
-
-    const map = new THREE.CanvasTexture(albedo);
-    map.colorSpace = THREE.SRGBColorSpace;
-    const normalMap = new THREE.CanvasTexture(normalCanvas);
-    normalMap.colorSpace = THREE.NoColorSpace;
-    const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-    roughnessMap.colorSpace = THREE.NoColorSpace;
-
-    return { map, normalMap, roughnessMap };
-  }
-
-  // Smooth 4-segment intersecting curved botanical tuft geometry
-  function createCrossTuftGeometry(height, width) {
-    const planes = 3;
-    const segs = 4;
-    const positions = [];
-    const normals = [];
-    const uvs = [];
-    const indices = [];
-
-    for (let p = 0; p < planes; p++) {
-      const angle = (p / planes) * Math.PI;
-      const cosA = Math.cos(angle);
-      const sinA = Math.sin(angle);
-      const baseVertex = p * (segs + 1) * 2;
-
-      for (let row = 0; row <= segs; row++) {
-        const v = row / segs;
-        const y = v * height;
-        const archZ = v * v * 0.16;
-        for (let col = 0; col <= 1; col++) {
-          const u = col;
-          const localX = (u - 0.5) * width;
-          const x = localX * cosA - archZ * sinA;
-          const z = localX * sinA + archZ * cosA;
-          positions.push(x, y, z);
-          normals.push(-sinA, 0.35, cosA);
-          uvs.push(u, v);
-        }
-      }
-
-      for (let row = 0; row < segs; row++) {
-        const r0 = baseVertex + row * 2;
-        const r1 = r0 + 2;
-        indices.push(r0, r0 + 1, r1, r0 + 1, r1 + 1, r1);
-      }
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    return geo;
-  }
-
-  function createWindPBRMaterial(textures, uniformsRef) {
-    const mat = new THREE.MeshStandardMaterial({
-      map: textures.map,
-      normalMap: textures.normalMap,
-      roughnessMap: textures.roughnessMap,
-      roughness: 0.62,
-      metalness: 0.03,
-      alphaTest: 0.32,
-      side: THREE.DoubleSide
-    });
-
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = uniformsRef.uTime;
-      shader.uniforms.uGrowTime = uniformsRef.uGrowTime;
-      shader.uniforms.uWindStrength = uniformsRef.uWindStrength;
-      shader.uniforms.uReducedMotion = uniformsRef.uReducedMotion;
-
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `
-          #include <common>
-          attribute float aRowDelay;
-          attribute float aSeed;
-          uniform float uTime;
-          uniform float uGrowTime;
-          uniform float uWindStrength;
-          uniform float uReducedMotion;
-          `
-        )
-        .replace(
-          '#include <begin_vertex>',
-          `
-          #include <begin_vertex>
-          float localT = clamp((uGrowTime - aRowDelay) / 0.85, 0.0, 1.0);
-          float easeGrow = 1.0 - pow(1.0 - localT, 3.0);
-          float growScale = mix(easeGrow, 1.0, uReducedMotion);
-
-          transformed.xz *= (0.3 + 0.7 * growScale);
-          transformed.y *= max(0.002, growScale);
-
-          float heightFactor = pow(max(transformed.y, 0.0), 1.35);
-          float sway = sin(uTime * 1.7 + aSeed * 6.2831 + transformed.y * 1.4) * 0.09;
-          float gust = cos(uTime * 0.75 + aSeed * 3.14) * 0.042;
-          float windAmt = (sway + gust) * uWindStrength * (1.0 - uReducedMotion) * heightFactor;
-
-          transformed.x += windAmt;
-          transformed.z += windAmt * 0.45;
-          `
-        );
-    };
-
-    return mat;
-  }
-
-  const cropShaderUniforms = {
-    uTime: { value: 0 },
-    uGrowTime: { value: 0 },
-    uWindStrength: { value: 1.0 },
-    uReducedMotion: { value: prefersReducedMotion ? 1.0 : 0.0 }
-  };
-
-  function disposeActiveCrop() {
-    if (!activeCropMesh) return;
-    foregroundGroup.remove(activeCropMesh);
-    if (activeCropMesh.geometry) activeCropMesh.geometry.dispose();
-    if (activeCropMaterial) {
-      if (activeCropMaterial.map) activeCropMaterial.map.dispose();
-      if (activeCropMaterial.normalMap) activeCropMaterial.normalMap.dispose();
-      if (activeCropMaterial.roughnessMap) activeCropMaterial.roughnessMap.dispose();
-      activeCropMaterial.dispose();
-    }
-    activeCropMesh = null;
-    activeCropMaterial = null;
-  }
-
-  function buildInstancedCropField(crop) {
-    if (!webglAvailable || !foregroundGroup || !crop || DEBUG_DEPTH_VIEW) return;
-    disposeActiveCrop();
-
-    cropGrowElapsed = 0;
-    cropShaderUniforms.uGrowTime.value = prefersReducedMotion ? 10.0 : 0.0;
-
-    // Lower vegetation density on mobile
-    const numRows = isMobileDevice ? 5 : 7;
-    const plantsPerRow = isMobileDevice ? 14 : 26;
-    const totalInstances = numRows * plantsPerRow;
-
-    const tuftHeight = crop.shape === 'stalks' ? (crop.name === 'Sugarcane' ? 1.5 : 1.3) : 0.9;
-    const tuftWidth = crop.shape === 'bushes' || crop.shape === 'balls' ? 0.9 : 0.74;
-    const geometry = createCrossTuftGeometry(tuftHeight, tuftWidth);
-    const textures = createCropPBRTextures(crop);
-    const material = createWindPBRMaterial(textures, cropShaderUniforms);
-
-    const rowDelays = new Float32Array(totalInstances);
-    const seeds = new Float32Array(totalInstances);
-
-    const instMesh = new THREE.InstancedMesh(geometry, material, totalInstances);
-    instMesh.castShadow = !isMobileDevice;
-    instMesh.receiveShadow = true;
-
-    const dummy = new THREE.Object3D();
-    let idx = 0;
-
-    for (let r = 0; r < numRows; r++) {
-      const zBase = 1.45 + (r / Math.max(1, numRows - 1)) * 5.6;
-      const rowDelay = r * 0.22;
-
-      for (let c = 0; c < plantsPerRow; c++) {
-        const xSpread = 16.0;
-        const xBase = -xSpread / 2 + (c / Math.max(1, plantsPerRow - 1)) * xSpread;
-        const jitterX = Math.sin(r * 13.7 + c * 7.3) * 0.14;
-        const jitterZ = Math.cos(r * 5.1 + c * 11.9) * 0.09;
-
-        dummy.position.set(xBase + jitterX, -2.42, zBase + jitterZ);
-        dummy.rotation.set(0, ((r * 3 + c * 5) % 12) * 0.52, 0);
-        const s = 0.86 + ((r * 7 + c * 3) % 5) * 0.08;
-        dummy.scale.set(s, s, s);
-        dummy.updateMatrix();
-
-        instMesh.setMatrixAt(idx, dummy.matrix);
-        rowDelays[idx] = rowDelay + (c / plantsPerRow) * 0.12;
-        seeds[idx] = (r * 0.37 + c * 0.61) % 1.0;
-        idx++;
-      }
-    }
-
-    geometry.setAttribute('aRowDelay', new THREE.InstancedBufferAttribute(rowDelays, 1));
-    geometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
-    instMesh.instanceMatrix.needsUpdate = true;
-
-    activeCropMesh = instMesh;
-    activeCropMaterial = material;
-    foregroundGroup.add(instMesh);
-  }
-
-  /* ------------------------------------------------------------------------
-     D. POST-PROCESSING (EffectComposer + Bloom + Grading + Vignette + Grain)
-     ------------------------------------------------------------------------ */
-  const CinematicPostShader = {
-    uniforms: {
-      tDiffuse: { value: null },
-      uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
-      uTime: { value: 0 },
-      uGrainAmount: { value: prefersReducedMotion ? 0.0 : 0.02 },
-      uWarmHighlight: { value: currentMood.gradeWarm },
-      uCoolShadow: { value: currentMood.gradeCool }
-    },
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D tDiffuse;
-      uniform vec2 uResolution;
-      uniform float uTime;
-      uniform float uGrainAmount;
-      uniform vec3 uWarmHighlight;
-      uniform vec3 uCoolShadow;
-      varying vec2 vUv;
-
-      float rand(vec2 co) {
-        return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
-      }
-
-      void main() {
-        vec4 sharp = texture2D(tDiffuse, vUv);
-
-        // Gentle atmospheric depth blur only in the distant upper horizon
-        float farBlurMask = smoothstep(0.55, 0.95, vUv.y);
-        vec2 texel = (1.3 / uResolution) * farBlurMask;
-        vec3 blurred = (
-          sharp.rgb * 0.4 +
-          texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)).rgb * 0.15 +
-          texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb * 0.15 +
-          texture2D(tDiffuse, vUv + vec2(0.0, texel.y)).rgb * 0.15 +
-          texture2D(tDiffuse, vUv - vec2(0.0, texel.y)).rgb * 0.15
-        );
-        vec3 col = mix(sharp.rgb, blurred, farBlurMask * 0.35);
-
-        // Warm highlights & cool shadows without darkening the photograph
-        float lum = dot(col, vec3(0.299, 0.587, 0.114));
-        vec3 shadowTinted = mix(col, col * uCoolShadow * 1.12, (1.0 - smoothstep(0.0, 0.42, lum)) * 0.12);
-        col = mix(shadowTinted, shadowTinted * uWarmHighlight, smoothstep(0.58, 1.0, lum) * 0.16);
-
-        // Subtle edge vignette
-        float distCenter = distance(vUv, vec2(0.5));
-        float vignette = smoothstep(0.9, 0.34, distCenter);
-        col *= mix(0.88, 1.0, vignette);
-
-        // Light film grain
-        float grain = (rand(vUv + fract(uTime)) - 0.5) * uGrainAmount;
-        col += grain;
-
-        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
-      }
-    `
-  };
-
-  function setupPostProcessing(width, height) {
-    if (DEBUG_DEPTH_VIEW) {
-      usePostProcessing = false;
-      return;
-    }
-
-    try {
-      composer = new EffectComposer(renderer);
-      composer.addPass(new RenderPass(scene, camera));
-
-      bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(width, height),
-        0.16,  // Subtle realistic bloom
-        0.5,
-        0.86
-      );
-      composer.addPass(bloomPass);
-
-      gradePass = new ShaderPass(CinematicPostShader);
-      composer.addPass(gradePass);
-      usePostProcessing = true;
-    } catch (err) {
-      console.info('[AgroGuide] Post-processing unavailable; using standard Three.js renderer.');
-      usePostProcessing = false;
-      composer = null;
-    }
-  }
-
-  /* ------------------------------------------------------------------------
-     E. RESTRAINED GSAP SCROLLTRIGGER CAMERA CHOREOGRAPHY
-     ------------------------------------------------------------------------ */
-  function setupScrollCamera() {
-    const gsapRef = window.gsap;
-    const ScrollTriggerRef = window.ScrollTrigger;
-
-    if (gsapRef && ScrollTriggerRef) {
-      gsapRef.registerPlugin(ScrollTriggerRef);
-
-      const tl = gsapRef.timeline({
-        scrollTrigger: {
-          trigger: '#main-content',
-          start: 'top top',
-          end: 'bottom bottom',
-          scrub: 1.0
-        }
-      });
-
-      // Gently move slightly closer toward the foreground field at Find My Crop
-      tl.to(scrollCam, {
-        y: 0.48,
-        z: 8.35,
-        lookY: -0.78,
-        ease: 'power1.inOut',
-        duration: 0.45
-      });
-
-      // Ease smoothly back toward wide framing for lower sections
-      tl.to(scrollCam, {
-        y: 1.1,
-        z: 9.6,
-        lookY: -0.05,
-        ease: 'power1.inOut',
-        duration: 0.55
-      });
-    } else {
-      const onScrollFallback = () => {
-        const docH = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-        const p = Math.max(0, Math.min(1, window.scrollY / docH));
-        if (p <= 0.45) {
-          const t = p / 0.45;
-          scrollCam.y = 1.25 - t * 0.77;
-          scrollCam.z = CAMERA_BASE_Z - t * 1.85;
-          scrollCam.lookY = 0.35 - t * 1.13;
-        } else {
-          const t = (p - 0.45) / 0.55;
-          scrollCam.y = 0.48 + t * 0.62;
-          scrollCam.z = 8.35 + t * 1.25;
-          scrollCam.lookY = -0.78 + t * 0.73;
-        }
-      };
-      window.addEventListener('scroll', onScrollFallback, { passive: true });
-    }
-  }
-
-  /* ------------------------------------------------------------------------
-     F. MOOD INTERPOLATION & RENDER LOOP (Paused when tab hidden)
-     ------------------------------------------------------------------------ */
-  function updateMood(dt) {
-    const blend = Math.min(1, dt * 2.2);
-    currentMood.topSky.lerp(targetMood.topSky, blend);
-    currentMood.midValley.lerp(targetMood.midValley, blend);
-    currentMood.lowValley.lerp(targetMood.lowValley, blend);
-    currentMood.mistColor.lerp(targetMood.mistColor, blend);
-    currentMood.fogColor.lerp(targetMood.fogColor, blend);
-    currentMood.sunColor.lerp(targetMood.sunColor, blend);
-    currentMood.hemiSky.lerp(targetMood.hemiSky, blend);
-    currentMood.hemiGround.lerp(targetMood.hemiGround, blend);
-    currentMood.gradeWarm.lerp(targetMood.gradeWarm, blend);
-    currentMood.gradeCool.lerp(targetMood.gradeCool, blend);
-    currentMood.photoTint.lerp(targetMood.photoTint, blend);
-    currentMood.mistOpacity += (targetMood.mistOpacity - currentMood.mistOpacity) * blend;
-    currentMood.fogDensity += (targetMood.fogDensity - currentMood.fogDensity) * blend;
-    currentMood.sunIntensity += (targetMood.sunIntensity - currentMood.sunIntensity) * blend;
-    currentMood.windStrength += (targetMood.windStrength - currentMood.windStrength) * blend;
-
-    if (scene.fog) {
-      scene.fog.color.copy(currentMood.fogColor);
-      scene.fog.density = currentMood.fogDensity;
-    }
-    if (dirLight) {
-      dirLight.color.copy(currentMood.sunColor);
-      dirLight.intensity = currentMood.sunIntensity;
-    }
-    if (hemiLight) {
-      hemiLight.color.copy(currentMood.hemiSky);
-      hemiLight.groundColor.copy(currentMood.hemiGround);
-    }
-    if (sunGlowSprite) {
-      sunGlowSprite.material.color.copy(currentMood.sunColor);
-    }
-    if (godRaysGroup) {
-      godRaysGroup.children.forEach((ray) => {
-        ray.material.color.copy(currentMood.sunColor);
-      });
-    }
-    if (mistLayers.length > 0) {
-      mistLayers.forEach((m) => {
-        m.material.color.copy(currentMood.mistColor);
-        m.material.opacity = Math.min(
-          SCENE_TUNING.maxMistOpacity,
-          currentMood.mistOpacity * m.userData.ratio
-        );
-      });
-    }
-    cropShaderUniforms.uWindStrength.value = currentMood.windStrength;
-  }
-
-  let lastTime = performance.now();
-  function animate(now) {
-    if (!webglAvailable || document.hidden) {
-      rafId = null;
-      return;
-    }
-    rafId = requestAnimationFrame(animate);
-
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
-    lastTime = now;
-    const elapsed = now * 0.001;
-
-    updateMood(dt);
-
-    // Smooth mouse parallax + clamped gentle drift so overscan edges never show
-    mouse.x += (mouse.targetX - mouse.x) * 0.055;
-    mouse.y += (mouse.targetY - mouse.y) * 0.055;
-
-    const driftX = prefersReducedMotion ? 0 : Math.sin(elapsed * 0.22) * 0.16;
-    const driftY = prefersReducedMotion ? 0 : Math.cos(elapsed * 0.31) * 0.06;
-    const parallaxX = prefersReducedMotion ? 0 : THREE.MathUtils.clamp(mouse.x * 0.32, -0.35, 0.35);
-    const parallaxY = prefersReducedMotion ? 0 : THREE.MathUtils.clamp(mouse.y * 0.15, -0.18, 0.18);
-
-    camera.position.set(
-      scrollCam.x + driftX + parallaxX,
-      scrollCam.y + driftY + parallaxY,
-      scrollCam.z
-    );
-    camera.lookAt(parallaxX * 0.25, scrollCam.lookY, -1.5);
-
-    if (depthPhotoMesh) {
-      depthPhotoMesh.material.uniforms.uMouse.value.set(
-        prefersReducedMotion ? 0 : mouse.x,
-        prefersReducedMotion ? 0 : mouse.y
-      );
-    }
-
-    if (!prefersReducedMotion) {
-      mistLayers.forEach((m) => {
-        m.position.x =
-          m.userData.originX + Math.sin(elapsed * Math.abs(m.userData.speed) + m.userData.phase) * 2.1;
-      });
-
-      cloudLayers.forEach((c) => {
-        c.position.x += c.userData.speed * dt;
-        if (c.position.x > 16) c.position.x = -16;
-      });
-
-      if (godRaysGroup) {
-        godRaysGroup.children.forEach((ray) => {
-          ray.material.opacity =
-            ray.userData.baseOpacity * (0.82 + 0.18 * Math.sin(elapsed * 0.45 + ray.userData.phase));
-        });
-      }
-
-      if (pollenPoints) {
-        const pos = pollenPoints.geometry.attributes.position;
-        const seeds = pollenPoints.geometry.attributes.aSeed;
-        for (let i = 0; i < pos.count; i++) {
-          let y = pos.getY(i) + dt * 0.13;
-          let x = pos.getX(i) + Math.sin(elapsed * 0.6 + seeds.getX(i)) * dt * 0.16;
-          if (y > 4.2) y = -2.2;
-          if (x > 8.5) x = -8.5;
-          if (x < -8.5) x = 8.5;
-          pos.setXY(i, x, y);
-        }
-        pos.needsUpdate = true;
-      }
-
-      if (rainPoints && rainPoints.geometry.drawRange.count > 0) {
-        const drawCount = rainPoints.geometry.drawRange.count;
-        const pos = rainPoints.geometry.attributes.position;
-        const speedBoost = 0.8 + (currentRainfall / 2500) * 0.85;
-        for (let i = 0; i < drawCount; i++) {
-          let y = pos.getY(i) - rainVelocities[i] * speedBoost * dt;
-          if (y < -2.5) y = 11.0;
-          pos.setY(i, y);
-        }
-        pos.needsUpdate = true;
-      }
-    }
-
-    cropShaderUniforms.uTime.value = elapsed;
-    if (!prefersReducedMotion) {
-      cropGrowElapsed += dt;
-      cropShaderUniforms.uGrowTime.value = cropGrowElapsed;
-    } else {
-      cropShaderUniforms.uGrowTime.value = 10.0;
-    }
-
-    if (gradePass) {
-      gradePass.uniforms.uTime.value = elapsed;
-      gradePass.uniforms.uGrainAmount.value = prefersReducedMotion ? 0.0 : 0.02;
-    }
-
-    if (usePostProcessing && composer) {
-      try {
-        composer.render();
-      } catch (err) {
-        console.info('[AgroGuide] Post-processing render error; switching to standard renderer.');
-        usePostProcessing = false;
-        renderer.render(scene, camera);
-      }
-    } else {
-      renderer.render(scene, camera);
-    }
-  }
-
-  function startRenderLoop() {
-    if (!rafId && webglAvailable && !document.hidden) {
-      lastTime = performance.now();
-      rafId = requestAnimationFrame(animate);
-    }
-  }
-
-  function onResize() {
-    if (!webglAvailable || !renderer || !camera) return;
-    isMobileDevice = window.innerWidth < 768;
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    fitPhotoPlaneToViewport();
-
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, SCENE_TUNING.pixelRatioCap));
-
-    if (composer) composer.setSize(width, height);
-    if (bloomPass) bloomPass.resolution.set(width, height);
-    if (gradePass) gradePass.uniforms.uResolution.value.set(width, height);
-  }
-
-  function enableWebGLFallback() {
-    webglAvailable = false;
-    document.body.classList.add('webgl-fallback');
-    console.info('[AgroGuide] WebGL unavailable; displaying static photo/gradient fallback.');
-  }
-
-  function init(canvasId) {
-    const canvas = document.getElementById(canvasId);
-    if (!canvas) return;
-
-    try {
-      renderer = new THREE.WebGLRenderer({
-        canvas,
-        antialias: true,
-        powerPreference: 'high-performance'
-      });
-    } catch (err) {
-      enableWebGLFallback();
-      return;
-    }
-
-    canvas.addEventListener('webglcontextlost', (e) => {
-      e.preventDefault();
-      enableWebGLFallback();
-    });
-
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, SCENE_TUNING.pixelRatioCap));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
-    renderer.shadowMap.enabled = !isMobileDevice;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
-    scene = new THREE.Scene();
-    if (!DEBUG_DEPTH_VIEW) {
-      scene.fog = new THREE.FogExp2(currentMood.fogColor.getHex(), currentMood.fogDensity);
-    }
-
-    camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 120);
-    camera.position.set(0, scrollCam.y, scrollCam.z);
-
-    // Warm highlights, cool shadows hemisphere + sun key light + gentle rim light
-    hemiLight = new THREE.HemisphereLight(currentMood.hemiSky, currentMood.hemiGround, 0.9);
-    scene.add(hemiLight);
-
-    dirLight = new THREE.DirectionalLight(currentMood.sunColor, currentMood.sunIntensity);
-    dirLight.position.set(-9, 14, 7);
-    if (!isMobileDevice) {
-      dirLight.castShadow = true;
-      dirLight.shadow.mapSize.set(1024, 1024);
-      dirLight.shadow.camera.near = 1;
-      dirLight.shadow.camera.far = 40;
-      dirLight.shadow.camera.left = -12;
-      dirLight.shadow.camera.right = 12;
-      dirLight.shadow.camera.top = 12;
-      dirLight.shadow.camera.bottom = -12;
-    }
-    scene.add(dirLight);
-
-    rimLight = new THREE.DirectionalLight(0x9bc4e8, 0.42);
-    rimLight.position.set(8, 4, -5);
-    scene.add(rimLight);
-
-    buildGradientFallback();
-    loadPhotoDepthLandscape();
-    buildAtmosphere();
-    buildRainSystem();
-    buildForegroundSoil();
-
-    setupPostProcessing(width, height);
-    setupScrollCamera();
-
-    window.addEventListener('pointermove', (e) => {
-      mouse.targetX = (e.clientX / window.innerWidth - 0.5) * 2;
-      mouse.targetY = -(e.clientY / window.innerHeight - 0.5) * 2;
-    });
-
-    motionQuery.addEventListener('change', (event) => {
-      prefersReducedMotion = event.matches;
-      cropShaderUniforms.uReducedMotion.value = prefersReducedMotion ? 1.0 : 0.0;
-      if (pollenPoints) {
-        pollenPoints.material.opacity = prefersReducedMotion ? 0 : 0.55;
-      }
-      updateRainIntensity(currentRainfall);
-    });
-
-    // Pause rendering when browser tab is hidden to avoid unnecessary GPU work
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) {
-        startRenderLoop();
-      }
-    });
-
-    window.addEventListener('resize', onResize);
-    startRenderLoop();
-  }
-
-  return {
-    init,
-    setSeason(seasonName) {
-      if (SEASON_MOODS[seasonName]) {
-        targetMood = SEASON_MOODS[seasonName];
-      }
-    },
-    setRainfall(rainfallMm) {
-      updateRainIntensity(rainfallMm);
-    },
-    growCrop(crop) {
-      buildInstancedCropField(crop);
-    }
-  };
-})();
-
-/* ==========================================================================
-   5. MULTI-LANGUAGE (i18n), VOICE NARRATION & INTERACTIVE UI BINDINGS
-   ========================================================================== */
-
-/**
- * Safely reads saved language preference from localStorage.
- */
 function loadSavedLanguage() {
   const map = getTranslationsMap();
   try {
     const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
     if (saved && map[saved]) return saved;
-  } catch (_) {
-    // localStorage blocked or unavailable; fall back cleanly to English
-  }
+  } catch (_) {}
   return 'en';
 }
 
-/**
- * Safely saves language choice in localStorage.
- */
 function saveLanguage(lang) {
   try {
     window.localStorage.setItem(LANG_STORAGE_KEY, lang);
-  } catch (_) {
-    // Ignore storage errors silently
+  } catch (_) {}
+}
+
+function loadSavedProfile() {
+  const saved = readStorageJSON(PROFILE_STORAGE_KEY, null);
+  if (!saved) return;
+
+  if (saved.state && DISTRICTS_BY_STATE[saved.state]) appState.state = saved.state;
+  if (typeof saved.district === 'string' && saved.district.trim()) appState.district = saved.district;
+  if (
+    saved.customLocation &&
+    typeof saved.customLocation.lat === 'number' &&
+    typeof saved.customLocation.lon === 'number'
+  ) {
+    appState.customLocation = saved.customLocation;
+  }
+  if (Number(saved.landSize) > 0) appState.landSize = Number(saved.landSize);
+  if (typeof saved.soil === 'string') appState.soil = saved.soil;
+  if (typeof saved.season === 'string') appState.season = saved.season;
+  if (Number(saved.rainfall) >= 200 && Number(saved.rainfall) <= 2500) {
+    appState.rainfall = Number(saved.rainfall);
+  }
+  if ([1, 2, 3].includes(Number(saved.water))) appState.water = Number(saved.water);
+  if (typeof saved.sowingDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(saved.sowingDate)) {
+    appState.sowingDate = saved.sowingDate;
+  }
+  if (saved.soilHealthCard && typeof saved.soilHealthCard === 'object') {
+    appState.soilHealthCard = {
+      n: saved.soilHealthCard.n ?? '',
+      p: saved.soilHealthCard.p ?? '',
+      k: saved.soilHealthCard.k ?? '',
+      ph: saved.soilHealthCard.ph ?? ''
+    };
   }
 }
 
-/**
- * Finds a SpeechSynthesis voice matching the active language (e.g. kn-IN, hi-IN, en-IN).
- * Returns null if SpeechSynthesis is unavailable or no matching voice is installed.
- */
+function loadSavedAssumptions() {
+  const saved = readStorageJSON(ASSUMPTIONS_STORAGE_KEY, {});
+  if (saved && typeof saved === 'object') {
+    appState.cropAssumptions = saved;
+  }
+}
+
+function saveCropAssumptions() {
+  writeStorageJSON(ASSUMPTIONS_STORAGE_KEY, appState.cropAssumptions);
+}
+
+function saveFarmerProfile() {
+  writeStorageJSON(PROFILE_STORAGE_KEY, {
+    state: appState.state,
+    district: appState.district,
+    customLocation: appState.customLocation,
+    landSize: appState.landSize,
+    soil: appState.soil,
+    season: appState.season,
+    rainfall: appState.rainfall,
+    water: appState.water,
+    sowingDate: appState.sowingDate,
+    soilHealthCard: appState.soilHealthCard,
+    lang: appState.lang
+  });
+}
+
+/* ==========================================================================
+   6. SPEECH SYNTHESIS (LISTEN / READ ALOUD)
+   ========================================================================== */
 function getVoiceForSpeechLang(speechLang) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
   try {
@@ -1827,17 +473,12 @@ function stopSpeech() {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
-    } catch (_) {
-      // Ignore cancel errors
-    }
+    } catch (_) {}
   }
   appState.speakingCropId = null;
 }
 
-/**
- * Reads crop name, match score, and cultivation tip aloud in the selected language.
- */
-function speakCropCard(cropId, cropName, score, tip) {
+function speakText(text, cardId = null) {
   const t = getLangPack();
   if (!t || typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
     return;
@@ -1847,8 +488,7 @@ function speakCropCard(cropId, cropName, score, tip) {
   const matchedVoice = getVoiceForSpeechLang(speechLang);
   if (!matchedVoice) return;
 
-  // Clicking Listen while already speaking stops narration cleanly
-  const wasSame = appState.speakingCropId === cropId && window.speechSynthesis.speaking;
+  const wasSame = cardId && appState.speakingCropId === cardId && window.speechSynthesis.speaking;
   stopSpeech();
   if (wasSame) {
     renderResults(appState.recommendations);
@@ -1856,23 +496,24 @@ function speakCropCard(cropId, cropName, score, tip) {
   }
 
   try {
-    const text = formatTemplate(t.speech_template, { crop: cropName, score, tip });
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = speechLang;
     utterance.voice = matchedVoice;
-    utterance.rate = 0.96;
+    utterance.rate = 0.95;
 
-    appState.speakingCropId = cropId;
-    renderResults(appState.recommendations);
+    if (cardId) {
+      appState.speakingCropId = cardId;
+      renderResults(appState.recommendations);
+    }
 
-    const resetState = () => {
-      if (appState.speakingCropId === cropId) {
+    const reset = () => {
+      if (cardId && appState.speakingCropId === cardId) {
         appState.speakingCropId = null;
         renderResults(appState.recommendations);
       }
     };
-    utterance.onend = resetState;
-    utterance.onerror = resetState;
+    utterance.onend = reset;
+    utterance.onerror = reset;
 
     window.speechSynthesis.speak(utterance);
   } catch (_) {
@@ -1880,76 +521,989 @@ function speakCropCard(cropId, cropName, score, tip) {
   }
 }
 
-/**
- * Applies the chosen language across all data-i18n elements, document lang,
- * dynamic rainfall/season readouts, result cards, and crop chips.
- */
-function applyLanguage(lang) {
-  const map = getTranslationsMap();
-  const safeLang = map[lang] ? lang : 'en';
-  const t = map[safeLang];
+/* ==========================================================================
+   7. SOURCE CHIPS, COMPACT SOURCE DIALOG & DASHBOARD SYNC
+   ========================================================================== */
+function updateSourceChips() {
+  const t = getLangPack();
   if (!t) return;
 
-  appState.lang = safeLang;
-  saveLanguage(safeLang);
-  stopSpeech();
-
-  document.documentElement.lang = safeLang;
-  if (t.meta && t.meta.pageTitle) {
-    document.title = t.meta.pageTitle;
-  }
-
-  // Update every element carrying a data-i18n key
-  document.querySelectorAll('[data-i18n]').forEach((el) => {
-    const key = el.getAttribute('data-i18n');
-    const translated = getNestedValue(t, key);
-    if (typeof translated === 'string') {
-      el.textContent = translated;
+  document.querySelectorAll('.source-chip[data-source-id]').forEach((chip) => {
+    const id = chip.getAttribute('data-source-id');
+    const info = sourceRegistry[id];
+    if (!info) return;
+    chip.textContent = t[info.chipKey] || t.source_chip_unavailable;
+    if (t.source_chip_aria) {
+      chip.setAttribute('aria-label', t.source_chip_aria);
     }
   });
-
-  // Update localized aria-labels on interactive chrome
-  const navToggle = document.getElementById('nav-toggle');
-  if (navToggle && t.nav_toggle_aria) {
-    navToggle.setAttribute('aria-label', t.nav_toggle_aria);
-  }
-  const langSelect = document.getElementById('lang-select');
-  if (langSelect) {
-    if (t.lang_select_aria) langSelect.setAttribute('aria-label', t.lang_select_aria);
-    langSelect.value = safeLang;
-  }
-
-  // Sync live rainfall badge & season hint in the selected language
-  const rainfallOutput = document.getElementById('rainfall-value');
-  if (rainfallOutput) {
-    rainfallOutput.textContent = `${appState.rainfall} ${t.unit_mm || 'mm'}`;
-  }
-  const seasonHint = document.getElementById('season-hint');
-  if (seasonHint && t.season_hints && t.season_hints[appState.season]) {
-    seasonHint.textContent = t.season_hints[appState.season];
-  }
-
-  // Rebuild localized reason sentences and refresh results + crop chips immediately
-  if (appState.recommendations.length > 0) {
-    appState.recommendations = appState.recommendations.map((item) => ({
-      ...item,
-      reason: buildLocalizedReason(item.crop, appState, item.metrics, safeLang)
-    }));
-    renderResults(appState.recommendations);
-  }
-  renderCropChips();
 }
 
-/**
- * Renders the Top 3 Crop Recommendation cards into #results-grid.
- */
+function openSourceDialog(sourceId) {
+  const dialog = document.getElementById('source-dialog');
+  const t = getLangPack();
+  const info = sourceRegistry[sourceId];
+  if (!dialog || !t || !info) return;
+
+  const fallbackText = t.source_not_available || 'Not available';
+  document.getElementById('sd-status').textContent = t[info.statusKey] || fallbackText;
+  document.getElementById('sd-name').textContent = info.sourceName || fallbackText;
+
+  const urlEl = document.getElementById('sd-url');
+  if (info.sourceUrl) {
+    urlEl.innerHTML = `<a href="${info.sourceUrl}" target="_blank" rel="noopener noreferrer" class="text-link">${info.sourceUrl}</a>`;
+  } else {
+    urlEl.textContent = fallbackText;
+  }
+
+  document.getElementById('sd-report-date').textContent = info.reportingDate || fallbackText;
+  document.getElementById('sd-retrieved').textContent = info.retrievedAt || fallbackText;
+  document.getElementById('sd-licence').textContent = info.licence || t.source_terms_unverified;
+
+  if (typeof dialog.showModal === 'function') {
+    if (!dialog.open) dialog.showModal();
+  } else {
+    dialog.setAttribute('open', '');
+  }
+}
+
+function closeSourceDialog() {
+  const dialog = document.getElementById('source-dialog');
+  if (!dialog) return;
+  if (typeof dialog.close === 'function' && dialog.open) {
+    dialog.close();
+  } else {
+    dialog.removeAttribute('open');
+  }
+}
+
+function updateDashboardSummary() {
+  const t = getLangPack();
+  if (!t) return;
+
+  const locEl = document.getElementById('dash-farm-location');
+  const sizeEl = document.getElementById('dash-farm-size');
+  const stateLabel = (t.states && t.states[appState.state]) || appState.state;
+  const activeLoc = resolveActiveLocation();
+
+  if (locEl) locEl.textContent = activeLoc.isCustom ? activeLoc.label : `${appState.district}, ${stateLabel}`;
+  if (sizeEl) sizeEl.textContent = `${formatIndianNumber(appState.landSize)} ${t.acres_unit || 'acres'}`;
+
+  const dashWeather = document.getElementById('dash-weather-summary');
+  const dashAlerts = document.getElementById('dash-alerts-summary');
+  const forecast = appState.weatherForecast;
+
+  if (dashWeather) {
+    if (forecast && appState.weatherMode !== 'unavailable') {
+      const tempText = forecast.currentTemp !== null ? forecast.currentTemp : forecast.maxTemp7d;
+      dashWeather.textContent = formatTemplate(t.dash_weather_live_tpl, {
+        temp: tempText,
+        rain: forecast.totalRain7d,
+        loc: forecast.locationLabel
+      });
+    } else {
+      dashWeather.textContent = t.dash_weather_unavailable;
+    }
+  }
+
+  if (dashAlerts) {
+    if (forecast && appState.weatherMode !== 'unavailable') {
+      const adv = evaluateSowingAdvisory(forecast);
+      dashAlerts.textContent = adv.warnings.length > 0 ? adv.warnings.join(' • ') : t.dash_alerts_none;
+    } else {
+      dashAlerts.textContent = t.dash_alerts_none;
+    }
+  }
+
+  const dashMarket = document.getElementById('dash-market-summary');
+  if (dashMarket) {
+    let bestDaily = null;
+    for (const recItem of appState.recommendations || []) {
+      const cropMarket = appState.marketDataByCrop[recItem.crop.id];
+      const latestRec = cropMarket && cropMarket.dailyRecords && cropMarket.dailyRecords[0];
+      if (latestRec && latestRec.modal_price) {
+        const localizedName =
+          (t.crops && t.crops[recItem.crop.id] && t.crops[recItem.crop.id].name) ||
+          (recItem.crop.names && recItem.crop.names.en) ||
+          recItem.crop.id;
+        bestDaily = { cropName: localizedName, rec: latestRec };
+        break;
+      }
+    }
+    if (bestDaily && appState.marketMode !== 'unavailable') {
+      dashMarket.textContent = formatTemplate(t.dash_market_live_tpl, {
+        crop: bestDaily.cropName,
+        price: formatINR(bestDaily.rec.modal_price),
+        market: bestDaily.rec.market || bestDaily.rec.district || appState.district,
+        date: bestDaily.rec.reporting_date || ''
+      });
+    } else {
+      dashMarket.textContent = t.dash_market_unavailable;
+    }
+  }
+}
+
+/* ==========================================================================
+   7B. PART 3: OPEN-METEO WEATHER & SOWING ADVISOR (NO API KEY IN BROWSER)
+   ========================================================================== */
+function resolveActiveLocation() {
+  if (appState.customLocation && typeof appState.customLocation.lat === 'number') {
+    return {
+      label: appState.customLocation.label,
+      lat: appState.customLocation.lat,
+      lon: appState.customLocation.lon,
+      isCustom: true
+    };
+  }
+
+  const stateList = VERIFIED_DISTRICTS[appState.state] || [];
+  const found = stateList.find((d) => d.name.toLowerCase() === appState.district.toLowerCase());
+  if (found) {
+    return {
+      label: `${found.name}`,
+      lat: found.lat,
+      lon: found.lon,
+      isCustom: false
+    };
+  }
+
+  // Fallback to Mandya if district not in preset coordinates
+  return {
+    label: appState.district || 'Mandya',
+    lat: 12.5223,
+    lon: 76.89746,
+    isCustom: false
+  };
+}
+
+function evaluateSowingAdvisory(forecast) {
+  const t = getLangPack();
+  if (!t || !forecast) {
+    return { shouldWait: false, warnings: [], advisoryText: '', reasonText: '', limitationText: '' };
+  }
+
+  const warnings = [];
+  if (forecast.maxDailyRain >= 64.5 || forecast.totalRain7d >= 150) {
+    warnings.push(formatTemplate(t.warn_heavy_rain, { maxRain: forecast.maxDailyRain }));
+  }
+  if (forecast.maxTemp7d >= 40) {
+    warnings.push(formatTemplate(t.warn_extreme_heat, { maxTemp: forecast.maxTemp7d }));
+  }
+  if (forecast.totalRain7d < 5 && (appState.season === 'kharif' || appState.water === 1)) {
+    warnings.push(formatTemplate(t.warn_dry_spell, { totalRain: forecast.totalRain7d }));
+  }
+
+  const shouldWait = warnings.length > 0;
+  const advisoryText = shouldWait ? t.sow_advisory_wait : t.sow_advisory_now;
+  const reasonText = shouldWait
+    ? formatTemplate(t.sow_reason_hazard, { reasons: warnings.join('; ') })
+    : formatTemplate(t.sow_reason_good, {
+        minT: forecast.minTemp7d,
+        maxT: forecast.maxTemp7d,
+        rain: forecast.totalRain7d
+      });
+  const limitationText = formatTemplate(t.sow_limitation_note, { loc: forecast.locationLabel });
+
+  return { shouldWait, warnings, advisoryText, reasonText, limitationText };
+}
+
+function renderWeatherUI() {
+  const t = getLangPack();
+  if (!t) return;
+
+  const activeLoc = resolveActiveLocation();
+  const locDisplay = document.getElementById('weather-loc-display');
+  if (locDisplay) {
+    locDisplay.textContent = `${activeLoc.label} (${activeLoc.lat.toFixed(2)}°N, ${activeLoc.lon.toFixed(2)}°E)`;
+  }
+
+  const villageInput = document.getElementById('weather-village-input');
+  if (villageInput && t.weather_village_placeholder) {
+    villageInput.placeholder = t.weather_village_placeholder;
+  }
+
+  const noticeEl = document.getElementById('weather-notice');
+  const metricsEl = document.getElementById('weather-metrics');
+  const advisoryEl = document.getElementById('sow-advisory-box');
+  const dailyWrap = document.getElementById('weather-daily-wrap');
+  const dailyGrid = document.getElementById('weather-daily-grid');
+  const weatherListenBtn = document.getElementById('weather-listen-btn');
+
+  const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
+  const hasVoice = Boolean(getVoiceForSpeechLang(speechLang));
+
+  const forecast = appState.weatherForecast;
+  if (!forecast || appState.weatherMode === 'unavailable') {
+    if (noticeEl) {
+      noticeEl.textContent = t.weather_fetch_error;
+      noticeEl.hidden = false;
+    }
+    if (metricsEl) metricsEl.hidden = true;
+    if (advisoryEl) advisoryEl.hidden = true;
+    if (dailyWrap) dailyWrap.hidden = true;
+    if (weatherListenBtn) weatherListenBtn.hidden = true;
+    updateSourceChips();
+    updateDashboardSummary();
+    return;
+  }
+
+  if (noticeEl) {
+    if (appState.weatherMode === 'cached') {
+      noticeEl.textContent = formatTemplate(t.weather_cached_banner, { date: forecast.retrievedAt });
+      noticeEl.hidden = false;
+    } else {
+      noticeEl.hidden = true;
+    }
+  }
+
+  if (metricsEl) metricsEl.hidden = false;
+  if (advisoryEl) advisoryEl.hidden = false;
+  if (dailyWrap) dailyWrap.hidden = false;
+  if (weatherListenBtn) weatherListenBtn.hidden = !hasVoice;
+
+  document.getElementById('w-current-temp').textContent =
+    forecast.currentTemp !== null ? `${forecast.currentTemp}°C` : '—';
+  document.getElementById('w-total-rain').textContent = `${forecast.totalRain7d} ${t.unit_mm}`;
+  document.getElementById('w-temp-range').textContent = `${forecast.minTemp7d}° / ${forecast.maxTemp7d}°C`;
+  document.getElementById('w-rain-prob').textContent =
+    forecast.maxRainProb !== null ? `${forecast.maxRainProb}%` : '—';
+  document.getElementById('w-forecast-period').textContent =
+    `${forecast.periodStart} → ${forecast.periodEnd}`;
+
+  const adv = evaluateSowingAdvisory(forecast);
+  const badge = document.getElementById('sow-badge');
+  if (badge) {
+    badge.textContent = adv.advisoryText;
+    badge.className = `sow-badge ${adv.shouldWait ? 'is-wait' : 'is-sow'}`;
+  }
+  document.getElementById('sow-reason').textContent = adv.reasonText;
+  document.getElementById('sow-warning').textContent =
+    adv.warnings.length > 0 ? adv.warnings.join(' • ') : t.warn_none;
+  document.getElementById('sow-limitation').textContent = adv.limitationText;
+
+  if (dailyGrid) {
+    dailyGrid.innerHTML = '';
+    forecast.days.forEach((day) => {
+      const card = document.createElement('div');
+      card.className = 'weather-day-card';
+      card.setAttribute('role', 'listitem');
+      const probText = day.prob !== null ? `${day.prob}%` : '—';
+      card.innerHTML = `
+        <strong>${day.date.slice(5)}</strong>
+        <span>${day.min}° / ${day.max}°C</span>
+        <span>${day.rain} ${t.unit_mm}</span>
+        <span>${probText}</span>
+      `;
+      dailyGrid.appendChild(card);
+    });
+  }
+
+  updateSourceChips();
+  updateDashboardSummary();
+}
+
+async function fetchWeatherForecast() {
+  const loc = resolveActiveLocation();
+  const params = new URLSearchParams({
+    latitude: String(loc.lat),
+    longitude: String(loc.lon),
+    current: 'temperature_2m,precipitation,weather_code',
+    daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max',
+    timezone: 'auto',
+    forecast_days: '7'
+  });
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? window.setTimeout(() => controller.abort(), 22000) : null;
+
+  try {
+    const resp = await fetch(`${OPEN_METEO_FORECAST_URL}?${params.toString()}`, {
+      cache: 'no-cache',
+      signal: controller ? controller.signal : undefined
+    });
+    if (timeoutId) window.clearTimeout(timeoutId);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+    const data = await resp.json();
+    const daily = data.daily || {};
+    const times = daily.time || [];
+    const maxs = daily.temperature_2m_max || [];
+    const mins = daily.temperature_2m_min || [];
+    const rains = daily.precipitation_sum || [];
+    const probs = daily.precipitation_probability_max || [];
+
+    if (!times.length) throw new Error('Missing daily forecast');
+
+    const days = times.map((dateStr, i) => ({
+      date: dateStr,
+      min: Math.round(Number(mins[i] ?? 0)),
+      max: Math.round(Number(maxs[i] ?? 0)),
+      rain: Number((Number(rains[i] ?? 0)).toFixed(1)),
+      prob: probs[i] !== undefined && probs[i] !== null ? Math.round(Number(probs[i])) : null
+    }));
+
+    const totalRain7d = Number(days.reduce((sum, d) => sum + d.rain, 0).toFixed(1));
+    const maxDailyRain = Math.max(...days.map((d) => d.rain));
+    const minTemp7d = Math.min(...days.map((d) => d.min));
+    const maxTemp7d = Math.max(...days.map((d) => d.max));
+    const validProbs = days.map((d) => d.prob).filter((p) => p !== null);
+    const maxRainProb = validProbs.length ? Math.max(...validProbs) : null;
+
+    const currentTemp =
+      data.current && data.current.temperature_2m !== undefined
+        ? Math.round(Number(data.current.temperature_2m))
+        : null;
+
+    const retrievedAt = new Date().toLocaleString('en-IN', {
+      dateStyle: 'medium',
+      timeStyle: 'short'
+    });
+
+    const normalized = {
+      locationLabel: loc.label,
+      lat: loc.lat,
+      lon: loc.lon,
+      currentTemp,
+      totalRain7d,
+      maxDailyRain,
+      minTemp7d,
+      maxTemp7d,
+      maxRainProb,
+      periodStart: times[0],
+      periodEnd: times[times.length - 1],
+      days,
+      reportingDate: (data.current && data.current.time) || times[0],
+      retrievedAt
+    };
+
+    appState.weatherForecast = normalized;
+    appState.weatherMode = 'live';
+    writeStorageJSON(WEATHER_CACHE_KEY, normalized);
+
+    sourceRegistry.weather = {
+      statusKey: 'status_live',
+      chipKey: 'source_chip_live',
+      sourceName: 'Open-Meteo Weather Forecast API',
+      sourceUrl: 'https://open-meteo.com/',
+      reportingDate: normalized.reportingDate,
+      retrievedAt,
+      licence: 'CC BY 4.0 (Creative Commons Attribution 4.0)'
+    };
+  } catch (_) {
+    if (timeoutId) window.clearTimeout(timeoutId);
+    const cached = readStorageJSON(WEATHER_CACHE_KEY, null);
+    if (cached && Array.isArray(cached.days) && cached.days.length > 0) {
+      appState.weatherForecast = cached;
+      appState.weatherMode = 'cached';
+      sourceRegistry.weather = {
+        statusKey: 'status_cached',
+        chipKey: 'source_chip_cached',
+        sourceName: 'Open-Meteo Weather Forecast API (Saved offline)',
+        sourceUrl: 'https://open-meteo.com/',
+        reportingDate: cached.reportingDate || cached.periodStart,
+        retrievedAt: cached.retrievedAt || '',
+        licence: 'CC BY 4.0 (Creative Commons Attribution 4.0)'
+      };
+    } else {
+      appState.weatherForecast = null;
+      appState.weatherMode = 'unavailable';
+      sourceRegistry.weather = {
+        statusKey: 'status_unavailable',
+        chipKey: 'source_chip_unavailable',
+        sourceName: 'Open-Meteo Weather Forecast API',
+        sourceUrl: 'https://open-meteo.com/',
+        reportingDate: '',
+        retrievedAt: '',
+        licence: 'CC BY 4.0 (Creative Commons Attribution 4.0)'
+      };
+    }
+  }
+
+  renderWeatherUI();
+}
+
+async function resolveCustomVillage(query) {
+  const feedbackEl = document.getElementById('weather-loc-feedback');
+  const t = getLangPack();
+  const trimmed = (query || '').trim();
+  if (!trimmed) return;
+
+  try {
+    const params = new URLSearchParams({
+      name: trimmed,
+      count: '5',
+      countryCode: 'IN',
+      language: 'en'
+    });
+    const resp = await fetch(`${OPEN_METEO_GEOCODE_URL}?${params.toString()}`, { cache: 'no-cache' });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    const results = data.results || [];
+    if (!results.length) {
+      if (feedbackEl && t) {
+        feedbackEl.textContent = t.location_not_found;
+        feedbackEl.hidden = false;
+      }
+      return;
+    }
+
+    const picked =
+      results.find((r) => String(r.admin1 || '').toLowerCase().includes('karnataka')) || results[0];
+    appState.customLocation = {
+      label: picked.admin1 ? `${picked.name}, ${picked.admin1}` : picked.name,
+      lat: picked.latitude,
+      lon: picked.longitude
+    };
+    saveFarmerProfile();
+    if (feedbackEl) feedbackEl.hidden = true;
+    await fetchWeatherForecast();
+  } catch (_) {
+    if (feedbackEl && t) {
+      feedbackEl.textContent = t.location_not_found;
+      feedbackEl.hidden = false;
+    }
+  }
+}
+
+/* ==========================================================================
+   7C. PART 4: MARKET DATA, HARVEST ESTIMATE, RISK, BACKTEST, CHART & PROFIT
+   ========================================================================== */
+function getStateDisplayName(stateKey) {
+  const enT = getTranslationsMap().en;
+  if (enT && enT.states && enT.states[stateKey]) return enT.states[stateKey];
+  return stateKey;
+}
+
+function formatHarvestMonthLabel(year, month, lang = appState.lang) {
+  try {
+    const locale = lang === 'kn' ? 'kn-IN' : lang === 'hi' ? 'hi-IN' : 'en-IN';
+    return new Intl.DateTimeFormat(locale, { month: 'short', year: 'numeric' }).format(
+      new Date(Date.UTC(year, month - 1, 1))
+    );
+  } catch (_) {
+    return `${year}-${String(month).padStart(2, '0')}`;
+  }
+}
+
+function getCropAssumption(cropId, cropObj) {
+  const saved = appState.cropAssumptions[cropId] || {};
+  const verifiedYield =
+    cropObj && cropObj.yieldPerAcre && cropObj.yieldPerAcre.value !== null
+      ? Number(cropObj.yieldPerAcre.value)
+      : '';
+  const verifiedCost =
+    cropObj && cropObj.costPerAcreINR && cropObj.costPerAcreINR.value !== null
+      ? Number(cropObj.costPerAcreINR.value)
+      : '';
+
+  const hasSavedYield = saved.yieldPerAcre !== undefined && saved.yieldPerAcre !== '';
+  const hasSavedCost = saved.costPerAcreINR !== undefined && saved.costPerAcreINR !== '';
+
+  return {
+    yieldPerAcre: hasSavedYield ? saved.yieldPerAcre : verifiedYield,
+    costPerAcreINR: hasSavedCost ? saved.costPerAcreINR : verifiedCost,
+    customPriceINR: saved.customPriceINR !== undefined ? saved.customPriceINR : '',
+    isYieldEdited: hasSavedYield,
+    isCostEdited: hasSavedCost,
+    usesUnverifiedData:
+      !(cropObj && cropObj.yieldPerAcre && cropObj.yieldPerAcre.status === 'verified') ||
+      !(cropObj && cropObj.costPerAcreINR && cropObj.costPerAcreINR.status === 'verified')
+  };
+}
+
+function getMarketApiBase() {
+  if (typeof window === 'undefined' || !window.location) return null;
+  if (window.location.port === '5000') return '';
+  if (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') {
+    return 'http://127.0.0.1:5000';
+  }
+  return null;
+}
+
+async function fetchMarketIntelForCrops(cropIds = []) {
+  const t = getLangPack();
+  const apiBase = getMarketApiBase();
+  const stateName = getStateDisplayName(appState.state);
+  const districtName = appState.district === 'Other' ? '' : appState.district;
+  const targetCrops = (cropIds || [])
+    .map((id) => CROPS.find((c) => c.id === id))
+    .filter(Boolean);
+
+  const localCache = readStorageJSON(MARKET_CACHE_KEY, null);
+
+  if (apiBase === null || typeof navigator !== 'undefined' && !navigator.onLine) {
+    applyMarketFallbackCache(localCache);
+    renderMarketNotice();
+    updateSourceChips();
+    updateDashboardSummary();
+    runRecommendation(false, true);
+    return;
+  }
+
+  let health = null;
+  try {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const tid = ctrl ? window.setTimeout(() => ctrl.abort(), 3000) : null;
+    const healthResp = await fetch(`${apiBase}/api/health`, {
+      cache: 'no-cache',
+      signal: ctrl ? ctrl.signal : undefined
+    });
+    if (tid) window.clearTimeout(tid);
+    if (healthResp.ok) health = await healthResp.json();
+  } catch (_) {
+    health = null;
+  }
+
+  if (!health) {
+    applyMarketFallbackCache(localCache);
+    renderMarketNotice();
+    updateSourceChips();
+    updateDashboardSummary();
+    runRecommendation(false, true);
+    return;
+  }
+
+  const canDaily = Boolean(
+    (health.providers && health.providers.agmarknet_data_gov_in && health.providers.agmarknet_data_gov_in.configured) ||
+    (health.cache && health.cache.has_daily)
+  );
+  const canHistory = Boolean(
+    (health.providers && health.providers.ceda_ashoka && health.providers.ceda_ashoka.configured) ||
+    (health.cache && health.cache.has_history)
+  );
+
+  if (!canDaily && !canHistory) {
+    if (localCache && localCache.byCrop) {
+      applyMarketFallbackCache(localCache);
+    } else {
+      appState.marketDataByCrop = {};
+      appState.marketMode = 'unavailable';
+      sourceRegistry.market = {
+        statusKey: 'status_unavailable',
+        chipKey: 'source_chip_unavailable',
+        sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka via Flask backend',
+        sourceUrl: 'https://data.gov.in/',
+        reportingDate: '',
+        retrievedAt: '',
+        licence: 'Government Open Data License - India (GODL)'
+      };
+    }
+    renderMarketNotice();
+    updateSourceChips();
+    updateDashboardSummary();
+    runRecommendation(false, true);
+    return;
+  }
+
+  let sawLive = false;
+  let sawHistorical = false;
+  let sawCached = false;
+  let latestReportingDate = '';
+  const fetchedByCrop = {};
+
+  await Promise.all(
+    targetCrops.map(async (crop) => {
+      const commodityName = (crop.names && crop.names.en) || crop.id;
+      const entry = { dailyRecords: [], historyRecords: [], dailyStatus: 'unavailable', historyStatus: 'unavailable' };
+
+      if (canDaily) {
+        try {
+          const qp = new URLSearchParams({ commodity: commodityName, state: stateName, limit: '5' });
+          if (districtName) qp.set('district', districtName);
+          const r = await fetch(`${apiBase}/api/markets/prices?${qp.toString()}`, { cache: 'no-cache' });
+          if (r.ok) {
+            const j = await r.json();
+            entry.dailyRecords = Array.isArray(j.records) ? j.records : [];
+            entry.dailyStatus = j.data_status || 'unavailable';
+            if (entry.dailyStatus === 'live') sawLive = true;
+            if (entry.dailyStatus === 'historical') sawHistorical = true;
+            if (entry.dailyStatus === 'cached') sawCached = true;
+            if (entry.dailyRecords[0] && entry.dailyRecords[0].reporting_date) {
+              latestReportingDate = entry.dailyRecords[0].reporting_date;
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (canHistory) {
+        try {
+          const hp = new URLSearchParams({ commodity: commodityName, state: stateName });
+          if (districtName) hp.set('district', districtName);
+          const r = await fetch(`${apiBase}/api/markets/prices/history?${hp.toString()}`, { cache: 'no-cache' });
+          if (r.ok) {
+            const j = await r.json();
+            entry.historyRecords = Array.isArray(j.records) ? j.records : [];
+            entry.historyStatus = j.data_status || 'unavailable';
+            if (entry.historyStatus === 'historical') sawHistorical = true;
+            if (entry.historyStatus === 'cached') sawCached = true;
+          }
+        } catch (_) {}
+      }
+
+      fetchedByCrop[crop.id] = entry;
+    })
+  );
+
+  const retrievedAt = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  appState.marketDataByCrop = fetchedByCrop;
+  appState.marketUpdatedAt = retrievedAt;
+
+  if (sawLive) {
+    appState.marketMode = 'live';
+    sourceRegistry.market = {
+      statusKey: 'status_live',
+      chipKey: 'source_chip_market_live',
+      sourceName: 'Agmarknet (data.gov.in) & CEDA Historical API',
+      sourceUrl: 'https://data.gov.in/',
+      reportingDate: latestReportingDate,
+      retrievedAt,
+      licence: 'GODL (Agmarknet) / CEDA Terms'
+    };
+  } else if (sawHistorical) {
+    appState.marketMode = 'historical';
+    sourceRegistry.market = {
+      statusKey: 'status_historical',
+      chipKey: 'source_chip_historical',
+      sourceName: 'Agmarknet / CEDA Historical Market Data',
+      sourceUrl: 'https://ceda.ashoka.edu.in/',
+      reportingDate: latestReportingDate || (t && t.status_historical) || 'Historical',
+      retrievedAt,
+      licence: 'GODL / CEDA Terms'
+    };
+  } else if (sawCached) {
+    appState.marketMode = 'cached';
+    sourceRegistry.market = {
+      statusKey: 'status_cached',
+      chipKey: 'source_chip_cached',
+      sourceName: 'Agmarknet / CEDA (Server cache)',
+      sourceUrl: 'https://data.gov.in/',
+      reportingDate: latestReportingDate,
+      retrievedAt,
+      licence: 'GODL / CEDA Terms'
+    };
+  } else {
+    appState.marketMode = 'unavailable';
+  }
+
+  if (appState.marketMode !== 'unavailable') {
+    writeStorageJSON(MARKET_CACHE_KEY, {
+      byCrop: fetchedByCrop,
+      retrievedAt,
+      reportingDate: latestReportingDate
+    });
+  }
+
+  renderMarketNotice();
+  updateSourceChips();
+  updateDashboardSummary();
+  runRecommendation(false, true);
+}
+
+function applyMarketFallbackCache(localCache) {
+  if (localCache && localCache.byCrop) {
+    appState.marketDataByCrop = localCache.byCrop;
+    appState.marketMode = 'cached';
+    appState.marketUpdatedAt = localCache.retrievedAt || '';
+    sourceRegistry.market = {
+      statusKey: 'status_cached',
+      chipKey: 'source_chip_cached',
+      sourceName: 'Agmarknet / CEDA (Saved offline cache)',
+      sourceUrl: 'https://data.gov.in/',
+      reportingDate: localCache.reportingDate || '',
+      retrievedAt: localCache.retrievedAt || '',
+      licence: 'GODL / CEDA Terms'
+    };
+  } else {
+    appState.marketDataByCrop = {};
+    appState.marketMode = 'unavailable';
+    appState.marketUpdatedAt = '';
+    sourceRegistry.market = {
+      statusKey: 'status_unavailable',
+      chipKey: 'source_chip_unavailable',
+      sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka',
+      sourceUrl: 'https://data.gov.in/',
+      reportingDate: '',
+      retrievedAt: '',
+      licence: 'Government Open Data License - India (GODL)'
+    };
+  }
+}
+
+function renderMarketNotice() {
+  const el = document.getElementById('results-market-notice');
+  const t = getLangPack();
+  if (!el || !t) return;
+
+  if (appState.marketMode === 'unavailable') {
+    el.textContent = t.market_unavailable_notice;
+    el.hidden = false;
+  } else if (appState.marketMode === 'cached') {
+    el.textContent = formatTemplate(t.market_cached_notice, {
+      date: appState.marketUpdatedAt || (t.source_not_available || '')
+    });
+    el.hidden = false;
+  } else {
+    el.hidden = true;
+  }
+}
+
+function evaluateSoilHealthNote() {
+  const t = getLangPack();
+  const shc = appState.soilHealthCard || {};
+  if (!t) return '';
+  const hasAny = [shc.n, shc.p, shc.k, shc.ph].some((v) => v !== '' && v !== null && v !== undefined);
+  if (!hasAny) return '';
+
+  const parts = [
+    formatTemplate(t.shc_summary_tpl, {
+      ph: shc.ph || '—',
+      n: shc.n || '—',
+      p: shc.p || '—',
+      k: shc.k || '—'
+    })
+  ];
+  const phVal = Number(shc.ph);
+  if (Number.isFinite(phVal) && phVal > 0) {
+    if (phVal < 5.5) parts.push(t.shc_ph_low);
+    else if (phVal > 8.2) parts.push(t.shc_ph_high);
+  }
+  return parts.join(' ');
+}
+
+function evaluateCropIntelligence(scoredItem) {
+  const crop = scoredItem.crop;
+  const marketEntry = appState.marketDataByCrop[crop.id] || {
+    dailyRecords: [],
+    historyRecords: [],
+    dailyStatus: 'unavailable',
+    historyStatus: 'unavailable'
+  };
+
+  const harvestInfo = estimateHarvestMonth(appState.sowingDate, crop.durationDays);
+  const histSummary = summarizeHistoricalPrices(marketEntry.historyRecords || []);
+  const harvestEstimate = calculateHarvestEstimate(histSummary, harvestInfo.harvestMonth, MARKET_CONFIG);
+  const riskInfo = calculateCvRisk(
+    histSummary,
+    harvestInfo.harvestMonth,
+    MARKET_CONFIG.riskThresholds
+  );
+  const backtestInfo = runWalkForwardBacktest(
+    histSummary,
+    harvestInfo.harvestMonth,
+    (MARKET_CONFIG.forecastMethod && MARKET_CONFIG.forecastMethod.minYearsForBacktest) || 4
+  );
+
+  const assumption = getCropAssumption(crop.id, crop);
+  const effectivePrice =
+    harvestEstimate.available
+      ? harvestEstimate.expected
+      : Number(assumption.customPriceINR) > 0
+      ? Number(assumption.customPriceINR)
+      : marketEntry.dailyRecords[0] && marketEntry.dailyRecords[0].modal_price
+      ? Number(marketEntry.dailyRecords[0].modal_price)
+      : null;
+
+  const profit = calculateProfitEstimate({
+    yieldPerAcre: assumption.yieldPerAcre,
+    costPerAcreINR: assumption.costPerAcreINR,
+    expectedPricePerQtl: effectivePrice,
+    landSizeAcres: appState.landSize
+  });
+
+  return {
+    ...scoredItem,
+    harvestInfo,
+    dailyRecords: marketEntry.dailyRecords || [],
+    dailyStatus: marketEntry.dailyStatus || 'unavailable',
+    historyStatus: marketEntry.historyStatus || 'unavailable',
+    histSummary,
+    harvestEstimate,
+    riskInfo,
+    backtestInfo,
+    assumption,
+    effectivePrice,
+    profit
+  };
+}
+
+function renderPriceChart(canvasEl, intel, t) {
+  if (typeof window === 'undefined' || typeof window.Chart !== 'function' || !canvasEl) return;
+  const minMonths =
+    (MARKET_CONFIG.forecastMethod && MARKET_CONFIG.forecastMethod.minHistoryMonthsForChart) || 3;
+  const { histSummary, harvestEstimate, harvestInfo, crop } = intel;
+  if (!histSummary || !histSummary.hasData || histSummary.months.length < minMonths) return;
+
+  const existing = chartInstances.get(crop.id);
+  if (existing) {
+    existing.destroy();
+    chartInstances.delete(crop.id);
+  }
+
+  const recentMonths = histSummary.months.slice(-18);
+  const labels = recentMonths.map((m) => m.monthKey);
+  const histData = recentMonths.map((m) => m.avgModal);
+  const datasets = [
+    {
+      label: (t.label_hist_avg || 'Historical').replace(':', ''),
+      data: [...histData],
+      borderColor: '#1E5B2B',
+      backgroundColor: '#1E5B2B',
+      borderWidth: 2,
+      tension: 0.25,
+      pointRadius: 2.5
+    }
+  ];
+
+  const harvestLabel = `${harvestInfo.harvestYear}-${String(harvestInfo.harvestMonth).padStart(2, '0')} (Est)`;
+  if (harvestEstimate && harvestEstimate.available) {
+    labels.push(harvestLabel);
+    const padLen = histData.length - 1;
+    const lastHist = histData[histData.length - 1];
+    datasets[0].data.push(null);
+
+    datasets.push({
+      label: t.estimate_range_tpl ? 'Expected' : 'Estimate',
+      data: [...Array(padLen).fill(null), lastHist, harvestEstimate.expected],
+      borderColor: '#42A84D',
+      borderDash: [6, 4],
+      borderWidth: 2,
+      pointRadius: [0, 3],
+      fill: false
+    });
+    datasets.push({
+      label: 'High',
+      data: [...Array(padLen).fill(null), lastHist, harvestEstimate.high],
+      borderColor: 'rgba(66,168,77,0.35)',
+      backgroundColor: 'rgba(168,240,74,0.25)',
+      borderDash: [2, 2],
+      borderWidth: 1,
+      pointRadius: 0,
+      fill: '+1'
+    });
+    datasets.push({
+      label: 'Low',
+      data: [...Array(padLen).fill(null), lastHist, harvestEstimate.low],
+      borderColor: 'rgba(66,168,77,0.35)',
+      borderDash: [2, 2],
+      borderWidth: 1,
+      pointRadius: 0,
+      fill: false
+    });
+  }
+
+  const mspVal = crop.mspINR && crop.mspINR.status === 'verified' ? Number(crop.mspINR.value) : null;
+  if (Number.isFinite(mspVal) && mspVal > 0) {
+    datasets.push({
+      label: `MSP (${formatINR(mspVal)})`,
+      data: Array(labels.length).fill(mspVal),
+      borderColor: '#9a3412',
+      borderDash: [4, 4],
+      borderWidth: 1.5,
+      pointRadius: 0,
+      fill: false
+    });
+  }
+
+  const chart = new window.Chart(canvasEl.getContext('2d'), {
+    type: 'line',
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          display: true,
+          labels: { boxWidth: 10, font: { size: 10 } }
+        }
+      },
+      scales: {
+        x: { ticks: { maxTicksLimit: 5, font: { size: 10 } } },
+        y: { ticks: { font: { size: 10 } } }
+      }
+    }
+  });
+  chartInstances.set(crop.id, chart);
+}
+
+function populateDistrictSelect(stateKey, selectedDistrict) {
+  const districtSelect = document.getElementById('profile-district');
+  if (!districtSelect) return;
+
+  const verifiedList =
+    VERIFIED_DISTRICTS[stateKey] && Array.isArray(VERIFIED_DISTRICTS[stateKey])
+      ? [...VERIFIED_DISTRICTS[stateKey].map((d) => d.name), 'Other']
+      : null;
+  const list = verifiedList || DISTRICTS_BY_STATE[stateKey] || DISTRICTS_BY_STATE.other;
+  districtSelect.innerHTML = '';
+  list.forEach((dist) => {
+    const opt = document.createElement('option');
+    opt.value = dist;
+    opt.textContent = dist;
+    districtSelect.appendChild(opt);
+  });
+
+  if (list.includes(selectedDistrict)) {
+    districtSelect.value = selectedDistrict;
+  } else {
+    districtSelect.value = list[0];
+    appState.district = list[0];
+  }
+}
+
+function syncLandSizeUI() {
+  const t = getLangPack();
+  const input = document.getElementById('profile-land-size');
+  const badge = document.getElementById('land-size-badge');
+  if (input) input.value = String(appState.landSize);
+  if (badge) {
+    badge.textContent = `${formatIndianNumber(appState.landSize)} ${(t && t.acres_unit) || 'acres'}`;
+  }
+  document.querySelectorAll('.acre-chip').forEach((chip) => {
+    chip.classList.toggle('is-active', Number(chip.dataset.acres) === Number(appState.landSize));
+  });
+  updateDashboardSummary();
+}
+
+/* ==========================================================================
+   8. RESULTS & CROP CHIPS RENDERING
+   ========================================================================== */
+function updateProfitFiguresInDOM(card, intel, t) {
+  const revEl = card.querySelector('[data-profit-rev]');
+  const acreEl = card.querySelector('[data-profit-acre]');
+  const totalEl = card.querySelector('[data-profit-total]');
+  const msgEl = card.querySelector('[data-profit-msg]');
+  if (!revEl || !acreEl || !totalEl || !msgEl) return;
+
+  if (intel.profit && intel.profit.complete) {
+    revEl.textContent = formatINR(intel.profit.revenuePerAcre);
+    acreEl.textContent = formatINR(intel.profit.profitPerAcre);
+    totalEl.textContent = formatINR(intel.profit.totalProfit);
+    msgEl.hidden = true;
+  } else {
+    revEl.textContent = '—';
+    acreEl.textContent = '—';
+    totalEl.textContent = '—';
+    msgEl.textContent = t.profit_incomplete;
+    msgEl.hidden = false;
+  }
+}
+
 function renderResults(recommendations) {
   const grid = document.getElementById('results-grid');
   const summary = document.getElementById('results-summary');
   const voiceNote = document.getElementById('results-voice-note');
+  const excludedNote = document.getElementById('excluded-crops-note');
+  const profileListenBtn = document.getElementById('profile-listen-btn');
+  const dashListenBtn = document.getElementById('dash-listen-btn');
   const t = getLangPack();
   if (!grid || !t) return;
 
+  chartInstances.forEach((chart) => {
+    try {
+      chart.destroy();
+    } catch (_) {}
+  });
+  chartInstances.clear();
   grid.innerHTML = '';
 
   const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
@@ -1957,6 +1511,9 @@ function renderResults(recommendations) {
   const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const voicesLoaded = synthSupported && window.speechSynthesis.getVoices().length > 0;
   const showListenBtn = Boolean(matchedVoice);
+
+  if (profileListenBtn) profileListenBtn.hidden = !showListenBtn;
+  if (dashListenBtn) dashListenBtn.hidden = !showListenBtn;
 
   if (voiceNote) {
     if (!synthSupported || (voicesLoaded && !matchedVoice)) {
@@ -1967,122 +1524,325 @@ function renderResults(recommendations) {
     }
   }
 
+  renderMarketNotice();
+
   if (!recommendations || recommendations.length === 0) {
     if (summary) summary.textContent = t.results_empty;
     const emptyEl = document.createElement('div');
-    emptyEl.className = 'glass-card results-empty-msg';
+    emptyEl.className = 'card result-card';
     emptyEl.textContent = t.results_empty;
     grid.appendChild(emptyEl);
-    return;
-  }
-
-  if (summary) {
-    summary.textContent = formatTemplate(t.results_summary_tpl, {
-      soil: t.soils[appState.soil] || appState.soil,
-      season: t.seasons[appState.season] || appState.season,
-      rainfall: appState.rainfall,
-      unit: t.unit_mm || 'mm',
-      water: t.water_levels[appState.water] || appState.water
-    });
-  }
-
-  recommendations.forEach((item, index) => {
-    const { crop, score, reason } = item;
-    const cropInfo = (t.crops && t.crops[crop.id]) || {
-      name: crop.name,
-      duration: crop.duration,
-      tip: crop.tip
-    };
-    const isSelected = crop.id === appState.activeCropId;
-    const isSpeaking = appState.speakingCropId === crop.id;
-
-    // Semantic article card (so Listen <button> is never nested inside another <button>)
-    const card = document.createElement('article');
-    card.className = `glass-card result-card${isSelected ? ' is-selected' : ''}`;
-    card.setAttribute('role', 'listitem');
-    card.setAttribute('tabindex', '0');
-    card.setAttribute('aria-pressed', String(isSelected));
-    card.setAttribute('aria-label', `${cropInfo.name} - ${formatTemplate(t.match_suffix, { score })}`);
-
-    const rankText = index === 0 ? t.rank_best : formatTemplate(t.rank_other, { rank: index + 1 });
-    const matchText = formatTemplate(t.match_suffix, { score });
-
-    card.innerHTML = `
-      <div class="result-top">
-        <span class="rank-pill">${rankText}</span>
-        <span class="growing-status">${isSelected ? t.status_growing : t.status_preview}</span>
-      </div>
-
-      <div class="crop-header">
-        <span class="crop-swatch" style="background-color: ${crop.colour};" aria-hidden="true"></span>
-        <h3 class="crop-name">${cropInfo.name}</h3>
-      </div>
-
-      <div>
-        <div class="match-row">
-          <span>${t.label_suitability}</span>
-          <span class="match-percent">${matchText}</span>
-        </div>
-        <div
-          class="match-bar-track"
-          role="progressbar"
-          aria-valuenow="${score}"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          aria-label="${cropInfo.name} ${matchText}"
-        >
-          <div class="match-bar-fill" style="width: ${score}%;"></div>
-        </div>
-      </div>
-
-      <p class="crop-reason">${reason}</p>
-
-      <div class="crop-meta">
-        <span><strong>${t.label_duration}</strong> ${cropInfo.duration}</span>
-        <span><strong>${t.label_tip}</strong> ${cropInfo.tip}</span>
-      </div>
-
-      <div class="result-footer-row">
-        <span class="grow-action-hint">
-          ${isSelected ? t.hint_growing_now : t.hint_click_grow}
-        </span>
-        ${
-          showListenBtn
-            ? `<button type="button" class="listen-btn${isSpeaking ? ' is-speaking' : ''}" aria-label="${t.btn_listen}: ${cropInfo.name}">
-                 <span aria-hidden="true">🔊</span>
-                 <span>${isSpeaking ? t.btn_listening : t.btn_listen}</span>
-               </button>`
-            : ''
-        }
-      </div>
-    `;
-
-    const listenBtn = card.querySelector('.listen-btn');
-    if (listenBtn) {
-      listenBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        speakCropCard(crop.id, cropInfo.name, score, cropInfo.tip);
+  } else {
+    if (summary) {
+      const shcText = evaluateSoilHealthNote();
+      const baseSummary = formatTemplate(t.results_summary_tpl, {
+        soil: t.soils[appState.soil] || appState.soil,
+        season: t.seasons[appState.season] || appState.season,
+        rainfall: formatIndianNumber(appState.rainfall),
+        unit: t.unit_mm || 'mm',
+        water: t.water_levels[appState.water] || appState.water,
+        acres: formatIndianNumber(appState.landSize),
+        district: appState.district
       });
+      summary.textContent = shcText ? `${baseSummary} ${shcText}` : baseSummary;
     }
 
-    card.addEventListener('click', () => {
-      selectActiveCrop(crop.id);
-    });
+    const minChartMonths =
+      (MARKET_CONFIG.forecastMethod && MARKET_CONFIG.forecastMethod.minHistoryMonthsForChart) || 3;
 
-    card.addEventListener('keydown', (e) => {
-      if (e.target === card && (e.key === 'Enter' || e.key === ' ')) {
-        e.preventDefault();
-        selectActiveCrop(crop.id);
+    recommendations.forEach((item, index) => {
+      const {
+        crop,
+        score,
+        reason,
+        harvestInfo,
+        dailyRecords,
+        histSummary,
+        harvestEstimate,
+        riskInfo,
+        backtestInfo,
+        assumption,
+        profit
+      } = item;
+      const cropInfo = (t.crops && t.crops[crop.id]) || {
+        name: (crop.names && crop.names[appState.lang]) || (crop.names && crop.names.en) || crop.id,
+        duration: crop.duration,
+        tip: ''
+      };
+      const isSpeaking = appState.speakingCropId === crop.id;
+
+      const card = document.createElement('article');
+      card.className = 'card result-card';
+      card.setAttribute('role', 'listitem');
+
+      const rankText = index === 0 ? t.rank_best : formatTemplate(t.rank_other, { rank: index + 1 });
+      const matchText = formatTemplate(t.match_suffix, { score });
+      const harvestMonthLabel = harvestInfo
+        ? formatHarvestMonthLabel(harvestInfo.harvestYear, harvestInfo.harvestMonth, appState.lang)
+        : '—';
+
+      // Daily market price formatting (honest status label; never 'live' for old dates)
+      const latestRec = dailyRecords && dailyRecords[0];
+      const dailyStatusKey = latestRec ? `status_${latestRec.data_status || 'historical'}` : 'status_unavailable';
+      const dailyStatusClass = latestRec ? `is-${latestRec.data_status || 'historical'}` : '';
+      const mspInfo = crop.mspINR;
+      const mspText =
+        mspInfo && mspInfo.value
+          ? `${formatINR(mspInfo.value)}/qtl (${mspInfo.year})`
+          : t.msp_none_crop;
+
+      // Risk formatting
+      let riskBadgeText = t.risk_insufficient;
+      let riskBadgeClass = 'is-insufficient';
+      if (riskInfo && riskInfo.level === 'low') {
+        riskBadgeText = formatTemplate(t.risk_low, { cv: riskInfo.cvPercent });
+        riskBadgeClass = 'is-low';
+      } else if (riskInfo && riskInfo.level === 'medium') {
+        riskBadgeText = formatTemplate(t.risk_medium, { cv: riskInfo.cvPercent });
+        riskBadgeClass = 'is-medium';
+      } else if (riskInfo && riskInfo.level === 'high') {
+        riskBadgeText = formatTemplate(t.risk_high, { cv: riskInfo.cvPercent });
+        riskBadgeClass = 'is-high';
       }
-    });
 
-    grid.appendChild(card);
-  });
+      // Backtest formatting
+      const backtestText =
+        backtestInfo && backtestInfo.available
+          ? formatTemplate(t.backtest_result_tpl, {
+              err: backtestInfo.meanAbsErrorPct,
+              years: backtestInfo.testedYears
+            })
+          : t.backtest_insufficient;
+
+      // Harvest forecast formatting
+      let estimateHTML = `<p class="field-hint">${t.estimate_insufficient}</p>`;
+      if (harvestEstimate && harvestEstimate.available) {
+        const methodTextKey =
+          harvestEstimate.methodKey === 'method_harvest_yoy'
+            ? 'estimate_method_yoy'
+            : harvestEstimate.methodKey === 'method_harvest_recent'
+            ? 'estimate_method_recent'
+            : 'estimate_method_mean';
+        estimateHTML = `
+          <div><strong>${t.label_harvest_estimate}</strong></div>
+          <div class="intel-price-big">${formatTemplate(t.estimate_range_tpl, {
+            low: formatINR(harvestEstimate.low),
+            expected: formatINR(harvestEstimate.expected),
+            high: formatINR(harvestEstimate.high)
+          })}</div>
+          <div class="field-hint">${formatTemplate(t[methodTextKey], {
+            period: harvestEstimate.periodLabel
+          })}</div>
+        `;
+      }
+
+      const showChart =
+        typeof window !== 'undefined' &&
+        typeof window.Chart === 'function' &&
+        histSummary &&
+        histSummary.hasData &&
+        histSummary.months.length >= minChartMonths;
+
+      const assumptionBadge =
+        assumption.isYieldEdited || assumption.isCostEdited
+          ? `<span class="status-tag is-verified">${t.badge_farmer_edited}</span>`
+          : `<span class="status-tag is-unverified">${t.badge_unverified_assumption}</span>`;
+
+      card.innerHTML = `
+        <span class="rank-pill">${rankText}</span>
+
+        <div class="crop-header">
+          <span class="crop-swatch" style="background-color: ${crop.colour};" aria-hidden="true"></span>
+          <h4 class="crop-name">${cropInfo.name}</h4>
+        </div>
+
+        <div>
+          <div class="match-row">
+            <span>${t.label_suitability}</span>
+            <span class="match-percent">${matchText}</span>
+          </div>
+          <div
+            class="match-bar-track"
+            role="progressbar"
+            aria-valuenow="${score}"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-label="${cropInfo.name} ${matchText}"
+          >
+            <div class="match-bar-fill" style="width: ${score}%;"></div>
+          </div>
+        </div>
+
+        <p class="crop-reason">${reason}</p>
+
+        <div class="crop-meta">
+          <span><strong>${t.label_duration}</strong> ${cropInfo.duration}</span>
+          <span><strong>${t.label_harvest_month}</strong> ${harvestMonthLabel}</span>
+          <span><strong>${t.label_tip}</strong> ${cropInfo.tip}</span>
+        </div>
+
+        <!-- Mandi Price & Verified MSP -->
+        <div class="intel-block">
+          <div class="intel-head">
+            <span class="intel-title">${t.mandi_section_title}</span>
+            <span class="status-tag ${dailyStatusClass}">${t[dailyStatusKey] || t.status_unavailable}</span>
+          </div>
+          <div class="intel-kv-list">
+            ${
+              latestRec
+                ? `<span><strong>${t.label_modal_price}</strong> ${formatINR(latestRec.modal_price)}/qtl</span>
+                   <span><strong>${t.label_price_range}</strong> ${formatINR(latestRec.min_price)} – ${formatINR(latestRec.max_price)}/qtl</span>
+                   <span><strong>${t.label_mandi_market}</strong> ${latestRec.market || '—'}, ${latestRec.district || '—'}</span>
+                   <span><strong>${t.label_report_date}</strong> ${latestRec.reporting_date || '—'} (${latestRec.source || 'Agmarknet'})</span>`
+                : `<span>${t.status_unavailable}</span>`
+            }
+            <span><strong>${t.label_verified_msp}</strong> ${mspText}</span>
+          </div>
+        </div>
+
+        <!-- Historical Trend, Harvest Estimate, Risk & Backtest -->
+        <div class="intel-block">
+          <div class="intel-head">
+            <span class="intel-title">${t.harvest_history_title}</span>
+            <span class="risk-badge ${riskBadgeClass}">${riskBadgeText}</span>
+          </div>
+          <div class="intel-kv-list">
+            ${
+              histSummary && histSummary.hasData
+                ? `<span><strong>${t.label_hist_avg}</strong> ${formatINR(histSummary.historicalAverage)}/qtl · <strong>${t.label_coverage}</strong> ${histSummary.firstMonthKey} → ${histSummary.lastMonthKey}</span>
+                   <span><strong>${t.label_yoy_change}</strong> ${histSummary.yoyChangePct !== null ? `${histSummary.yoyChangePct > 0 ? '+' : ''}${histSummary.yoyChangePct}%` : '—'} · <strong>${t.label_recent_trend}</strong> ${histSummary.recentTrendPct !== null ? `${histSummary.recentTrendPct > 0 ? '+' : ''}${histSummary.recentTrendPct}%` : '—'}</span>`
+                : ''
+            }
+            ${estimateHTML}
+            <span class="field-hint">${riskInfo.yearsCount > 0 ? formatTemplate(t.risk_explain_tpl, { years: riskInfo.yearsCount }) : ''}</span>
+            <span class="field-hint">${backtestText}</span>
+          </div>
+          ${showChart ? `<div class="chart-wrap"><canvas class="price-chart-canvas" aria-label="${cropInfo.name} historical price chart"></canvas></div>` : ''}
+        </div>
+
+        <!-- Editable Yield, Cost & Profit Calculator -->
+        <div class="intel-block">
+          <div class="intel-head">
+            <span class="intel-title">${t.profit_section_title}</span>
+            ${assumptionBadge}
+          </div>
+          <div class="profit-inputs-grid">
+            <div>
+              <label class="shc-mini-label">${t.label_yield_input}</label>
+              <input type="number" step="0.5" min="0" class="form-input profit-input" data-assumption-field="yieldPerAcre" data-crop-id="${crop.id}" value="${assumption.yieldPerAcre}" placeholder="e.g. 16" />
+            </div>
+            <div>
+              <label class="shc-mini-label">${t.label_cost_input}</label>
+              <input type="number" step="500" min="0" class="form-input profit-input" data-assumption-field="costPerAcreINR" data-crop-id="${crop.id}" value="${assumption.costPerAcreINR}" placeholder="e.g. 22000" />
+            </div>
+            ${
+              harvestEstimate && harvestEstimate.available
+                ? ''
+                : `<div class="profit-full-col">
+                     <label class="shc-mini-label">${t.label_custom_price_input}</label>
+                     <input type="number" step="50" min="0" class="form-input profit-input" data-assumption-field="customPriceINR" data-crop-id="${crop.id}" value="${assumption.customPriceINR}" placeholder="${mspInfo && mspInfo.value ? mspInfo.value : '3000'}" />
+                   </div>`
+            }
+          </div>
+          <div class="profit-figures">
+            <div>
+              <span class="shc-mini-label">${t.label_revenue_acre}</span>
+              <strong class="profit-val" data-profit-rev>${profit && profit.complete ? formatINR(profit.revenuePerAcre) : '—'}</strong>
+            </div>
+            <div>
+              <span class="shc-mini-label">${t.label_profit_acre}</span>
+              <strong class="profit-val" data-profit-acre>${profit && profit.complete ? formatINR(profit.profitPerAcre) : '—'}</strong>
+            </div>
+            <div class="profit-total-box">
+              <span class="shc-mini-label">${formatTemplate(t.label_total_profit, { acres: formatIndianNumber(appState.landSize) })}</span>
+              <strong class="profit-val" data-profit-total>${profit && profit.complete ? formatINR(profit.totalProfit) : '—'}</strong>
+            </div>
+          </div>
+          <p class="field-hint" data-profit-msg ${profit && profit.complete ? 'hidden' : ''}>${t.profit_incomplete}</p>
+          <p class="field-hint">${t.profit_disclaimer}</p>
+        </div>
+
+        <div class="result-footer-row">
+          ${
+            showListenBtn
+              ? `<button type="button" class="listen-btn${isSpeaking ? ' is-speaking' : ''}" aria-label="${t.btn_listen}: ${cropInfo.name}">
+                   <span aria-hidden="true">🔊</span>
+                   <span>${isSpeaking ? t.btn_listening : t.btn_listen}</span>
+                 </button>`
+              : ''
+          }
+        </div>
+      `;
+
+      if (showChart) {
+        renderPriceChart(card.querySelector('.price-chart-canvas'), item, t);
+      }
+
+      // Live editable assumption handlers without breaking input focus
+      card.querySelectorAll('.profit-input').forEach((inp) => {
+        inp.addEventListener('input', (e) => {
+          const cid = e.target.dataset.cropId;
+          const field = e.target.dataset.assumptionField;
+          if (!appState.cropAssumptions[cid]) appState.cropAssumptions[cid] = {};
+          appState.cropAssumptions[cid][field] = e.target.value;
+          saveCropAssumptions();
+          const refreshed = evaluateCropIntelligence({ crop, score, reason, metrics: item.metrics });
+          updateProfitFiguresInDOM(card, refreshed, t);
+        });
+        inp.addEventListener('change', () => {
+          runRecommendation(false, true);
+        });
+      });
+
+      const listenBtn = card.querySelector('.listen-btn');
+      if (listenBtn) {
+        listenBtn.addEventListener('click', () => {
+          const modalText = latestRec ? `${formatINR(latestRec.modal_price)}/qtl` : t.status_unavailable;
+          const refreshed = evaluateCropIntelligence({ crop, score, reason, metrics: item.metrics });
+          const profitSpeech =
+            refreshed.profit && refreshed.profit.complete
+              ? `${formatTemplate(t.label_total_profit, { acres: appState.landSize })}: ${formatINR(refreshed.profit.totalProfit)}.`
+              : '';
+          const text = formatTemplate(t.speech_market_tpl || t.speech_template, {
+            crop: cropInfo.name,
+            score,
+            harvest: harvestMonthLabel,
+            modal: modalText,
+            risk: riskBadgeText,
+            profit: profitSpeech,
+            reason,
+            duration: cropInfo.duration,
+            tip: cropInfo.tip
+          });
+          speakText(text, crop.id);
+        });
+      }
+
+      grid.appendChild(card);
+    });
+  }
+
+  if (excludedNote) {
+    const excluded = appState.excludedRecommendations || [];
+    if (excluded.length > 0) {
+      const names = excluded
+        .map((ex) => {
+          const ci = (t.crops && t.crops[ex.crop.id]) || {};
+          const cname = ci.name || (ex.crop.names && ex.crop.names[appState.lang]) || ex.crop.id;
+          return `${cname} (${ex.score}%)`;
+        })
+        .join(', ');
+      excludedNote.textContent = formatTemplate(t.excluded_note_tpl, {
+        count: excluded.length,
+        crops: names
+      });
+      excludedNote.hidden = false;
+    } else {
+      excludedNote.hidden = true;
+    }
+  }
 }
 
-/**
- * Renders clickable chips for every crop in CROPS inside #crop-chips.
- */
 function renderCropChips() {
   const container = document.getElementById('crop-chips');
   const t = getLangPack();
@@ -2091,63 +1851,108 @@ function renderCropChips() {
   container.innerHTML = '';
 
   CROPS.forEach((crop) => {
-    const cropInfo = (t.crops && t.crops[crop.id]) || { name: crop.name };
-    const isActive = crop.id === appState.activeCropId;
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = `crop-chip${isActive ? ' is-active' : ''}`;
+    const cropInfo = (t.crops && t.crops[crop.id]) || {
+      name: (crop.names && crop.names[appState.lang]) || (crop.names && crop.names.en) || crop.id
+    };
+    const chip = document.createElement('span');
+    chip.className = 'crop-chip';
     chip.setAttribute('role', 'listitem');
-    chip.setAttribute('aria-pressed', String(isActive));
-    chip.setAttribute('aria-label', `${cropInfo.name} (${t.status_preview})`);
-
     chip.innerHTML = `
       <span class="chip-dot" style="background-color: ${crop.colour};" aria-hidden="true"></span>
       <span>${cropInfo.name}</span>
     `;
-
-    chip.addEventListener('click', () => {
-      selectActiveCrop(crop.id);
-    });
-
     container.appendChild(chip);
   });
 }
 
-/**
- * Selects a crop by stable ID, updates active UI highlights, and grows it in 3D.
- */
-function selectActiveCrop(cropId) {
-  const crop = CROPS.find((c) => c.id === cropId);
-  if (!crop) return;
+function applyLanguage(lang) {
+  const map = getTranslationsMap();
+  const safeLang = map[lang] ? lang : 'en';
+  const t = map[safeLang];
+  if (!t) return;
 
-  appState.activeCropId = crop.id;
-  AgroScene3D.growCrop(crop);
+  appState.lang = safeLang;
+  saveLanguage(safeLang);
+  saveFarmerProfile();
+  stopSpeech();
+
+  document.documentElement.lang = safeLang;
+  if (t.meta && t.meta.pageTitle) {
+    document.title = t.meta.pageTitle;
+  }
+
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const key = el.getAttribute('data-i18n');
+    const translated = getNestedValue(t, key);
+    if (typeof translated === 'string') {
+      el.textContent = translated;
+    }
+  });
+
+  const navToggle = document.getElementById('nav-toggle');
+  if (navToggle && t.nav_toggle_aria) {
+    navToggle.setAttribute('aria-label', t.nav_toggle_aria);
+  }
+  const langSelect = document.getElementById('lang-select');
+  if (langSelect) {
+    if (t.lang_select_aria) langSelect.setAttribute('aria-label', t.lang_select_aria);
+    langSelect.value = safeLang;
+  }
+
+  const rainfallOutput = document.getElementById('rainfall-value');
+  if (rainfallOutput) {
+    rainfallOutput.textContent = `${formatIndianNumber(appState.rainfall)} ${t.unit_mm || 'mm'}`;
+  }
+  const seasonHint = document.getElementById('season-hint');
+  if (seasonHint && t.season_hints && t.season_hints[appState.season]) {
+    seasonHint.textContent = t.season_hints[appState.season];
+  }
+
+  syncLandSizeUI();
+  updateSourceChips();
+  renderWeatherUI();
 
   if (appState.recommendations.length > 0) {
-    renderResults(appState.recommendations);
+    appState.recommendations = appState.recommendations.map((item) => ({
+      ...item,
+      reason: buildLocalizedReason(item.crop, appState, item.metrics, safeLang)
+    }));
   }
+  renderResults(appState.recommendations);
   renderCropChips();
+  updateDashboardSummary();
+  syncVoiceAssistantUI();
 }
 
-/**
- * Runs the scoring engine for current form state, updates results, and grows #1 crop.
- */
-function runRecommendation(scrollToResults = false) {
-  const topThree = getTopRecommendations({
+function runRecommendation(scrollToResults = false, skipMarketFetch = false) {
+  const input = {
     soil: appState.soil,
     season: appState.season,
     rainfall: appState.rainfall,
     water: appState.water
-  });
+  };
 
-  appState.recommendations = topThree;
-  if (topThree.length > 0) {
-    appState.activeCropId = topThree[0].crop.id;
-    AgroScene3D.growCrop(topThree[0].crop);
-  }
+  const allScored = CROPS.map((crop) => scoreCrop(crop, input));
+  const minScore =
+    (MARKET_CONFIG.suitabilityThreshold && MARKET_CONFIG.suitabilityThreshold.minSuitableScore) || 55;
+  const maxTop =
+    (MARKET_CONFIG.suitabilityThreshold && MARKET_CONFIG.suitabilityThreshold.maxDisplayedTopCrops) || 3;
 
-  renderResults(topThree);
+  const { suitable, excluded } = filterSuitableCrops(allScored, minScore);
+  const evaluated = suitable.map((item) => evaluateCropIntelligence(item));
+  const ranked = rankSuitableCrops(evaluated);
+  const topSuitable = ranked.slice(0, maxTop);
+
+  appState.recommendations = topSuitable;
+  appState.excludedRecommendations = excluded;
+
+  renderResults(topSuitable);
   renderCropChips();
+  updateDashboardSummary();
+
+  if (!skipMarketFetch && suitable.length > 0) {
+    fetchMarketIntelForCrops(suitable.map((item) => item.crop.id));
+  }
 
   if (scrollToResults) {
     const resultsSection = document.getElementById('results');
@@ -2157,10 +1962,23 @@ function runRecommendation(scrollToResults = false) {
   }
 }
 
-/**
- * Populates the language switcher dropdown dynamically from window.TRANSLATIONS
- * so adding a new language object to translations.js appears automatically.
- */
+/* ==========================================================================
+   9. OFFLINE SERVICE WORKER & APP INITIALIZATION
+   ========================================================================== */
+function initOfflineSupport() {
+  const banner = document.getElementById('offline-banner');
+  const syncOnlineState = () => {
+    if (banner) banner.hidden = navigator.onLine;
+  };
+  window.addEventListener('online', syncOnlineState);
+  window.addEventListener('offline', syncOnlineState);
+  syncOnlineState();
+
+  if ('serviceWorker' in navigator && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+}
+
 function initLanguageSwitcher() {
   const langSelect = document.getElementById('lang-select');
   const map = getTranslationsMap();
@@ -2179,25 +1997,433 @@ function initLanguageSwitcher() {
   });
 }
 
-/**
- * Sets up navigation drawer, language switcher, form inputs, and 3D scene on load.
- */
-function initApp() {
-  // Initialize 3D landscape canvas
-  AgroScene3D.init('agro-canvas');
-  AgroScene3D.setSeason(appState.season);
-  AgroScene3D.setRainfall(appState.rainfall);
+function syncFormControlsFromState() {
+  const soilSelect = document.getElementById('soil-select');
+  if (soilSelect) soilSelect.value = appState.soil;
 
-  // Language switcher & saved preference
-  initLanguageSwitcher();
-  appState.lang = loadSavedLanguage();
+  document.querySelectorAll('[data-season]').forEach((btn) => {
+    const active = btn.dataset.season === appState.season;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
 
-  // Re-evaluate voice availability once browser voices finish loading asynchronously
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    window.speechSynthesis.addEventListener('voiceschanged', () => {
-      if (appState.recommendations.length > 0) {
-        renderResults(appState.recommendations);
+  const rainfallSlider = document.getElementById('rainfall-slider');
+  if (rainfallSlider) rainfallSlider.value = String(appState.rainfall);
+
+  document.querySelectorAll('[data-water]').forEach((btn) => {
+    const active = Number(btn.dataset.water) === appState.water;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  const sowingInput = document.getElementById('sowing-date-input');
+  if (sowingInput) sowingInput.value = appState.sowingDate;
+
+  const shc = appState.soilHealthCard || {};
+  const shcN = document.getElementById('shc-n');
+  const shcP = document.getElementById('shc-p');
+  const shcK = document.getElementById('shc-k');
+  const shcPh = document.getElementById('shc-ph');
+  if (shcN) shcN.value = shc.n ?? '';
+  if (shcP) shcP.value = shc.p ?? '';
+  if (shcK) shcK.value = shc.k ?? '';
+  if (shcPh) shcPh.value = shc.ph ?? '';
+}
+
+/* ==========================================================================
+   9B. PART 5: VOICE-FIRST FARMER ASSISTANT (WEB SPEECH API + FALLBACK)
+   ========================================================================== */
+let activeVoiceRecognition = null;
+
+function stopVoiceRecognition() {
+  if (activeVoiceRecognition) {
+    try {
+      activeVoiceRecognition.abort();
+    } catch (_) {}
+    activeVoiceRecognition = null;
+  }
+  const micBtn = document.getElementById('voice-mic-btn');
+  const micLabel = document.getElementById('voice-mic-label');
+  const t = getLangPack();
+  if (micBtn) {
+    micBtn.classList.remove('is-listening');
+    micBtn.setAttribute('aria-pressed', 'false');
+  }
+  if (micLabel && t) {
+    micLabel.textContent = t.voice_mic_btn;
+  }
+}
+
+function showVoiceAnswerForIntent(intent, speakAloud = false) {
+  const t = getLangPack();
+  if (!t) return;
+
+  const advisory = appState.weatherForecast
+    ? evaluateSowingAdvisory(appState.weatherForecast)
+    : { advisoryText: '', reasonText: '' };
+
+  const result = buildVoiceAssistantAnswer(intent, {
+    t,
+    lang: appState.lang,
+    soil: appState.soil,
+    season: appState.season,
+    district: appState.district,
+    recommendations: appState.recommendations,
+    excludedRecommendations: appState.excludedRecommendations,
+    weatherForecast: appState.weatherForecast,
+    weatherMode: appState.weatherMode,
+    sowingAdvisory: advisory,
+    marketDataByCrop: appState.marketDataByCrop,
+    marketMode: appState.marketMode,
+    formatINR,
+    formatTemplate
+  });
+
+  appState.lastVoiceIntent = intent;
+  appState.lastVoiceAnswerText = result.text;
+
+  const box = document.getElementById('voice-answer-box');
+  const textEl = document.getElementById('voice-answer-text');
+  const jumpEl = document.getElementById('voice-jump-link');
+  const listenBtn = document.getElementById('voice-answer-listen-btn');
+
+  if (textEl) textEl.textContent = result.text;
+  if (box) box.hidden = false;
+  if (jumpEl) {
+    if (result.targetSectionId) {
+      jumpEl.href = `#${result.targetSectionId}`;
+      jumpEl.hidden = false;
+    } else {
+      jumpEl.hidden = true;
+    }
+  }
+
+  const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
+  const hasVoice = Boolean(getVoiceForSpeechLang(speechLang));
+  if (listenBtn) listenBtn.hidden = !hasVoice;
+
+  if (speakAloud && hasVoice && result.text) {
+    speakText(result.text, null);
+  }
+}
+
+function handleVoiceQuestionText(rawQuery, speakAloud = false) {
+  const matched = matchVoiceIntent(rawQuery);
+  showVoiceAnswerForIntent(matched.intent, speakAloud);
+}
+
+function syncVoiceAssistantUI() {
+  const t = getLangPack();
+  if (!t) return;
+
+  stopVoiceRecognition();
+
+  const SpeechRecognitionCtor =
+    typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
+  const micBtn = document.getElementById('voice-mic-btn');
+  const unsupportedEl = document.getElementById('voice-unsupported-note');
+  const inputEl = document.getElementById('voice-query-input');
+
+  if (inputEl && t.voice_input_placeholder) {
+    inputEl.placeholder = t.voice_input_placeholder;
+  }
+
+  if (SpeechRecognitionCtor) {
+    if (micBtn) micBtn.hidden = false;
+    if (unsupportedEl) unsupportedEl.hidden = true;
+  } else {
+    if (micBtn) micBtn.hidden = true;
+    if (unsupportedEl) {
+      unsupportedEl.textContent = t.voice_unsupported_msg;
+      unsupportedEl.hidden = false;
+    }
+  }
+
+  if (appState.lastVoiceIntent) {
+    showVoiceAnswerForIntent(appState.lastVoiceIntent, false);
+  }
+}
+
+function initVoiceAssistant() {
+  const micBtn = document.getElementById('voice-mic-btn');
+  const retryBtn = document.getElementById('voice-retry-btn');
+  const queryForm = document.getElementById('voice-query-form');
+  const queryInput = document.getElementById('voice-query-input');
+  const statusEl = document.getElementById('voice-status');
+  const listenBtn = document.getElementById('voice-answer-listen-btn');
+
+  const startRecognition = () => {
+    const t = getLangPack();
+    const SpeechRecognitionCtor =
+      typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
+    if (!SpeechRecognitionCtor || !t) {
+      syncVoiceAssistantUI();
+      return;
+    }
+
+    if (activeVoiceRecognition) {
+      stopVoiceRecognition();
+      return;
+    }
+
+    stopSpeech();
+    try {
+      const recog = new SpeechRecognitionCtor();
+      recog.lang = (t.meta && t.meta.speechLang) || 'en-IN';
+      recog.interimResults = false;
+      recog.maxAlternatives = 1;
+      activeVoiceRecognition = recog;
+
+      if (micBtn) {
+        micBtn.classList.add('is-listening');
+        micBtn.setAttribute('aria-pressed', 'true');
       }
+      const micLabel = document.getElementById('voice-mic-label');
+      if (micLabel) micLabel.textContent = t.voice_mic_listening;
+      if (statusEl) {
+        statusEl.textContent = t.voice_listening_status;
+        statusEl.hidden = false;
+      }
+
+      recog.onresult = (event) => {
+        const transcript =
+          (event && event.results && event.results[0] && event.results[0][0] && event.results[0][0].transcript) || '';
+        const pack = getLangPack() || t;
+        if (queryInput) queryInput.value = transcript;
+        if (retryBtn) retryBtn.hidden = false;
+        if (statusEl) {
+          statusEl.textContent = formatTemplate(pack.voice_heard_status, { text: transcript });
+          statusEl.hidden = false;
+        }
+        handleVoiceQuestionText(transcript, true);
+      };
+
+      recog.onerror = (event) => {
+        const pack = getLangPack() || t;
+        const err = event && event.error;
+        if (retryBtn) retryBtn.hidden = false;
+        if (statusEl) {
+          if (err === 'not-allowed' || err === 'service-not-allowed') {
+            statusEl.textContent = pack.voice_perm_denied_msg;
+          } else if (err === 'no-speech') {
+            statusEl.textContent = pack.voice_no_speech_msg;
+          } else {
+            statusEl.textContent = pack.voice_recog_error_msg;
+          }
+          statusEl.hidden = false;
+        }
+      };
+
+      recog.onend = () => {
+        activeVoiceRecognition = null;
+        const pack = getLangPack() || t;
+        if (micBtn) {
+          micBtn.classList.remove('is-listening');
+          micBtn.setAttribute('aria-pressed', 'false');
+        }
+        const label = document.getElementById('voice-mic-label');
+        if (label) label.textContent = pack.voice_mic_btn;
+      };
+
+      recog.start();
+    } catch (_) {
+      activeVoiceRecognition = null;
+      if (statusEl && t) {
+        statusEl.textContent = t.voice_recog_error_msg;
+        statusEl.hidden = false;
+      }
+    }
+  };
+
+  if (micBtn) micBtn.addEventListener('click', startRecognition);
+  if (retryBtn) retryBtn.addEventListener('click', startRecognition);
+
+  if (queryForm && queryInput) {
+    queryForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleVoiceQuestionText(queryInput.value, true);
+    });
+  }
+
+  document.querySelectorAll('.voice-chip[data-voice-intent]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const intent = chip.dataset.voiceIntent;
+      if (queryInput) queryInput.value = chip.textContent.trim();
+      showVoiceAnswerForIntent(intent, true);
+    });
+  });
+
+  if (listenBtn) {
+    listenBtn.addEventListener('click', () => {
+      if (appState.lastVoiceAnswerText) {
+        speakText(appState.lastVoiceAnswerText, null);
+      }
+    });
+  }
+
+  syncVoiceAssistantUI();
+}
+
+async function initApp() {
+  initOfflineSupport();
+  initLanguageSwitcher();
+
+  appState.lang = loadSavedLanguage();
+  loadSavedProfile();
+  loadSavedAssumptions();
+
+  // Source dialog bindings
+  document.querySelectorAll('.source-chip[data-source-id]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      openSourceDialog(chip.getAttribute('data-source-id'));
+    });
+  });
+
+  const closeBtn = document.getElementById('source-close-btn');
+  const closeX = document.getElementById('source-close-x');
+  const sourceDialog = document.getElementById('source-dialog');
+  if (closeBtn) closeBtn.addEventListener('click', closeSourceDialog);
+  if (closeX) closeX.addEventListener('click', closeSourceDialog);
+  if (sourceDialog) {
+    sourceDialog.addEventListener('click', (e) => {
+      if (e.target === sourceDialog) closeSourceDialog();
+    });
+  }
+
+  // Farm Profile controls
+  const stateSelect = document.getElementById('profile-state');
+  const districtSelect = document.getElementById('profile-district');
+  const landSizeInput = document.getElementById('profile-land-size');
+
+  if (stateSelect) {
+    stateSelect.value = appState.state;
+    populateDistrictSelect(appState.state, appState.district);
+    stateSelect.addEventListener('change', (e) => {
+      appState.state = e.target.value;
+      appState.customLocation = null;
+      populateDistrictSelect(appState.state, appState.district);
+      saveFarmerProfile();
+      updateDashboardSummary();
+      runRecommendation(false, false);
+      fetchWeatherForecast();
+    });
+  }
+
+  if (districtSelect) {
+    districtSelect.addEventListener('change', (e) => {
+      appState.district = e.target.value;
+      appState.customLocation = null;
+      saveFarmerProfile();
+      updateDashboardSummary();
+      runRecommendation(false, false);
+      fetchWeatherForecast();
+    });
+  }
+
+  if (landSizeInput) {
+    landSizeInput.addEventListener('input', (e) => {
+      const val = Number(e.target.value);
+      if (val > 0) {
+        appState.landSize = val;
+        syncLandSizeUI();
+        saveFarmerProfile();
+        runRecommendation(false, true);
+      }
+    });
+  }
+
+  document.querySelectorAll('.acre-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      appState.landSize = Number(chip.dataset.acres);
+      syncLandSizeUI();
+      saveFarmerProfile();
+      runRecommendation(false, true);
+    });
+  });
+
+  const profileListenBtn = document.getElementById('profile-listen-btn');
+  if (profileListenBtn) {
+    profileListenBtn.addEventListener('click', () => {
+      const t = getLangPack();
+      if (!t) return;
+      const text = formatTemplate(t.profile_speech_tpl, {
+        district: appState.district,
+        state: (t.states && t.states[appState.state]) || appState.state,
+        acres: appState.landSize
+      });
+      speakText(text, null);
+    });
+  }
+
+  const dashListenBtn = document.getElementById('dash-listen-btn');
+  if (dashListenBtn) {
+    dashListenBtn.addEventListener('click', () => {
+      const t = getLangPack();
+      if (!t) return;
+      const forecast = appState.weatherForecast;
+      const weatherText =
+        forecast && appState.weatherMode !== 'unavailable'
+          ? formatTemplate(t.dash_weather_live_tpl, {
+              temp: forecast.currentTemp !== null ? forecast.currentTemp : forecast.maxTemp7d,
+              rain: forecast.totalRain7d,
+              loc: forecast.locationLabel
+            })
+          : t.dash_weather_unavailable;
+      const text = formatTemplate(t.dash_speech_tpl, {
+        district: appState.district,
+        state: (t.states && t.states[appState.state]) || appState.state,
+        acres: appState.landSize,
+        weather: weatherText,
+        market: t.dash_market_unavailable
+      });
+      speakText(text, null);
+    });
+  }
+
+  // Part 3 Weather Location Correction & Refresh Controls
+  const weatherLocForm = document.getElementById('weather-loc-form');
+  const weatherVillageInput = document.getElementById('weather-village-input');
+  if (weatherLocForm && weatherVillageInput) {
+    weatherLocForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      resolveCustomVillage(weatherVillageInput.value);
+    });
+  }
+
+  const weatherResetBtn = document.getElementById('weather-reset-loc-btn');
+  if (weatherResetBtn) {
+    weatherResetBtn.addEventListener('click', () => {
+      appState.customLocation = null;
+      if (weatherVillageInput) weatherVillageInput.value = '';
+      const fb = document.getElementById('weather-loc-feedback');
+      if (fb) fb.hidden = true;
+      saveFarmerProfile();
+      fetchWeatherForecast();
+    });
+  }
+
+  const weatherRefreshBtn = document.getElementById('weather-refresh-btn');
+  if (weatherRefreshBtn) {
+    weatherRefreshBtn.addEventListener('click', () => {
+      fetchWeatherForecast();
+    });
+  }
+
+  const weatherListenBtn = document.getElementById('weather-listen-btn');
+  if (weatherListenBtn) {
+    weatherListenBtn.addEventListener('click', () => {
+      const t = getLangPack();
+      const forecast = appState.weatherForecast;
+      if (!t || !forecast) return;
+      const adv = evaluateSowingAdvisory(forecast);
+      const text = formatTemplate(t.weather_speech_tpl, {
+        loc: forecast.locationLabel,
+        temp: forecast.currentTemp !== null ? forecast.currentTemp : forecast.maxTemp7d,
+        rain: forecast.totalRain7d,
+        advisory: adv.advisoryText,
+        reason: adv.reasonText
+      });
+      speakText(text, null);
     });
   }
 
@@ -2219,22 +2445,22 @@ function initApp() {
     });
   }
 
-  // Soil dropdown listener (uses stable soil ID)
+  // Find My Crop form controls
   const soilSelect = document.getElementById('soil-select');
   if (soilSelect) {
-    appState.soil = soilSelect.value;
     soilSelect.addEventListener('change', (e) => {
       appState.soil = e.target.value;
+      saveFarmerProfile();
     });
   }
 
-  // Season toggle buttons (update 3D atmosphere & localized hint immediately)
   const seasonButtons = document.querySelectorAll('[data-season]');
   const seasonHint = document.getElementById('season-hint');
   seasonButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
       const selectedSeason = btn.dataset.season;
       appState.season = selectedSeason;
+      saveFarmerProfile();
 
       seasonButtons.forEach((b) => {
         const active = b === btn;
@@ -2246,59 +2472,103 @@ function initApp() {
       if (seasonHint && t && t.season_hints && t.season_hints[selectedSeason]) {
         seasonHint.textContent = t.season_hints[selectedSeason];
       }
-
-      AgroScene3D.setSeason(selectedSeason);
+      renderWeatherUI();
     });
   });
 
-  // Rainfall slider (updates localized readout & 3D rain particles live)
   const rainfallSlider = document.getElementById('rainfall-slider');
   const rainfallOutput = document.getElementById('rainfall-value');
   if (rainfallSlider && rainfallOutput) {
-    const syncRainfall = () => {
-      const val = Number(rainfallSlider.value);
-      appState.rainfall = val;
+    rainfallSlider.addEventListener('input', () => {
+      appState.rainfall = Number(rainfallSlider.value);
+      saveFarmerProfile();
       const t = getLangPack();
-      rainfallOutput.textContent = `${val} ${(t && t.unit_mm) || 'mm'}`;
-      AgroScene3D.setRainfall(val);
-    };
-    rainfallSlider.addEventListener('input', syncRainfall);
-    syncRainfall();
+      rainfallOutput.textContent = `${formatIndianNumber(appState.rainfall)} ${(t && t.unit_mm) || 'mm'}`;
+    });
   }
 
-  // Water availability toggle buttons
-  const waterButtons = document.querySelectorAll('[data-water]');
-  waterButtons.forEach((btn) => {
+  document.querySelectorAll('[data-water]').forEach((btn) => {
     btn.addEventListener('click', () => {
       appState.water = Number(btn.dataset.water);
-      waterButtons.forEach((b) => {
+      saveFarmerProfile();
+      document.querySelectorAll('[data-water]').forEach((b) => {
         const active = b === btn;
         b.classList.toggle('is-active', active);
         b.setAttribute('aria-pressed', String(active));
       });
+      renderWeatherUI();
     });
   });
 
-  // Form submission triggers scoring, updates cards, and grows top #1 crop
   const cropForm = document.getElementById('crop-form');
   if (cropForm) {
     cropForm.addEventListener('submit', (e) => {
       e.preventDefault();
+      saveFarmerProfile();
       runRecommendation(true);
     });
   }
 
-  // Apply initial language & generate initial top 3 recommendations
-  runRecommendation(false);
-  applyLanguage(appState.lang);
-
-  // Fade out loading screen shortly after scene initialization
-  const loadingScreen = document.getElementById('loading-screen');
-  if (loadingScreen) {
-    window.setTimeout(() => {
-      loadingScreen.classList.add('is-hidden');
-    }, 450);
+  // Part 4 Sowing Date, Optional Soil Health Card & Market Refresh controls
+  const sowingInput = document.getElementById('sowing-date-input');
+  if (sowingInput) {
+    sowingInput.addEventListener('change', (e) => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) {
+        appState.sowingDate = e.target.value;
+        saveFarmerProfile();
+        runRecommendation(false, true);
+      }
+    });
   }
+
+  const shcToggleBtn = document.getElementById('shc-toggle-btn');
+  const shcPanel = document.getElementById('shc-panel');
+  if (shcToggleBtn && shcPanel) {
+    shcToggleBtn.addEventListener('click', () => {
+      const nextHidden = !shcPanel.hidden;
+      shcPanel.hidden = nextHidden;
+      shcToggleBtn.setAttribute('aria-expanded', String(!nextHidden));
+    });
+  }
+
+  [
+    ['shc-n', 'n'],
+    ['shc-p', 'p'],
+    ['shc-k', 'k'],
+    ['shc-ph', 'ph']
+  ].forEach(([id, key]) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('input', (e) => {
+        appState.soilHealthCard[key] = e.target.value;
+        saveFarmerProfile();
+      });
+    }
+  });
+
+  const refreshMarketBtn = document.getElementById('refresh-market-btn');
+  if (refreshMarketBtn) {
+    refreshMarketBtn.addEventListener('click', () => {
+      runRecommendation(false, false);
+    });
+  }
+
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.addEventListener('voiceschanged', () => {
+      if (appState.recommendations.length > 0) {
+        renderResults(appState.recommendations);
+      }
+      syncVoiceAssistantUI();
+    });
+  }
+
+  initVoiceAssistant();
+  await Promise.all([loadCropsData(), loadDistrictsData(), loadMarketConfig()]);
+  populateDistrictSelect(appState.state, appState.district);
+  syncFormControlsFromState();
+  runRecommendation(false, false);
+  applyLanguage(appState.lang);
+  fetchWeatherForecast();
 }
 
 if (typeof document !== 'undefined') {
@@ -2309,4 +2579,4 @@ if (typeof document !== 'undefined') {
   }
 }
 
-export { CROPS, scoreCrop, getTopRecommendations, applyLanguage };
+export { CROPS, formatINR, formatIndianNumber, scoreCrop, getTopRecommendations, applyLanguage };

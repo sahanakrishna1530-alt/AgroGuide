@@ -1,0 +1,43 @@
+{
+  "dataStatus": "SAMPLE",
+  "source": "SAMPLE – Illustrative Stage Schedule (Replace with local KVK crop calendar)",
+  "lastUpdated": "2026-12-01",
+  "disclaimer": "Illustrative schedule; timing depends on variety, climate and conditions.",
+  "defaultStages": [
+    { "stage": "land_preparation", "startDay": -10, "endDay": -1, "title": "Land preparation & bunding" },
+    { "stage": "sowing", "startDay": 0, "endDay": 3, "title": "Seed selection & sowing" },
+    { "stage": "growth_monitoring", "startDay": 15, "endDay": 45, "title": "Weeding & vegetative check" },
+    { "stage": "flowering", "startDay": 50, "endDay": 80, "title": "Flowering & moisture care" },
+    { "stage": "harvest", "startDay": 100, "endDay": 120, "title": "Maturity check & harvest" }
+  ],
+  "crops": {
+    "rice": [
+      { "stage": "land_preparation", "startDay": -12, "endDay": -1, "title": "Nursery bed & puddling" },
+      { "stage": "sowing", "startDay": 0, "endDay": 5, "title": "Sowing / transplanting" },
+      { "stage": "growth_monitoring", "startDay": 20, "endDay": 55, "title": "Tillering & weed control" },
+      { "stage": "flowering", "startDay": 65, "endDay": 95, "title": "Panicle initiation & grain fill" },
+      { "stage": "harvest", "startDay": 110, "endDay": 135, "title": "Drain field & harvest" }
+    ],
+    "ragi": [
+      { "stage": "land_preparation", "startDay": -10, "endDay": -1, "title": "Fine tilth ploughing" },
+      { "stage": "sowing", "startDay": 0, "endDay": 3, "title": "Direct sowing or transplanting" },
+      { "stage": "growth_monitoring", "startDay": 18, "endDay": 45, "title": "Inter-cultivation & thinning" },
+      { "stage": "flowering", "startDay": 55, "endDay": 85, "title": "Earhead emergence & grain fill" },
+      { "stage": "harvest", "startDay": 100, "endDay": 120, "title": "Cut mature earheads & dry" }
+    ],
+    "wheat": [
+      { "stage": "land_preparation", "startDay": -10, "endDay": -1, "title": "Field levelling & pre-sowing" },
+      { "stage": "sowing", "startDay": 0, "endDay": 2, "title": "Line sowing" },
+      { "stage": "growth_monitoring", "startDay": 20, "endDay": 45, "title": "CRI stage check & weeding" },
+      { "stage": "flowering", "startDay": 65, "endDay": 95, "title": "Heading & grain filling" },
+      { "stage": "harvest", "startDay": 115, "endDay": 135, "title": "Harvest golden crop" }
+    ],
+    "maize": [
+      { "stage": "land_preparation", "startDay": -8, "endDay": -1, "title": "Ridge & furrow preparation" },
+      { "stage": "sowing", "startDay": 0, "endDay": 2, "title": "Ridge sowing" },
+      { "stage": "growth_monitoring", "startDay": 15, "endDay": 40, "title": "Earthing up & weeding" },
+      { "stage": "flowering", "startDay": 48, "endDay": 75, "title": "Tasseling & cob filling" },
+      { "stage": "harvest", "startDay": 90, "endDay": 110, "title": "Cob drying & harvest" }
+    ]
+  }
+}

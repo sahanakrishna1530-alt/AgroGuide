@@ -1,0 +1,44 @@
+{
+  "dataStatus": "verified",
+  "sourceName": "Open-Meteo Geocoding API (GeoNames)",
+  "sourceUrl": "https://open-meteo.com/en/docs/geocoding-api",
+  "reportingDate": "2026-12-07",
+  "licence": "CC BY 4.0 / GeoNames",
+  "note": "Verified coordinates for Karnataka district headquarters and preset regions. Farmers can refine to their own village or town in the Weather Advisor.",
+  "districts": {
+    "karnataka": [
+      { "name": "Bengaluru Rural", "resolvedName": "Bengaluru", "lat": 12.97194, "lon": 77.59369, "status": "verified" },
+      { "name": "Mandya", "resolvedName": "Mandya", "lat": 12.5223, "lon": 76.89746, "status": "verified" },
+      { "name": "Mysuru", "resolvedName": "Mysuru", "lat": 12.29791, "lon": 76.63925, "status": "verified" },
+      { "name": "Hassan", "resolvedName": "Hassan", "lat": 13.00715, "lon": 76.0962, "status": "verified" },
+      { "name": "Tumakuru", "resolvedName": "Tumakuru", "lat": 13.34136, "lon": 77.1022, "status": "verified" },
+      { "name": "Belagavi", "resolvedName": "Belagavi", "lat": 15.85212, "lon": 74.50447, "status": "verified" },
+      { "name": "Dharwad", "resolvedName": "Dharwad", "lat": 15.46005, "lon": 75.00778, "status": "verified" },
+      { "name": "Kalaburagi", "resolvedName": "Kalaburagi", "lat": 17.33583, "lon": 76.83757, "status": "verified" },
+      { "name": "Raichur", "resolvedName": "Raichur", "lat": 16.20546, "lon": 77.35567, "status": "verified" },
+      { "name": "Shivamogga", "resolvedName": "Shivamogga", "lat": 13.93157, "lon": 75.56791, "status": "verified" },
+      { "name": "Ballari", "resolvedName": "Ballari", "lat": 15.14205, "lon": 76.92398, "status": "verified" },
+      { "name": "Kolar", "resolvedName": "Kolar", "lat": 13.13768, "lon": 78.12999, "status": "verified" },
+      { "name": "Chikkamagaluru", "resolvedName": "Chikkamagaluru", "lat": 13.32231, "lon": 75.774, "status": "verified" },
+      { "name": "Dakshina Kannada", "resolvedName": "Mangaluru", "lat": 12.91723, "lon": 74.85603, "status": "verified" },
+      { "name": "Udupi", "resolvedName": "Udupi", "lat": 13.33467, "lon": 74.74617, "status": "verified" }
+    ],
+    "maharashtra": [
+      { "name": "Pune", "resolvedName": "Pune", "lat": 18.5204, "lon": 73.8567, "status": "unverified" },
+      { "name": "Nashik", "resolvedName": "Nashik", "lat": 19.9975, "lon": 73.7898, "status": "unverified" },
+      { "name": "Nagpur", "resolvedName": "Nagpur", "lat": 21.1458, "lon": 79.0882, "status": "unverified" }
+    ],
+    "andhra_pradesh": [
+      { "name": "Guntur", "resolvedName": "Guntur", "lat": 16.3067, "lon": 80.4365, "status": "unverified" },
+      { "name": "Kurnool", "resolvedName": "Kurnool", "lat": 15.8281, "lon": 78.0373, "status": "unverified" }
+    ],
+    "telangana": [
+      { "name": "Nizamabad", "resolvedName": "Nizamabad", "lat": 18.6725, "lon": 78.0941, "status": "unverified" },
+      { "name": "Warangal", "resolvedName": "Warangal", "lat": 17.9689, "lon": 79.5941, "status": "unverified" }
+    ],
+    "tamil_nadu": [
+      { "name": "Thanjavur", "resolvedName": "Thanjavur", "lat": 10.787, "lon": 79.1378, "status": "unverified" },
+      { "name": "Coimbatore", "resolvedName": "Coimbatore", "lat": 11.0168, "lon": 76.9558, "status": "unverified" }
+    ]
+  }
+}

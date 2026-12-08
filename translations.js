@@ -1,8 +1,7 @@
 /* ==========================================================================
-   AgroGuide – Multi-Language Translations (translations.js)
-   Loaded before script.js.
-   To add another language later, simply add one new language object
-   (e.g. 'ta', 'te', 'mr') following the exact same key structure.
+   AgroGuide – From Seed to Sale | Translations (translations.js)
+   Languages: English (en), Kannada (kn), Hindi (hi)
+   Everyday farmer wording; reviewed strings listed in docs/translations-to-review.md
    ========================================================================== */
 
 'use strict';
@@ -16,48 +15,240 @@ window.TRANSLATIONS = {
       code: 'en',
       nativeName: 'English',
       speechLang: 'en-IN',
-      pageTitle: 'AgroGuide – Smart Crop Recommendation System'
+      pageTitle: 'AgroGuide – From Seed to Sale'
     },
 
-    /* Loading & Fallback Messages */
-    loading_subtext: 'Preparing your 3D farm landscape...',
+    /* Offline & Status */
+    offline_banner: 'You are offline. Your saved farm details, language, and cached crop guide still work.',
+    voice_unavailable: 'Voice read-aloud is unavailable for this language on your browser.',
     results_empty: 'No matching crops found. Please adjust your field details and try again.',
-    voice_unavailable: 'Voice narration is unavailable on this browser.',
+
+    /* Source Chip & Compact Info Panel */
+    source_chip_sample: 'Sample data',
+    source_chip_live: 'Open-Meteo · Live',
+    source_chip_cached: 'Cached',
+    source_chip_unavailable: 'Unavailable',
+    source_chip_aria: 'View data source and update details',
+    source_panel_title: 'Data Source Details',
+    source_name_label: 'Source',
+    source_url_label: 'Source URL',
+    source_report_date_label: 'Data reporting date',
+    source_retrieved_label: 'Last retrieved',
+    source_licence_label: 'Licence / terms',
+    source_status_label: 'Data status',
+    source_close_btn: 'Close',
+    source_not_available: 'Not available yet',
+    source_terms_unverified: 'To verify with official provider',
+    status_live: 'Live',
+    status_cached: 'Cached',
+    status_historical: 'Historical',
+    status_sample: 'Sample',
+    status_unavailable: 'Unavailable',
 
     /* Navigation Bar */
     brand_name: 'AgroGuide',
+    brand_tagline_short: 'From Seed to Sale',
     nav_home: 'Home',
-    nav_finder: 'Find My Crop',
-    nav_how: 'How It Works',
-    nav_crops: 'Crops',
-    nav_cta: 'Get Started',
+    nav_stage_before: '1. Before Cultivation',
+    nav_stage_during: '2. During Cultivation',
+    nav_stage_before_harvest: '3. Before Harvest',
+    nav_stage_after_harvest: '4. After Harvest',
+    nav_cta: 'Find Crop',
     nav_toggle_aria: 'Toggle navigation menu',
     lang_select_aria: 'Select language',
 
-    /* Hero Section */
+    /* Compact Hero */
+    hero_eyebrow: 'AgroGuide – From Seed to Sale',
     hero_headline: 'Grow the Right Crop for Your Land',
-    hero_subtitle:
-      'Enter your soil, season, rainfall, and water supply to discover the best-matching crops in seconds.',
-    hero_btn_find: 'Find My Crop',
-    hero_btn_learn: 'Learn More',
-    pill_trusted: 'Trusted by farmers',
-    pill_scroll: 'Scroll now ↓',
+    hero_subtitle: 'Simple crop, weather, and market guidance for small and marginal farmers — works offline in your language.',
+    hero_btn_find: '1. Before Cultivation',
+    hero_btn_dashboard: 'Farm Dashboard',
 
-    /* Find My Crop Form */
-    finder_badge: 'Smart Crop Finder',
-    finder_heading: 'Tell Us About Your Field',
-    finder_desc:
-      'Adjust the parameters below to see the top crop matches and preview them growing in the 3D field.',
+    /* Home Dashboard */
+    dash_heading: 'Farm Dashboard',
+    dash_subtitle: 'Your saved farm summary, local status, and the 4 stages of your crop journey.',
+    dash_listen_btn: 'Listen',
+    dash_speech_tpl: 'Farm summary for {district}, {state}, {acres} acres. {weather}. {market}.',
+    dash_farm_label: 'My Farm',
+    dash_farm_edit: 'Edit details',
+    dash_weather_label: 'Weather Summary',
+    dash_weather_unavailable: 'Weather forecast could not be loaded right now.',
+    dash_weather_live_tpl: '{temp}°C now · {rain} mm rain expected in next 7 days ({loc}).',
+    dash_market_label: 'Latest Mandi Prices',
+    dash_market_unavailable: 'Daily APMC market prices are not connected yet.',
+    dash_alerts_label: 'Farming Alerts',
+    dash_alerts_none: 'No extreme weather alerts for the next 7 days. Check soil moisture before sowing.',
+
+    /* Part 3: Weather & Sowing Advisor */
+    weather_heading: 'Weather & Sowing Advisor',
+    weather_desc: '7-day local forecast and simple sowing guidance based on your saved district or village.',
+    weather_location_label: 'Forecast location:',
+    weather_location_note: 'District centre may differ from your exact field. Enter your village or town if needed.',
+    weather_village_placeholder: 'Enter village or town (e.g. Maddur)',
+    weather_btn_update_loc: 'Update Location',
+    weather_btn_reset_loc: 'Use District',
+    weather_btn_refresh: 'Refresh Weather',
+    weather_loading: 'Loading 7-day weather forecast...',
+    weather_cached_banner: 'Showing last saved forecast from {date}. It may no longer reflect current weather.',
+    weather_fetch_error: 'Unable to reach Open-Meteo and no saved forecast exists yet. Check internet and try again.',
+    location_not_found: 'Could not find that village/town. Keeping current district coordinates.',
+    weather_current_temp: 'Current Temp',
+    weather_7day_rain: 'Next 7 Days Rain',
+    weather_temp_range: '7-Day Min / Max',
+    weather_rain_prob: 'Max Rain Chance',
+    weather_period_label: 'Forecast period:',
+    weather_daily_heading: '7-Day Daily Forecast',
+    weather_day_col: 'Day',
+    weather_minmax_col: 'Min / Max',
+    weather_rain_col: 'Rain',
+    weather_prob_col: 'Chance',
+    sow_advisory_label: 'Sowing Advisory',
+    sow_advisory_now: 'Sow now (if field soil is ready)',
+    sow_advisory_wait: 'Wait before sowing',
+    sow_reason_good: 'Next 7 days show moderate temperatures ({minT}–{maxT}°C) and {rain} mm rain with no heavy rain or heatwave warning.',
+    sow_reason_hazard: 'Wait because: {reasons}',
+    sow_limitation_note: 'Limitation: Based on 7-day forecast for {loc}; confirm field soil moisture and crop variety timing locally.',
+    warn_heavy_rain: 'Heavy rain expected ({maxRain} mm in a day; threshold ≥ 64.5 mm/day)',
+    warn_extreme_heat: 'Extreme heat expected (up to {maxTemp}°C; threshold ≥ 40°C)',
+    warn_dry_spell: 'Dry spell expected (only {totalRain} mm over 7 days during monsoon/low-water sowing)',
+    warn_none: 'No extreme weather warning in the 7-day forecast.',
+    weather_speech_tpl: 'Weather for {loc}. Current temperature {temp} degrees. {rain} millimeters rain expected over 7 days. Sowing advisory: {advisory}. {reason}',
+
+    /* 4 Journey Stages */
+    journey_heading: '4 Farming Stages',
+    stage_active_badge: 'Available now',
+    stage_upcoming_badge: 'Coming soon',
+    stage1_title: '1. Before Cultivation',
+    stage1_desc: 'Match crops to your soil, season, rainfall, and water supply.',
+    stage2_title: '2. During Cultivation',
+    stage2_desc: 'Crop calendar, irrigation guidance, and leaf symptom checks.',
+    stage3_title: '3. Before Harvest',
+    stage3_desc: 'Harvest timing and nearby APMC market comparisons.',
+    stage4_title: '4. After Harvest',
+    stage4_desc: 'Net earnings after transport and government support schemes.',
+
+    /* Farmer Profile */
+    profile_heading: 'My Farm Details',
+    profile_desc: 'Saved automatically on your phone. No login required.',
+    label_state: 'State',
+    label_district: 'District',
+    label_land_size: 'Land Size (Acres)',
+    acres_unit: 'acres',
+    profile_saved: 'Saved on device',
+    profile_listen_btn: 'Listen',
+    profile_speech_tpl: 'Saved farm details: {district}, {state}, {acres} acres.',
+
+    states: {
+      karnataka: 'Karnataka',
+      maharashtra: 'Maharashtra',
+      andhra_pradesh: 'Andhra Pradesh',
+      telangana: 'Telangana',
+      tamil_nadu: 'Tamil Nadu',
+      other: 'Other State'
+    },
+
+    /* Stage 1: Find My Crop */
+    finder_badge: '1. Before Cultivation',
+    finder_heading: 'Find My Crop',
+    finder_desc: 'Enter your soil, season, rainfall, and water supply to see the top 3 suitable crops.',
     label_soil: 'Soil Type',
-    hint_soil: 'Choose the dominant soil texture in your plot.',
+    hint_soil: 'Choose the main soil type in your plot.',
     label_season: 'Cropping Season',
     label_rainfall: 'Annual Rainfall',
     unit_mm: 'mm',
     label_water: 'Water Availability',
-    hint_water: 'Includes irrigation canals, borewells, and pond supply.',
+    hint_water: 'Includes canal, borewell, and farm pond water.',
     btn_recommend: 'Recommend Crops',
+    label_sowing_date: 'Planned Sowing Date',
+    hint_sowing_date: 'Used to estimate each suitable crop\'s harvest month.',
+    label_shc: 'Soil Health Card (Optional)',
+    btn_shc_toggle: 'Add N / P / K / pH',
+    shc_n_label: 'N (kg/ha)',
+    shc_p_label: 'P (kg/ha)',
+    shc_k_label: 'K (kg/ha)',
+    shc_ph_label: 'Soil pH',
+    hint_shc: 'Optional Soil Health Card values add nutrient notes without altering core crop scores.',
+    btn_refresh_market: 'Refresh Prices',
+    source_chip_historical: 'Historical',
+    source_chip_market_live: 'Agmarknet · Reported',
+    dash_market_live_tpl: '{crop}: modal {price}/qtl at {market} ({date}).',
+    results_rules_note: 'Suitability-first rule: Crops below 55% suitability are excluded regardless of price. Price risk requires at least 3 years of harvest-month history (CV < 10% Low, 10–20% Medium, > 20% High).',
+    market_unavailable_notice: 'Daily APMC and historical price servers are currently unavailable or need API keys configured on the Flask backend. No prices are invented; verified Govt MSPs are still shown below.',
+    market_cached_notice: 'Showing last saved mandi prices from {date}. Market rates may have changed since then.',
+    mandi_section_title: 'Mandi Price & Verified MSP',
+    label_modal_price: 'Modal Price:',
+    label_price_range: 'Min – Max:',
+    label_mandi_market: 'Market:',
+    label_report_date: 'Reporting Date:',
+    label_verified_msp: 'Govt MSP / FRP:',
+    msp_none_crop: 'No statutory MSP (perishable crop)',
+    label_harvest_month: 'Estimated Harvest:',
+    harvest_history_title: 'Historical Trend & Harvest Estimate',
+    label_hist_avg: 'Historical Avg:',
+    label_yoy_change: 'YoY Movement:',
+    label_recent_trend: 'Recent Trend:',
+    label_coverage: 'Coverage:',
+    label_harvest_estimate: 'Harvest Price Estimate (not guaranteed):',
+    estimate_range_tpl: 'Low {low} · Expected {expected} · High {high} /qtl',
+    estimate_method_yoy: 'Method: harvest-month average adjusted by YoY trend ({period})',
+    estimate_method_recent: 'Method: harvest-month average adjusted by recent trend ({period})',
+    estimate_method_mean: 'Method: multi-year harvest-month average ({period})',
+    estimate_insufficient: 'Not enough monthly CEDA price history to estimate harvest prices reliably.',
+    risk_label: 'Price Risk:',
+    risk_low: 'Low risk (CV {cv}%)',
+    risk_medium: 'Medium risk (CV {cv}%)',
+    risk_high: 'High risk (CV {cv}%)',
+    risk_insufficient: 'Not enough data (needs 3+ years)',
+    risk_explain_tpl: 'Based on variation across {years} years for this harvest month.',
+    backtest_result_tpl: 'Backtest check: In past years this estimate was off by about {err}% ({years} yrs tested).',
+    backtest_insufficient: 'Backtest: Not enough multi-year history yet (requires 4+ years).',
+    profit_section_title: 'Estimated Profit Calculator',
+    badge_unverified_assumption: 'Unverified assumption, edit it',
+    badge_farmer_edited: 'Farmer estimate (edited)',
+    label_yield_input: 'Yield (qtl/acre)',
+    label_cost_input: 'Cost (₹/acre)',
+    label_custom_price_input: 'Your Selling Price (₹/qtl, optional if no market forecast)',
+    label_revenue_acre: 'Est. Revenue / acre',
+    label_profit_acre: 'Est. Profit / acre',
+    label_total_profit: 'Est. Total Profit ({acres} acres)',
+    profit_incomplete: 'Enter yield, cost & price (or use live market forecast) to calculate profit.',
+    profit_disclaimer: 'Actual profit may differ due to weather, crop quality, labour, transport, and market conditions.',
+    shc_summary_tpl: 'Soil Health Card noted: pH {ph}, N {n}, P {p}, K {k}. Confirm fertilizer dose with your local KVK.',
+    shc_ph_low: 'Acidic soil (pH < 5.5) — check lime requirement.',
+    shc_ph_high: 'Alkaline soil (pH > 8.2) — check gypsum / organic matter.',
+    excluded_note_tpl: 'Suitability filter excluded {count} low-suitability crops (< 55% score) so high market prices never promote unsuitable crops: {crops}.',
+    speech_market_tpl: '{crop}. Suitability {score} percent. Harvest around {harvest}. Market modal price: {modal}. Price risk: {risk}. {profit}',
 
-    /* Soil Type Options (keyed by stable internal soil IDs) */
+    /* Part 5: Voice-First Assistant */
+    voice_assistant_heading: 'Ask AgroGuide by Voice',
+    voice_assistant_desc: 'Tap the microphone or type a question in Kannada, Hindi, or English for crops, sowing, weather, or mandi rates.',
+    voice_mic_btn: 'Speak Question',
+    voice_mic_listening: 'Listening... Tap to stop',
+    voice_retry_btn: 'Repeat Voice',
+    voice_unsupported_msg: 'Voice input (microphone speech recognition) is not supported in this browser. Type your question or tap a question below.',
+    voice_perm_denied_msg: 'Microphone permission was blocked. Please allow microphone access in browser settings or type your question below.',
+    voice_no_speech_msg: 'No speech was heard. Please tap Repeat Voice and speak clearly, or type your question.',
+    voice_recog_error_msg: 'Could not recognize speech cleanly. You can edit the text box below or try again.',
+    voice_listening_status: 'Listening in English... Ask your farming question.',
+    voice_heard_status: 'Heard: "{text}". Check or edit below if needed.',
+    voice_input_placeholder: 'Type or edit your question (e.g. Which crop is suitable for my soil?)',
+    voice_ask_btn: 'Get Answer',
+    voice_examples_label: 'Tap a common question:',
+    voice_q_crop: 'Which crop is suitable for my soil?',
+    voice_q_sow: 'Should I sow now?',
+    voice_q_price: 'What is the latest mandi price?',
+    voice_q_weather: 'Will it rain this week?',
+    voice_answer_heading: 'Answer from AgroGuide',
+    voice_jump_section: 'View details ↓',
+    voice_unknown_msg: 'Could not match that question cleanly. Please tap one of the topic buttons above or ask about crops, sowing, weather, or mandi prices.',
+    voice_ans_crop_tpl: 'For {soil} and {season}, top suitable crops are: {crops}. Top match is {bestCrop} ({bestScore}%). Tip: {tip}',
+    voice_ans_crop_none: 'No crops met the minimum suitability score for your current inputs. Try adjusting your soil, season, or water selection.',
+    voice_ans_sow_tpl: 'For {loc}: {advisory}. {reason}',
+    voice_ans_weather_tpl: 'Weather in {loc}: currently {temp}°C, 7-day range {minT}° to {maxT}°C, expected rain {rain} mm (max rain chance {prob}).',
+    voice_ans_weather_unavail: 'Live weather data is currently unavailable. Check your internet connection or Weather section.',
+    voice_ans_price_live_tpl: 'Latest reported modal price for {crop} at {market} ({date}): {modal}/qtl. Verified Govt MSP: {msp}.',
+    voice_ans_price_unavail_tpl: 'Daily mandi rates are currently unavailable for {crop} (API keys or cache needed). Verified Govt MSP / FRP: {msp}.',
+
     soils: {
       alluvial: 'Alluvial',
       black: 'Black',
@@ -66,185 +257,314 @@ window.TRANSLATIONS = {
       sandy: 'Sandy',
       clay_loam: 'Clay loam'
     },
-
-    /* Season Names & Hints with Months (keyed by stable internal season IDs) */
     seasons: {
       kharif: 'Kharif (Jun–Oct)',
       rabi: 'Rabi (Nov–Mar)',
       zaid: 'Zaid (Mar–Jun)'
     },
     season_hints: {
-      kharif: 'Kharif (Monsoon): Jun – Oct • Rain-fed & monsoon season',
+      kharif: 'Kharif (Monsoon): Jun – Oct • Rain-fed season',
       rabi: 'Rabi (Winter): Nov – Mar • Cool post-monsoon season',
-      zaid: 'Zaid (Summer): Mar – Jun • Warm irrigated summer season'
+      zaid: 'Zaid (Summer): Mar – Jun • Warm irrigated season'
     },
-
-    /* Water Availability Levels (keyed by 1, 2, 3) */
     water_levels: {
       1: 'Low',
       2: 'Medium',
       3: 'High'
     },
 
-    /* Results Section */
-    results_badge: 'Top Recommendations',
-    results_heading: 'Best Crops for Your Conditions',
-    results_summary_default:
-      'Click any recommended crop card below to grow it row by row in the 3D field.',
-    results_summary_tpl:
-      'Showing top 3 matches for {soil} soil, {season}, {rainfall} {unit} rainfall, and {water} water supply. Click a card to grow it in 3D.',
+    /* Results */
+    results_heading: 'Top 3 Suitable Crops',
+    results_summary_default: 'Ranked by soil, season, rainfall, and water fit. Tap Listen to hear any card aloud.',
+    results_summary_tpl: 'Top 3 matches for {soil} soil, {season}, {rainfall} {unit} rainfall, and {water} water ({acres} acres, {district}).',
     rank_best: '★ #1 Best Match',
     rank_other: '#{rank} Match',
-    status_growing: 'Growing in 3D ●',
-    status_preview: 'Preview in 3D',
     label_suitability: 'Suitability Score',
     match_suffix: '{score}% match',
     label_duration: 'Growing Duration:',
-    label_tip: 'Cultivation Tip:',
-    hint_growing_now: 'Currently growing in the foreground field',
-    hint_click_grow: 'Click to grow this crop in 3D →',
+    label_tip: 'Farmer Tip:',
     btn_listen: 'Listen',
     btn_listening: 'Speaking...',
-    speech_template: '{crop}. {score} percent match. Cultivation tip: {tip}',
+    speech_template: '{crop}. {score} percent match. {reason} Growing duration: {duration}. Farmer tip: {tip}',
 
-    /* Reason Sentence Builder Parts */
     reason_soil_exact: 'thrives in {soil} soil',
     reason_soil_other: 'prefers {soils} soil',
     reason_season_exact: 'suits the {season} season',
-    reason_season_other: 'typically grown in {seasons}',
-    reason_rain_ideal: '{rainfall} {unit} rainfall is within its ideal range ({min}–{max} {unit})',
-    reason_rain_low: 'ideal rainfall is {min}–{max} {unit} (higher than {rainfall} {unit})',
-    reason_rain_high: 'ideal rainfall is {min}–{max} {unit} (lower than {rainfall} {unit})',
+    reason_season_other: 'usually grown in {seasons}',
+    reason_rain_ideal: '{rainfall} {unit} rainfall fits its ideal range ({min}–{max} {unit})',
+    reason_rain_low: 'needs {min}–{max} {unit} rainfall (more than {rainfall} {unit})',
+    reason_rain_high: 'needs {min}–{max} {unit} rainfall (less than {rainfall} {unit})',
     reason_water_exact: 'matches {water} water supply',
     reason_or: ' or ',
     reason_slash: ' / ',
     reason_comma: ', ',
     reason_period: '.',
 
-    /* How It Works Section */
-    how_badge: 'How It Works',
-    how_heading: 'Three Simple Steps to Better Yields',
-    how_desc:
-      'Transparent, weighted scoring evaluates every crop out of 100 points for your land.',
-    step1_title: 'Enter Field Details',
-    step1_text:
-      'Select your soil type, target cropping season, expected annual rainfall, and available irrigation water.',
-    step2_title: '100-Point Crop Scoring',
-    step2_text:
-      'AgroGuide scores each crop using Soil (30 pts), Season (30 pts), Rainfall fit (25 pts), and Water need (15 pts).',
-    step3_title: 'Compare & Preview in 3D',
-    step3_text:
-      'Inspect the top 3 matches with growing durations and field tips, and preview each crop growing in 3D.',
-
-    /* Crops We Cover Section */
-    crops_badge: 'Crop Database',
-    crops_heading: 'Crops We Cover',
-    crops_desc: 'Select any crop chip to preview it growing in the 3D field.',
+    /* Crops We Cover */
+    crops_heading: 'Crops Included',
+    crops_desc: 'All 10 crops supported by the suitability guide.',
 
     /* Footer */
-    footer_tagline: 'Smart Crop Recommendation System',
-    footer_note:
-      'Project 7: Basic Crop Recommendation System. Suggestions are a starting point; check with your local agriculture office before sowing.',
+    footer_tagline: 'From Seed to Sale',
+    footer_note: 'AgroGuide shows estimates and starter crop guidance, not guarantees. Confirm with your local agriculture office or Raitha Samparka Kendra before sowing.',
 
-    /* Crop Names & Agronomic Metadata (keyed by stable crop ID) */
+    /* Everyday Farmer Crop Names, Durations & Simple Tips */
     crops: {
       rice: {
         name: 'Rice',
         duration: '110–140 days',
-        tip: 'Maintain 2–5 cm standing water during active tillering and drain the field 10 days before harvest.'
+        tip: 'Keep 2–5 cm shallow water while plants branch out, and drain the field 10 days before harvest.'
       },
       wheat: {
         name: 'Wheat',
         duration: '115–135 days',
-        tip: 'Give the first irrigation at the Crown Root Initiation (CRI) stage around 21 days after sowing.'
+        tip: 'Give the first light watering about 21 days after sowing when the main roots begin growing.'
       },
       maize: {
         name: 'Maize',
         duration: '90–110 days',
-        tip: 'Sow on raised ridges to prevent waterlogging and ensure moisture during tasseling and silking.'
+        tip: 'Sow on raised ridges so rainwater drains away, and keep soil moist when tassels and cobs form.'
       },
       cotton: {
         name: 'Cotton',
         duration: '150–180 days',
-        tip: 'Use deep ploughing before monsoon onset and avoid excess nitrogen so plants focus on boll formation.'
+        tip: 'Plough deeply before the monsoon and avoid extra urea so plants put energy into cotton bolls.'
       },
       sugarcane: {
         name: 'Sugarcane',
         duration: '300–360 days',
-        tip: 'Plant healthy three-budded setts in deep furrows and earth up the rows at 4 months for stalk support.'
+        tip: 'Plant healthy three-bud cane pieces in deep furrows and mound soil around stalks after 4 months.'
       },
       groundnut: {
         name: 'Groundnut',
         duration: '100–120 days',
-        tip: 'Apply gypsum at the flowering stage to support strong peg penetration and well-filled pods.'
+        tip: 'Add gypsum when flowers appear so pods enter the soil easily and fill well.'
       },
       ragi: {
         name: 'Ragi',
         duration: '100–120 days',
-        tip: 'Transplant 21-day-old seedlings at uniform spacing to boost tillering even in dryland red soils.'
+        tip: 'Transplant 3-week-old seedlings evenly so plants branch well even in dry red soils.'
       },
       chickpea: {
         name: 'Chickpea',
         duration: '95–115 days',
-        tip: 'Nip the apical buds 35–40 days after sowing to encourage lateral branches and more pods.'
+        tip: 'Pinch off the soft growing tips 35–40 days after sowing to grow more side branches and pods.'
       },
       soybean: {
         name: 'Soybean',
         duration: '90–105 days',
-        tip: 'Treat seeds with Rhizobium culture before sowing to naturally improve nitrogen fixation in the soil.'
+        tip: 'Ask your local agriculture office about seed-coating powder before sowing to boost root growth.'
       },
       watermelon: {
         name: 'Watermelon',
         duration: '75–90 days',
-        tip: 'Use straw mulch under developing fruits to keep moisture steady and prevent soil rot.'
+        tip: 'Place dry straw under growing fruits to hold soil moisture and stop rot.'
       }
     }
   },
 
   /* ========================================================================
-     KANNADA (ಕನ್ನಡ)
+     KANNADA (ಕನ್ನಡ) — Everyday Farmer Language
      ======================================================================== */
   kn: {
     meta: {
       code: 'kn',
       nativeName: 'ಕನ್ನಡ',
       speechLang: 'kn-IN',
-      pageTitle: 'AgroGuide – ಸ್ಮಾರ್ಟ್ ಬೆಳೆ ಶಿಫಾರಸು ವ್ಯವಸ್ಥೆ'
+      pageTitle: 'AgroGuide – ಬೀಜದಿಂದ ಮಾರಾಟದವರೆಗೆ'
     },
 
-    loading_subtext: 'ನಿಮ್ಮ 3D ಕೃಷಿ ಭೂದೃಶ್ಯವನ್ನು ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ...',
-    results_empty: 'ಸೂಕ್ತ ಬೆಳೆಗಳು ಕಂಡುಬಂದಿಲ್ಲ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಭೂಮಿಯ ವಿವರಗಳನ್ನು ಬದಲಾಯಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
+    offline_banner: 'ನೀವು ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿದ್ದೀರಿ. ನಿಮ್ಮ ಜಮೀನಿನ ವಿವರ, ಕನ್ನಡ ಭಾಷೆ ಮತ್ತು ಉಳಿಸಿದ ಬೆಳೆ ಮಾಹಿತಿ ಈಗಲೂ ಕೆಲಸ ಮಾಡುತ್ತವೆ.',
     voice_unavailable: 'ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಕನ್ನಡ ಧ್ವನಿ ಸೌಲಭ್ಯ ಲಭ್ಯವಿಲ್ಲ.',
+    results_empty: 'ಸೂಕ್ತ ಬೆಳೆಗಳು ಕಂಡುಬಂದಿಲ್ಲ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಭೂಮಿಯ ವಿವರಗಳನ್ನು ಬದಲಾಯಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
+
+    source_chip_sample: 'ಮಾದರಿ ಮಾಹಿತಿ',
+    source_chip_live: 'Open-Meteo · ನೇರ',
+    source_chip_cached: 'ಉಳಿಸಿದ ಮಾಹಿತಿ',
+    source_chip_unavailable: 'ಲಭ್ಯವಿಲ್ಲ',
+    source_chip_aria: 'ಮಾಹಿತಿ ಮೂಲ ಮತ್ತು ದಿನಾಂಕ ನೋಡಿ',
+    source_panel_title: 'ಮಾಹಿತಿ ಮೂಲದ ವಿವರ',
+    source_name_label: 'ಮೂಲ',
+    source_url_label: 'ಮೂಲ ವೆಬ್‌ಸೈಟ್',
+    source_report_date_label: 'ಮಾಹಿತಿ ದಿನಾಂಕ',
+    source_retrieved_label: 'ಕೊನೆಯದಾಗಿ ಪಡೆದ ಸಮಯ',
+    source_licence_label: 'ಬಳಕೆ ನಿಯಮಗಳು',
+    source_status_label: 'ಮಾಹಿತಿ ಸ್ಥಿತಿ',
+    source_close_btn: 'ಮುಚ್ಚಿ',
+    source_not_available: 'ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ',
+    source_terms_unverified: 'ಅಧಿಕೃತ ಮೂಲದಿಂದ ಪರಿಶೀಲಿಸಬೇಕು',
+    status_live: 'ನೇರ (Live)',
+    status_cached: 'ಉಳಿಸಿದ ಮಾಹಿತಿ (Cached)',
+    status_historical: 'ಹಿಂದಿನ ಮಾಹಿತಿ (Historical)',
+    status_sample: 'ಮಾದರಿ (Sample)',
+    status_unavailable: 'ಲಭ್ಯವಿಲ್ಲ (Unavailable)',
 
     brand_name: 'AgroGuide',
+    brand_tagline_short: 'ಬೀಜದಿಂದ ಮಾರಾಟದವರೆಗೆ',
     nav_home: 'ಮುಖಪುಟ',
-    nav_finder: 'ಬೆಳೆ ಹುಡುಕಿ',
-    nav_how: 'ಕಾರ್ಯವಿಧಾನ',
-    nav_crops: 'ಬೆಳೆಗಳು',
-    nav_cta: 'ಪ್ರಾರಂಭಿಸಿ',
+    nav_stage_before: '1. ಬಿತ್ತನೆಗೆ ಮುನ್ನ',
+    nav_stage_during: '2. ಬೆಳೆಯುವ ಹಂತ',
+    nav_stage_before_harvest: '3. ಕಟಾವಿಗೆ ಮುನ್ನ',
+    nav_stage_after_harvest: '4. ಕಟಾವಿನ ನಂತರ',
+    nav_cta: 'ಬೆಳೆ ಹುಡುಕಿ',
     nav_toggle_aria: 'ನ್ಯಾವಿಗೇಷನ್ ಮೆನು ತೆರೆಯಿರಿ',
     lang_select_aria: 'ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ',
 
+    hero_eyebrow: 'AgroGuide – ಬೀಜದಿಂದ ಮಾರಾಟದವರೆಗೆ',
     hero_headline: 'ನಿಮ್ಮ ಭೂಮಿಗೆ ಸೂಕ್ತವಾದ ಬೆಳೆಯನ್ನು ಬೆಳೆಯಿರಿ',
-    hero_subtitle:
-      'ನಿಮ್ಮ ಮಣ್ಣು, ಹಂಗಾಮು, ಮಳೆ ಮತ್ತು ನೀರಿನ ಲಭ್ಯತೆಯನ್ನು ನಮೂದಿಸಿ ಕೆಲವೇ ಕ್ಷಣಗಳಲ್ಲಿ ಉತ್ತಮ ಬೆಳೆಗಳನ್ನು ತಿಳಿಯಿರಿ.',
-    hero_btn_find: 'ನನ್ನ ಬೆಳೆ ಹುಡುಕಿ',
-    hero_btn_learn: 'ಹೆಚ್ಚು ತಿಳಿಯಿರಿ',
-    pill_trusted: 'ರೈತರ ವಿಶ್ವಾಸಾರ್ಹ',
-    pill_scroll: 'ಕೆಳಗೆ ಸ್ಕ್ರಾಲ್ ಮಾಡಿ ↓',
+    hero_subtitle: 'ಸಣ್ಣ ಮತ್ತು ಅತಿ ಸಣ್ಣ ರೈತರಿಗೆ ಬೆಳೆ ಆಯ್ಕೆ, ಹವಾಮಾನ ಮತ್ತು ಮಾರುಕಟ್ಟೆ ಮಾರ್ಗದರ್ಶಿ — ಆಫ್‌ಲೈನ್‌ನಲ್ಲೂ ಕೆಲಸ ಮಾಡುತ್ತದೆ.',
+    hero_btn_find: '1. ಬಿತ್ತನೆಗೆ ಮುನ್ನ',
+    hero_btn_dashboard: 'ಜಮೀನು ಡ್ಯಾಶ್‌ಬೋರ್ಡ್',
 
-    finder_badge: 'ಸ್ಮಾರ್ಟ್ ಬೆಳೆ ಹುಡುಕುವ ಸಾಧನ',
-    finder_heading: 'ನಿಮ್ಮ ಜಮೀನಿನ ವಿವರಗಳನ್ನು ನೀಡಿ',
-    finder_desc:
-      'ಕೆಳಗಿನ ಮಾಹಿತಿಯನ್ನು ಆಯ್ಕೆಮಾಡಿ ಮತ್ತು ನಿಮ್ಮ ಭೂಮಿಗೆ ಹೊಂದಿಕೆಯಾಗುವ ಬೆಳೆಗಳನ್ನು 3D ಕ್ಷೇತ್ರದಲ್ಲಿ ನೋಡಿ.',
+    dash_heading: 'ಜಮೀನು ಡ್ಯಾಶ್‌ಬೋರ್ಡ್',
+    dash_subtitle: 'ನಿಮ್ಮ ಉಳಿಸಿದ ಜಮೀನಿನ ಸಾರಾಂಶ, ಸ್ಥಳೀಯ ಸ್ಥಿತಿ ಮತ್ತು ಕೃಷಿಯ 4 ಹಂತಗಳು.',
+    dash_listen_btn: 'ಕೇಳಿ',
+    dash_speech_tpl: '{district}, {state}, {acres} ಎಕರೆ ಜಮೀನಿನ ಸಾರಾಂಶ. {weather}. {market}.',
+    dash_farm_label: 'ನನ್ನ ಜಮೀನು',
+    dash_farm_edit: 'ವಿವರ ಬದಲಿಸಿ',
+    dash_weather_label: 'ಹವಾಮಾನ ಸಾರಾಂಶ',
+    dash_weather_unavailable: 'ಈಗ ಹವಾಮಾನ ಮಾಹಿತಿ ಲೋಡ್ ಆಗಲಿಲ್ಲ.',
+    dash_weather_live_tpl: 'ಈಗ {temp}°C · ಮುಂದಿನ 7 ದಿನಗಳಲ್ಲಿ {rain} ಮಿ.ಮೀ. ಮಳೆ ನಿರೀಕ್ಷೆ ({loc}).',
+    dash_market_label: 'ಇತ್ತೀಚಿನ ಮಂಡಿ ದರ',
+    dash_market_unavailable: 'ದೈನಂದಿನ ಮಂಡಿ ದರ ಇನ್ನೂ ಸಂಪರ್ಕಗೊಂಡಿಲ್ಲ.',
+    dash_alerts_label: 'ಕೃಷಿ ಸೂಚನೆಗಳು',
+    dash_alerts_none: 'ಮುಂದಿನ 7 ದಿನಗಳಲ್ಲಿ ಯಾವುದೇ ತೀವ್ರ ಹವಾಮಾನ ಎಚ್ಚರಿಕೆ ಇಲ್ಲ. ಬಿತ್ತನೆಗೂ ಮುನ್ನ ಮಣ್ಣಿನ ತೇವಾಂಶ ನೋಡಿ.',
+
+    weather_heading: 'ಹವಾಮಾನ ಮತ್ತು ಬಿತ್ತನೆ ಸಲಹೆಗಾರ',
+    weather_desc: 'ನಿಮ್ಮ ಜಿಲ್ಲೆ ಅಥವಾ ಹಳ್ಳಿಯ ಮುಂದಿನ 7 ದಿನಗಳ ಹವಾಮಾನ ಮತ್ತು ಸರಳ ಬಿತ್ತನೆ ಮಾರ್ಗದರ್ಶಿ.',
+    weather_location_label: 'ಹವಾಮಾನ ಸ್ಥಳ:',
+    weather_location_note: 'ಜಿಲ್ಲಾ ಕೇಂದ್ರದ ಹವಾಮಾನವು ನಿಮ್ಮ ಹಳ್ಳಿಗಿಂತ ಸ್ವಲ್ಪ ಭಿನ್ನವಾಗಿರಬಹುದು. ಅಗತ್ಯವಿದ್ದರೆ ನಿಮ್ಮ ಊರಿನ ಹೆಸರು ನಮೂದಿಸಿ.',
+    weather_village_placeholder: 'ಗ್ರಾಮ ಅಥವಾ ಪಟ್ಟಣ ನಮೂದಿಸಿ (ಉದಾ: Maddur)',
+    weather_btn_update_loc: 'ಸ್ಥಳ ಬದಲಿಸಿ',
+    weather_btn_reset_loc: 'ಜಿಲ್ಲೆ ಬಳಸಿ',
+    weather_btn_refresh: 'ಹವಾಮಾನ ನವೀಕರಿಸಿ',
+    weather_loading: '7 ದಿನಗಳ ಹವಾಮಾನ ಮುನ್ಸೂಚನೆ ಲೋಡ್ ಆಗುತ್ತಿದೆ...',
+    weather_cached_banner: '{date} ರಂದು ಉಳಿಸಿದ ಮುನ್ಸೂಚನೆಯನ್ನು ತೋರಿಸಲಾಗುತ್ತಿದೆ. ಇದು ಈಗಿನ ಹವಾಮಾನಕ್ಕಿಂತ ಭಿನ್ನವಾಗಿರಬಹುದು.',
+    weather_fetch_error: 'Open-Meteo ಸಂಪರ್ಕಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ ಮತ್ತು ಉಳಿಸಿದ ಹವಾಮಾನ ಮಾಹಿತಿ ಇಲ್ಲ. ಇಂಟರ್ನೆಟ್ ಪರಿಶೀಲಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
+    location_not_found: 'ಆ ಊರು ಪತ್ತೆಯಾಗಲಿಲ್ಲ. ಪ್ರಸ್ತುತ ಜಿಲ್ಲೆಯ ಸ್ಥಳವನ್ನೇ ಉಳಿಸಲಾಗಿದೆ.',
+    weather_current_temp: 'ಪ್ರಸ್ತುತ ಉಷ್ಣತೆ',
+    weather_7day_rain: '7 ದಿನಗಳ ಒಟ್ಟು ಮಳೆ',
+    weather_temp_range: 'ಕನಿಷ್ಠ / ಗರಿಷ್ಠ',
+    weather_rain_prob: 'ಗರಿಷ್ಠ ಮಳೆ ಸಾಧ್ಯತೆ',
+    weather_period_label: 'ಮುನ್ಸೂಚನೆ ಅವಧಿ:',
+    weather_daily_heading: '7 ದಿನಗಳ ದೈನಂದಿನ ಮುನ್ಸೂಚನೆ',
+    weather_day_col: 'ದಿನಾಂಕ',
+    weather_minmax_col: 'ಕನಿಷ್ಠ / ಗರಿಷ್ಠ',
+    weather_rain_col: 'ಮಳೆ',
+    weather_prob_col: 'ಸಾಧ್ಯತೆ',
+    sow_advisory_label: 'ಬಿತ್ತನೆ ಸಲಹೆ',
+    sow_advisory_now: 'ಈಗ ಬಿತ್ತನೆ ಮಾಡಬಹುದು (ಮಣ್ಣಿನ ತೇವಾಂಶ ಸರಿಯಿದ್ದರೆ)',
+    sow_advisory_wait: 'ಬಿತ್ತನೆಗೆ ಸ್ವಲ್ಪ ಕಾಯಿರಿ',
+    sow_reason_good: 'ಮುಂದಿನ 7 ದಿನಗಳಲ್ಲಿ ಮಧ್ಯಮ ಉಷ್ಣತೆ ({minT}–{maxT}°C) ಮತ್ತು {rain} ಮಿ.ಮೀ. ಮಳೆ ಇದ್ದು, ಭಾರಿ ಮಳೆ ಅಥವಾ ಬಿಸಿಗಾಳಿ ಎಚ್ಚರಿಕೆ ಇಲ್ಲ.',
+    sow_reason_hazard: 'ಕಾಯಲು ಕಾರಣ: {reasons}',
+    sow_limitation_note: 'ಮಿತಿ: {loc} ನ 7 ದಿನಗಳ ಮುನ್ಸೂಚನೆ ಆಧರಿಸಿದೆ; ಬಿತ್ತನೆಗೂ ಮುನ್ನ ಜಮೀನಿನ ತೇವಾಂಶ ಮತ್ತು ತಳಿಯ ಅಗತ್ಯ ಪರಿಶೀಲಿಸಿ.',
+    warn_heavy_rain: 'ಭಾರಿ ಮಳೆ ನಿರೀಕ್ಷೆ (ಒಂದೇ ದಿನದಲ್ಲಿ {maxRain} ಮಿ.ಮೀ.; ಮಿತಿ ≥ 64.5 ಮಿ.ಮೀ.)',
+    warn_extreme_heat: 'ತೀವ್ರ ಬಿಸಿಲು ನಿರೀಕ್ಷೆ ({maxTemp}°C ವರೆಗೆ; ಮಿತಿ ≥ 40°C)',
+    warn_dry_spell: 'ಒಣ ಹವೆ (ಮುಂಗಾರು/ಕಡಿಮೆ ನೀರಿನ ಬಿತ್ತನೆಗೆ 7 ದಿನಗಳಲ್ಲಿ ಕೇವಲ {totalRain} ಮಿ.ಮೀ. ಮಳೆ)',
+    warn_none: 'ಮುಂದಿನ 7 ದಿನಗಳಲ್ಲಿ ತೀವ್ರ ಹವಾಮಾನ ಎಚ್ಚರಿಕೆ ಇಲ್ಲ.',
+    weather_speech_tpl: '{loc} ಹವಾಮಾನ. ಈಗಿನ ಉಷ್ಣತೆ {temp} ಡಿಗ್ರಿ. 7 ದಿನಗಳಲ್ಲಿ {rain} ಮಿಲಿಮೀಟರ್ ಮಳೆ ನಿರೀಕ್ಷೆ. ಬಿತ್ತನೆ ಸಲಹೆ: {advisory}. {reason}',
+
+    journey_heading: 'ಕೃಷಿಯ 4 ಹಂತಗಳು',
+    stage_active_badge: 'ಈಗ ಲಭ್ಯವಿದೆ',
+    stage_upcoming_badge: 'ಮುಂದೆ ಬರಲಿದೆ',
+    stage1_title: '1. ಬಿತ್ತನೆಗೆ ಮುನ್ನ',
+    stage1_desc: 'ಮಣ್ಣು, ಹಂಗಾಮು, ಮಳೆ ಮತ್ತು ನೀರಿಗೆ ತಕ್ಕ ಬೆಳೆ ಆಯ್ಕೆಮಾಡಿ.',
+    stage2_title: '2. ಬೆಳೆಯುವ ಹಂತ',
+    stage2_desc: 'ಬೆಳೆ ವೇಳಾಪಟ್ಟಿ, ನೀರಾವರಿ ಸಲಹೆ ಮತ್ತು ಎಲೆ ರೋಗದ ಪರಿಶೀಲನೆ.',
+    stage3_title: '3. ಕಟಾವಿಗೆ ಮುನ್ನ',
+    stage3_desc: 'ಕಟಾವು ಸಮಯ ಮತ್ತು ಹತ್ತಿರದ ಎಪಿಎಂಸಿ ಮಾರುಕಟ್ಟೆ ಹೋಲಿಕೆ.',
+    stage4_title: '4. ಕಟಾವಿನ ನಂತರ',
+    stage4_desc: 'ಸಾಗಣೆ ವೆಚ್ಚದ ನಂತರದ ನಿವ್ವಳ ಆದಾಯ ಮತ್ತು ಸರ್ಕಾರಿ ಯೋಜನೆಗಳು.',
+
+    profile_heading: 'ನನ್ನ ಜಮೀನಿನ ವಿವರಗಳು',
+    profile_desc: 'ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲಿಯೇ ತಾನಾಗಿ ಉಳಿಯುತ್ತದೆ. ಲಾಗಿನ್ ಬೇಕಿಲ್ಲ.',
+    label_state: 'ರಾಜ್ಯ',
+    label_district: 'ಜಿಲ್ಲೆ',
+    label_land_size: 'ಜಮೀನಿನ ವಿಸ್ತೀರ್ಣ (ಎಕರೆ)',
+    acres_unit: 'ಎಕರೆ',
+    profile_saved: 'ಸಾಧನದಲ್ಲಿ ಉಳಿಸಲಾಗಿದೆ',
+    profile_listen_btn: 'ಕೇಳಿ',
+    profile_speech_tpl: 'ಉಳಿಸಿದ ಜಮೀನು: {district}, {state}, {acres} ಎಕರೆ.',
+
+    states: {
+      karnataka: 'ಕರ್ನಾಟಕ',
+      maharashtra: 'ಮಹಾರಾಷ್ಟ್ರ',
+      andhra_pradesh: 'ಆಂಧ್ರ ಪ್ರದೇಶ',
+      telangana: 'ತೆಲಂಗಾಣ',
+      tamil_nadu: 'ತಮಿಳುನಾಡು',
+      other: 'ಇತರೆ ರಾಜ್ಯ'
+    },
+
+    finder_badge: '1. ಬಿತ್ತನೆಗೆ ಮುನ್ನ',
+    finder_heading: 'ನನ್ನ ಬೆಳೆ ಹುಡುಕಿ',
+    finder_desc: 'ನಿಮ್ಮ ಮಣ್ಣು, ಹಂಗಾಮು, ಮಳೆ ಮತ್ತು ನೀರಿನ ಲಭ್ಯತೆಯನ್ನು ನಮೂದಿಸಿ ಅಗ್ರ 3 ಸೂಕ್ತ ಬೆಳೆಗಳನ್ನು ನೋಡಿ.',
     label_soil: 'ಮಣ್ಣಿನ ಪ್ರಕಾರ',
     hint_soil: 'ನಿಮ್ಮ ಜಮೀನಿನಲ್ಲಿರುವ ಪ್ರಮುಖ ಮಣ್ಣಿನ ವಿಧವನ್ನು ಆರಿಸಿ.',
     label_season: 'ಬೆಳೆ ಹಂಗಾಮು',
     label_rainfall: 'ವಾರ್ಷಿಕ ಮಳೆ',
     unit_mm: 'ಮಿ.ಮೀ.',
     label_water: 'ನೀರಿನ ಲಭ್ಯತೆ',
-    hint_water: 'ಕಾಲುವೆ, ಬೋರ್‌ವೆಲ್ ಮತ್ತು ಕೆರೆ ನೀರಾವರಿ ಸೌಲಭ್ಯವನ್ನು ಒಳಗೊಂಡಿದೆ.',
+    hint_water: 'ಕಾಲುವೆ, ಬೋರ್‌ವೆಲ್ ಮತ್ತು ಕೃಷಿ ಹೊಂಡದ ನೀರು.',
     btn_recommend: 'ಬೆಳೆಗಳನ್ನು ಶಿಫಾರಸು ಮಾಡಿ',
+    label_sowing_date: 'ಬಿತ್ತನೆ ಮಾಡುವ ದಿನಾಂಕ',
+    hint_sowing_date: 'ಸೂಕ್ತ ಬೆಳೆಗಳ ಕಟಾವು ತಿಂಗಳನ್ನು ಅಂದಾಜಿಸಲು ಬಳಸಲಾಗುತ್ತದೆ.',
+    label_shc: 'ಮಣ್ಣಿನ ಆರೋಗ್ಯ ಕಾರ್ಡ್ (ಐಚ್ಛಿಕ)',
+    btn_shc_toggle: 'N / P / K / pH ಸೇರಿಸಿ',
+    shc_n_label: 'ಸಾರಜನಕ N',
+    shc_p_label: 'ರಂಜಕ P',
+    shc_k_label: 'ಪೊಟ್ಯಾಷ್ K',
+    shc_ph_label: 'ಮಣ್ಣಿನ pH',
+    hint_shc: 'ಮಣ್ಣಿನ ಆರೋಗ್ಯ ಕಾರ್ಡ್ ವಿವರಗಳು ಮೂಲ ಬೆಳೆ ಅಂಕವನ್ನು ಬದಲಾಯಿಸದೆ ಗೊಬ್ಬರದ ಸೂಚನೆ ನೀಡುತ್ತವೆ.',
+    btn_refresh_market: 'ದರ ನವೀಕರಿಸಿ',
+    source_chip_historical: 'ಹಳೆಯ ದಾಖಲೆ',
+    source_chip_market_live: 'Agmarknet · ವರದಿ',
+    dash_market_live_tpl: '{crop}: {market} ನಲ್ಲಿ ಮಾದರಿ ದರ {price}/ಕ್ವಿಂಟಾಲ್ ({date}).',
+    results_rules_note: 'ಮೊದಲು ಭೂಮಿಗೆ ಹೊಂದಾಣಿಕೆ ನಿಯಮ: 55% ಕ್ಕಿಂತ ಕಡಿಮೆ ಹೊಂದಾಣಿಕೆಯ ಬೆಳೆಗಳನ್ನು ದರ ಹೆಚ್ಚಿದ್ದರೂ ಕೈಬಿಡಲಾಗುತ್ತದೆ. ಬೆಲೆ ಅಪಾಯಕ್ಕೆ ಕಟಾವು ತಿಂಗಳ ಕನಿಷ್ಠ 3 ವರ್ಷದ ಮಾಹಿತಿ ಬೇಕು (CV < 10% ಕಡಿಮೆ, 10–20% ಮಧ್ಯಮ, > 20% ಹೆಚ್ಚು).',
+    market_unavailable_notice: 'ದೈನಂದಿನ APMC ಮತ್ತು ಹಳೆಯ ದರ ಸರ್ವರ್ ಈಗ ಲಭ್ಯವಿಲ್ಲ ಅಥವಾ Flask ಸರ್ವರ್‌ನಲ್ಲಿ API ಕೀ ಅಗತ್ಯವಿದೆ. ಯಾವುದೇ ನಕಲಿ ದರಗಳನ್ನು ತೋರಿಸಲಾಗಿಲ್ಲ; ದೃಢೀಕೃತ ಸರ್ಕಾರಿ MSP ಕೆಳಗಿದೆ.',
+    market_cached_notice: '{date} ರಂದು ಉಳಿಸಿದ ಮಂಡಿ ದರಗಳನ್ನು ತೋರಿಸಲಾಗುತ್ತಿದೆ. ಈಗಿನ ದರ ಬದಲಾಗಿರಬಹುದು.',
+    mandi_section_title: 'ಮಂಡಿ ದರ ಮತ್ತು ಸರ್ಕಾರಿ MSP',
+    label_modal_price: 'ಮಾದರಿ ದರ:',
+    label_price_range: 'ಕನಿಷ್ಠ – ಗರಿಷ್ಠ:',
+    label_mandi_market: 'ಮಾರುಕಟ್ಟೆ:',
+    label_report_date: 'ವರದಿ ದಿನಾಂಕ:',
+    label_verified_msp: 'ಸರ್ಕಾರಿ MSP / FRP:',
+    msp_none_crop: 'ಸರ್ಕಾರಿ MSP ಇಲ್ಲ (ಬೇಗ ಹಾಳಾಗುವ ಬೆಳೆ)',
+    label_harvest_month: 'ಅಂದಾಜು ಕಟಾವು:',
+    harvest_history_title: 'ಹಳೆಯ ದರ ಪ್ರವೃತ್ತಿ ಮತ್ತು ಕಟಾವು ಅಂದಾಜು',
+    label_hist_avg: 'ಹಿಂದಿನ ಸರಾಸರಿ:',
+    label_yoy_change: 'ವಾರ್ಷಿಕ ಬದಲಾವಣೆ:',
+    label_recent_trend: 'ಇತ್ತೀಚಿನ ಪ್ರವೃತ್ತಿ:',
+    label_coverage: 'ಮಾಹಿತಿ ಅವಧಿ:',
+    label_harvest_estimate: 'ಕಟಾವು ದರ ಅಂದಾಜು (ಖಾತರಿಯಲ್ಲ):',
+    estimate_range_tpl: 'ಕಡಿಮೆ {low} · ನಿರೀಕ್ಷಿತ {expected} · ಹೆಚ್ಚು {high} /ಕ್ವಿಂಟಾಲ್',
+    estimate_method_yoy: 'ವಿಧಾನ: ಕಟಾವು ತಿಂಗಳ ಸರಾಸರಿಗೆ ವಾರ್ಷಿಕ ಪ್ರವೃತ್ತಿ ಹೊಂದಾಣಿಕೆ ({period})',
+    estimate_method_recent: 'ವಿಧಾನ: ಕಟಾವು ತಿಂಗಳ ಸರಾಸರಿಗೆ ಇತ್ತೀಚಿನ ಪ್ರವೃತ್ತಿ ಹೊಂದಾಣಿಕೆ ({period})',
+    estimate_method_mean: 'ವಿಧಾನ: ಬಹು-ವರ್ಷದ ಕಟಾವು ತಿಂಗಳ ಸರಾಸರಿ ({period})',
+    estimate_insufficient: 'ಕಟಾವು ದರ ಅಂದಾಜಿಸಲು ಸಾಕಷ್ಟು ಮಾಸಿಕ CEDA ಹಳೆಯ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ.',
+    risk_label: 'ಬೆಲೆ ಅಪಾಯ:',
+    risk_low: 'ಕಡಿಮೆ ಅಪಾಯ (CV {cv}%)',
+    risk_medium: 'ಮಧ್ಯಮ ಅಪಾಯ (CV {cv}%)',
+    risk_high: 'ಹೆಚ್ಚು ಅಪಾಯ (CV {cv}%)',
+    risk_insufficient: 'ಸಾಕಷ್ಟು ಮಾಹಿತಿ ಇಲ್ಲ (3+ ವರ್ಷ ಬೇಕು)',
+    risk_explain_tpl: 'ಈ ಕಟಾವು ತಿಂಗಳ {years} ವರ್ಷಗಳ ಬೆಲೆ ವ್ಯತ್ಯಾಸವನ್ನು ಆಧರಿಸಿದೆ.',
+    backtest_result_tpl: 'ಹಿಂದಿನ ಪರೀಕ್ಷೆ: ಕಳೆದ ವರ್ಷಗಳಲ್ಲಿ ಈ ಅಂದಾಜು ಸುಮಾರು {err}% ವ್ಯತ್ಯಾಸವಿತ್ತು ({years} ವರ್ಷ ಪರೀಕ್ಷಿಸಲಾಗಿದೆ).',
+    backtest_insufficient: 'ಹಿಂದಿನ ಪರೀಕ್ಷೆ: 4+ ವರ್ಷದ ಹಳೆಯ ದರ ಮಾಹಿತಿ ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ.',
+    profit_section_title: 'ಅಂದಾಜು ಲಾಭ ಲೆಕ್ಕಾಚಾರ',
+    badge_unverified_assumption: 'ದೃಢೀಕರಿಸದ ಅಂದಾಜು, ಬದಲಾಯಿಸಿ',
+    badge_farmer_edited: 'ರೈತರು ನಮೂದಿಸಿದ ಅಂದಾಜು',
+    label_yield_input: 'ಇಳುವರಿ (ಕ್ವಿಂಟಾಲ್/ಎಕರೆ)',
+    label_cost_input: 'ವೆಚ್ಚ (₹/ಎಕರೆ)',
+    label_custom_price_input: 'ನಿಮ್ಮ ಮಾರಾಟ ದರ (₹/ಕ್ವಿಂಟಾಲ್, ಐಚ್ಛಿಕ)',
+    label_revenue_acre: 'ಅಂದಾಜು ಆದಾಯ / ಎಕರೆ',
+    label_profit_acre: 'ಅಂದಾಜು ಲಾಭ / ಎಕರೆ',
+    label_total_profit: 'ಒಟ್ಟು ಅಂದಾಜು ಲಾಭ ({acres} ಎಕರೆ)',
+    profit_incomplete: 'ಲಾಭ ಲೆಕ್ಕ ಹಾಕಲು ಇಳುವರಿ, ವೆಚ್ಚ ಮತ್ತು ದರ ನಮೂದಿಸಿ.',
+    profit_disclaimer: 'ಹವಾಮಾನ, ಗುಣಮಟ್ಟ, ಕೂಲಿ, ಸಾಗಣೆ ಮತ್ತು ಮಾರುಕಟ್ಟೆ ಕಾರಣದಿಂದ ನಿಜವಾದ ಲಾಭ ಬದಲಾಗಬಹುದು.',
+    shc_summary_tpl: 'ಮಣ್ಣು ಕಾರ್ಡ್: pH {ph}, N {n}, P {p}, K {k}. ಗೊಬ್ಬರ ಪ್ರಮಾಣವನ್ನು ಕೃಷಿ ಕೇಂದ್ರದಲ್ಲಿ ಖಚಿತಪಡಿಸಿ.',
+    shc_ph_low: 'ಆಮ್ಲೀಯ ಮಣ್ಣು (pH < 5.5) — ಸುಣ್ಣದ ಅಗತ್ಯ ಪರಿಶೀಲಿಸಿ.',
+    shc_ph_high: 'ಕ್ಷಾರೀಯ ಮಣ್ಣು (pH > 8.2) — ಜಿಪ್ಸಂ / ಸಾವಯವ ಗೊಬ್ಬರ ಪರಿಶೀಲಿಸಿ.',
+    excluded_note_tpl: 'ಹೊಂದಾಣಿಕೆ ನಿಯಮದಿಂದ 55% ಕ್ಕಿಂತ ಕಡಿಮೆ ಅಂಕ ಪಡೆದ {count} ಬೆಳೆಗಳನ್ನು ಕೈಬಿಡಲಾಗಿದೆ: {crops}.',
+    speech_market_tpl: '{crop}. ಶೇಕಡಾ {score} ಹೊಂದಾಣಿಕೆ. ಅಂದಾಜು ಕಟಾವು {harvest}. ಮಂಡಿ ದರ: {modal}. ಅಪಾಯ: {risk}. {profit}',
 
     soils: {
       alluvial: 'ಮೆಕ್ಕಲು ಮಣ್ಣು',
@@ -254,177 +574,339 @@ window.TRANSLATIONS = {
       sandy: 'ಮರಳು ಮಣ್ಣು',
       clay_loam: 'ಜೇಡಿ ಮಿಶ್ರಿತ ಗೋಡು ಮಣ್ಣು'
     },
-
     seasons: {
       kharif: 'ಮುಂಗಾರು (ಜೂನ್–ಅಕ್ಟೋ)',
       rabi: 'ಹಿಂಗಾರು (ನವೆಂ–ಮಾರ್ಚ್)',
       zaid: 'ಬೇಸಿಗೆ / ಜೈದ್ (ಮಾರ್ಚ್–ಜೂನ್)'
     },
     season_hints: {
-      kharif: 'ಮುಂಗಾರು (ಖರೀಫ್): ಜೂನ್ – ಅಕ್ಟೋಬರ್ • ಮಳೆಗಾಲದ ಬೆಳೆ ಹಂಗಾಮು',
-      rabi: 'ಹಿಂಗಾರು (ರಬಿ): ನವೆಂಬರ್ – ಮಾರ್ಚ್ • ಚಳಿಗಾಲದ ಬೆಳೆ ಹಂಗಾಮು',
-      zaid: 'ಬೇಸಿಗೆ (ಜೈದ್): ಮಾರ್ಚ್ – ಜೂನ್ • ನೀರಾವರಿ ಬೇಸಿಗೆ ಬೆಳೆಗಳು'
+      kharif: 'ಮುಂಗಾರು: ಜೂನ್ – ಅಕ್ಟೋಬರ್ • ಮಳೆಗಾಲದ ಬೆಳೆ ಹಂಗಾಮು',
+      rabi: 'ಹಿಂಗಾರು: ನವೆಂಬರ್ – ಮಾರ್ಚ್ • ಚಳಿಗಾಲದ ಬೆಳೆ ಹಂಗಾಮು',
+      zaid: 'ಬೇಸಿಗೆ: ಮಾರ್ಚ್ – ಜೂನ್ • ನೀರಾವರಿ ಬೇಸಿಗೆ ಬೆಳೆಗಳು'
     },
-
     water_levels: {
       1: 'ಕಡಿಮೆ',
       2: 'ಮಧ್ಯಮ',
       3: 'ಹೆಚ್ಚು'
     },
 
-    results_badge: 'ಅತ್ಯುತ್ತಮ ಶಿಫಾರಸುಗಳು',
-    results_heading: 'ನಿಮ್ಮ ಪರಿಸ್ಥಿತಿಗೆ ಸೂಕ್ತವಾದ ಅಗ್ರ 3 ಬೆಳೆಗಳು',
-    results_summary_default:
-      '3D ಕ್ಷೇತ್ರದಲ್ಲಿ ಸಾಲಾಗಿ ಬೆಳೆಯುವುದನ್ನು ನೋಡಲು ಕೆಳಗಿನ ಯಾವುದೇ ಬೆಳೆ ಕಾರ್ಡ್ ಮೇಲೆ ಕ್ಲಿಕ್ ಮಾಡಿ.',
-    results_summary_tpl:
-      '{soil}, {season}, {rainfall} {unit} ಮಳೆ ಮತ್ತು {water} ನೀರಿನ ಲಭ್ಯತೆಗೆ ಅಗ್ರ 3 ಬೆಳೆಗಳು. 3D ನಲ್ಲಿ ನೋಡಲು ಕಾರ್ಡ್ ಕ್ಲಿಕ್ ಮಾಡಿ.',
-    rank_best: '★ #1 ಅತ್ಯುತ್ತಮ ಹೊಂದಾಣಿಕೆ',
+    results_heading: 'ಅಗ್ರ 3 ಸೂಕ್ತ ಬೆಳೆಗಳು',
+    results_summary_default: 'ಮಣ್ಣು, ಹಂಗಾಮು, ಮಳೆ ಮತ್ತು ನೀರಿನ ಹೊಂದಾಣಿಕೆ ಆಧರಿಸಿದೆ. ಕೇಳಲು "ಕೇಳಿ" ಒತ್ತಿ.',
+    results_summary_tpl: '{soil}, {season}, {rainfall} {unit} ಮಳೆ ಮತ್ತು {water} ನೀರಿಗೆ ಅಗ್ರ 3 ಬೆಳೆಗಳು ({acres} ಎಕರೆ, {district}).',
+    rank_best: '★ #1 ಅತ್ಯುತ್ತಮ ಆಯ್ಕೆ',
     rank_other: '#{rank} ನೇ ಆಯ್ಕೆ',
-    status_growing: '3D ನಲ್ಲಿ ಬೆಳೆಯುತ್ತಿದೆ ●',
-    status_preview: '3D ನಲ್ಲಿ ನೋಡಿ',
     label_suitability: 'ಹೊಂದಾಣಿಕೆ ಅಂಕ',
     match_suffix: '{score}% ಹೊಂದಾಣಿಕೆ',
     label_duration: 'ಬೆಳೆ ಅವಧಿ:',
-    label_tip: 'ಬೇಸಾಯ ಸಲಹೆ:',
-    hint_growing_now: 'ಪ್ರಸ್ತುತ ಮುಂಭಾಗದ ಜಮೀನಿನಲ್ಲಿ ಬೆಳೆಯುತ್ತಿದೆ',
-    hint_click_grow: 'ಈ ಬೆಳೆಯನ್ನು 3D ನಲ್ಲಿ ಬೆಳೆಸಲು ಕ್ಲಿಕ್ ಮಾಡಿ →',
+    label_tip: 'ರೈತ ಸಲಹೆ:',
     btn_listen: 'ಕೇಳಿ',
     btn_listening: 'ಓದುತ್ತಿದೆ...',
-    speech_template: '{crop}. ಶೇಕಡಾ {score} ಹೊಂದಾಣಿಕೆ. ಬೇಸಾಯ ಸಲಹೆ: {tip}',
+    speech_template: '{crop}. ಶೇಕಡಾ {score} ಹೊಂದಾಣಿಕೆ. {reason} ಬೆಳೆ ಅವಧಿ: {duration}. ರೈತ ಸಲಹೆ: {tip}',
 
-    reason_soil_exact: '{soil}ನಲ್ಲಿ ಉತ್ತಮವಾಗಿ ಬೆಳೆಯುತ್ತದೆ',
+    reason_soil_exact: '{soil}ನಲ್ಲಿ ಚೆನ್ನಾಗಿ ಬೆಳೆಯುತ್ತದೆ',
     reason_soil_other: '{soils} ಮಣ್ಣಿಗೆ ಹೆಚ್ಚು ಸೂಕ್ತವಾಗಿದೆ',
     reason_season_exact: '{season} ಹಂಗಾಮಿಗೆ ಸೂಕ್ತವಾಗಿದೆ',
     reason_season_other: 'ಸಾಮಾನ್ಯವಾಗಿ {seasons} ಹಂಗಾಮಿನಲ್ಲಿ ಬೆಳೆಯಲಾಗುತ್ತದೆ',
     reason_rain_ideal: '{rainfall} {unit} ಮಳೆಯು ಇದರ ಸೂಕ್ತ ಮಿತಿಯಲ್ಲಿದೆ ({min}–{max} {unit})',
-    reason_rain_low: 'ಸೂಕ್ತ ಮಳೆ ಪ್ರಮಾಣ {min}–{max} {unit} ({rainfall} {unit} ಗಿಂತ ಹೆಚ್ಚು)',
-    reason_rain_high: 'ಸೂಕ್ತ ಮಳೆ ಪ್ರಮಾಣ {min}–{max} {unit} ({rainfall} {unit} ಗಿಂತ ಕಡಿಮೆ)',
+    reason_rain_low: '{min}–{max} {unit} ಮಳೆ ಬೇಕು ({rainfall} {unit} ಗಿಂತ ಹೆಚ್ಚು)',
+    reason_rain_high: '{min}–{max} {unit} ಮಳೆ ಬೇಕು ({rainfall} {unit} ಗಿಂತ ಕಡಿಮೆ)',
     reason_water_exact: '{water} ನೀರಿನ ಪೂರೈಕೆಗೆ ಹೊಂದಿಕೊಳ್ಳುತ್ತದೆ',
     reason_or: ' ಅಥವಾ ',
     reason_slash: ' / ',
     reason_comma: ', ',
     reason_period: '.',
 
-    how_badge: 'ಕಾರ್ಯವಿಧಾನ',
-    how_heading: 'ಉತ್ತಮ ಇಳುವರಿಗೆ ಮೂರು ಸರಳ ಹಂತಗಳು',
-    how_desc:
-      'ನಿಮ್ಮ ಭೂಮಿಗೆ ಅನುಗುಣವಾಗಿ ಪ್ರತಿ ಬೆಳೆಯನ್ನು 100 ಅಂಕಗಳಲ್ಲಿ ಪಾರದರ್ಶಕವಾಗಿ ಮೌಲ್ಯಮಾಪನ ಮಾಡಲಾಗುತ್ತದೆ.',
-    step1_title: 'ಜಮೀನಿನ ವಿವರ ನಮೂದಿಸಿ',
-    step1_text:
-      'ನಿಮ್ಮ ಮಣ್ಣಿನ ಪ್ರಕಾರ, ಬೆಳೆ ಹಂಗಾಮು, ವಾರ್ಷಿಕ ಮಳೆ ಮತ್ತು ನೀರಾವರಿ ಲಭ್ಯತೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.',
-    step2_title: '100-ಅಂಕಗಳ ಬೆಳೆ ಮೌಲ್ಯಮಾಪನ',
-    step2_text:
-      'AgroGuide ಮಣ್ಣು (30), ಹಂಗಾಮು (30), ಮಳೆ (25) ಮತ್ತು ನೀರಿನ ಅಗತ್ಯ (15) ಆಧರಿಸಿ ಅಂಕಗಳನ್ನು ನೀಡುತ್ತದೆ.',
-    step3_title: 'ಹೋಲಿಸಿ ಮತ್ತು 3D ನಲ್ಲಿ ನೋಡಿ',
-    step3_text:
-      'ಬೆಳೆ ಅವಧಿ ಮತ್ತು ಕೃಷಿ ಸಲಹೆಗಳೊಂದಿಗೆ ಅಗ್ರ 3 ಬೆಳೆಗಳನ್ನು ಪರಿಶೀಲಿಸಿ ಮತ್ತು 3D ನಲ್ಲಿ ನೋಡಿ.',
-
-    crops_badge: 'ಬೆಳೆಗಳ ಪಟ್ಟಿ',
     crops_heading: 'ನಾವು ಒಳಗೊಂಡಿರುವ ಬೆಳೆಗಳು',
-    crops_desc: '3D ಜಮೀನಿನಲ್ಲಿ ನೋಡಲು ಯಾವುದೇ ಬೆಳೆಯ ಹೆಸರಿನ ಮೇಲೆ ಕ್ಲಿಕ್ ಮಾಡಿ.',
+    crops_desc: 'ಈ ಮಾರ್ಗದರ್ಶಿಯಲ್ಲಿರುವ ಎಲ್ಲಾ 10 ಬೆಳೆಗಳು.',
 
-    footer_tagline: 'ಸ್ಮಾರ್ಟ್ ಬೆಳೆ ಶಿಫಾರಸು ವ್ಯವಸ್ಥೆ',
-    footer_note:
-      'Project 7: Basic Crop Recommendation System. ಈ ಸಲಹೆಗಳು ಪ್ರಾಥಮಿಕ ಮಾರ್ಗದರ್ಶನಕ್ಕಾಗಿ ಮಾತ್ರ; ಬಿತ್ತನೆ ಮಾಡುವ ಮೊದಲು ನಿಮ್ಮ ಸ್ಥಳೀಯ ಕೃಷಿ ಇಲಾಖೆ / ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರವನ್ನು ಸಂಪರ್ಕಿಸಿ.',
+    footer_tagline: 'ಬೀಜದಿಂದ ಮಾರಾಟದವರೆಗೆ',
+    footer_note: 'AgroGuide ಪ್ರಾಥಮಿಕ ಅಂದಾಜುಗಳನ್ನು ಮಾತ್ರ ನೀಡುತ್ತದೆ; ಇವು ಖಾತರಿಯಲ್ಲ. ಬಿತ್ತನೆಗೆ ಮುನ್ನ ನಿಮ್ಮ ಸ್ಥಳೀಯ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ ಅಥವಾ ಕೃಷಿ ಅಧಿಕಾರಿಯನ್ನು ಸಂಪರ್ಕಿಸಿ.',
+
+    voice_assistant_heading: 'ಧ್ವನಿಯ ಮೂಲಕ AgroGuide ಕೇಳಿ',
+    voice_assistant_desc: 'ಬೆಳೆ, ಬಿತ್ತನೆ, ಹವಾಮಾನ ಅಥವಾ ಮಂಡಿ ದರ ತಿಳಿಯಲು ಮೈಕ್ ಒತ್ತಿ ಅಥವಾ ಪ್ರಶ್ನೆ ಟೈಪ್ ಮಾಡಿ.',
+    voice_mic_btn: 'ಮಾತನಾಡಿ ಕೇಳಿ',
+    voice_mic_listening: 'ಕೇಳಿಸಿಕೊಳ್ಳುತ್ತಿದೆ... ನಿಲ್ಲಿಸಲು ಒತ್ತಿ',
+    voice_retry_btn: 'ಮತ್ತೆ ಮಾತನಾಡಿ',
+    voice_unsupported_msg: 'ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಧ್ವನಿ ಇನ್‌ಪುಟ್ ಬೆಂಬಲಿತವಾಗಿಲ್ಲ. ಕೆಳಗೆ ಪ್ರಶ್ನೆ ಟೈಪ್ ಮಾಡಿ ಅಥವಾ ಮಾದರಿ ಪ್ರಶ್ನೆ ಒತ್ತಿ.',
+    voice_perm_denied_msg: 'ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ ನಿರಾಕರಿಸಲಾಗಿದೆ. ಬ್ರೌಸರ್ ಸೆಟ್ಟಿಂಗ್‌ನಲ್ಲಿ ಅನುಮತಿ ನೀಡಿ ಅಥವಾ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ.',
+    voice_no_speech_msg: 'ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ. ಮತ್ತೆ ಮಾತನಾಡಿ ಒತ್ತಿ ಅಥವಾ ಕೆಳಗೆ ಪ್ರಶ್ನೆ ಟೈಪ್ ಮಾಡಿ.',
+    voice_recog_error_msg: 'ಮಾತು ಸ್ಪಷ್ಟವಾಗಿ ಅರ್ಥವಾಗಲಿಲ್ಲ. ಕೆಳಗಿನ ಪಠ್ಯವನ್ನು ಸರಿಪಡಿಸಿ ಅಥವಾ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
+    voice_listening_status: 'ಕನ್ನಡದಲ್ಲಿ ಕೇಳಿಸಿಕೊಳ್ಳುತ್ತಿದೆ... ನಿಮ್ಮ ಕೃಷಿ ಪ್ರಶ್ನೆ ಕೇಳಿ.',
+    voice_heard_status: 'ಕೇಳಿಸಿದ್ದು: "{text}". ತಪ್ಪಿದ್ದರೆ ಕೆಳಗೆ ಸರಿಪಡಿಸಿ.',
+    voice_input_placeholder: 'ನಿಮ್ಮ ಪ್ರಶ್ನೆ ಟೈಪ್ ಮಾಡಿ ಅಥವಾ ತಿದ್ದಿ (ಉದಾ: ನನ್ನ ಜಮೀನಿಗೆ ಯಾವ ಬೆಳೆ ಸೂಕ್ತ?)',
+    voice_ask_btn: 'ಉತ್ತರ ಪಡೆಯಿರಿ',
+    voice_examples_label: 'ಸಾಮಾನ್ಯ ಪ್ರಶ್ನೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ:',
+    voice_q_crop: 'ನನ್ನ ಜಮೀನಿಗೆ ಯಾವ ಬೆಳೆ ಸೂಕ್ತ?',
+    voice_q_sow: 'ಈಗ ಬಿತ್ತನೆ ಮಾಡಬಹುದಾ?',
+    voice_q_price: 'ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಬೆಲೆ ಎಷ್ಟು?',
+    voice_q_weather: 'ಮಳೆ ಬರುತ್ತದೆಯಾ?',
+    voice_answer_heading: 'AgroGuide ಉತ್ತರ',
+    voice_jump_section: 'ವಿವರ ನೋಡಿ ↓',
+    voice_unknown_msg: 'ಪ್ರಶ್ನೆ ಸ್ಪಷ್ಟವಾಗಿ ಹೊಂದಾಣಿಕೆಯಾಗಲಿಲ್ಲ. ಮೇಲಿನ ಒಂದು ಪ್ರಶ್ನೆ ಒತ್ತಿ ಅಥವಾ ಬೆಳೆ, ಬಿತ್ತನೆ, ಮಳೆ ಅಥವಾ ಬೆಲೆ ಬಗ್ಗೆ ಕೇಳಿ.',
+    voice_ans_crop_tpl: '{soil} ಮತ್ತು {season} ಹಂಗಾಮಿಗೆ ಸೂಕ್ತ ಬೆಳೆಗಳು: {crops}. ಅತ್ಯುತ್ತಮ ಆಯ್ಕೆ {bestCrop} ({bestScore}%). ಸಲಹೆ: {tip}',
+    voice_ans_crop_none: 'ನಿಮ್ಮ ಆಯ್ಕೆಗಳಿಗೆ ಸೂಕ್ತ ಬೆಳೆಗಳು ಸಿಗಲಿಲ್ಲ. ಮಣ್ಣು, ಹಂಗಾಮು ಅಥವಾ ನೀರಿನ ಆಯ್ಕೆ ಬದಲಾಯಿಸಿ.',
+    voice_ans_sow_tpl: '{loc} ಸ್ಥಳಕ್ಕೆ: {advisory}. {reason}',
+    voice_ans_weather_tpl: '{loc} ಹವಾಮಾನ: ಈಗ {temp}°C, 7 ದಿನಗಳ ಮಿತಿ {minT}° – {maxT}°C, ನಿರೀಕ್ಷಿತ ಮಳೆ {rain} ಮಿ.ಮೀ. (ಸಾಧ್ಯತೆ {prob}).',
+    voice_ans_weather_unavail: 'ಈಗ ನೇರ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ. ಇಂಟರ್ನೆಟ್ ಅಥವಾ ಹವಾಮಾನ ವಿಭಾಗ ಪರಿಶೀಲಿಸಿ.',
+    voice_ans_price_live_tpl: '{crop} ({market}, {date}) ಇತ್ತೀಚಿನ ಮಾದರಿ ದರ: {modal}/ಕ್ವಿಂಟಾಲ್. ಸರ್ಕಾರಿ MSP: {msp}.',
+    voice_ans_price_unavail_tpl: '{crop} ಬೆಳೆಗೆ ದೈನಂದಿನ ಮಂಡಿ ದರ ಈಗ ಲಭ್ಯವಿಲ್ಲ (API ಕೀ ಅಗತ್ಯವಿದೆ). ಸರ್ಕಾರಿ MSP / FRP: {msp}.',
 
     crops: {
       rice: {
         name: 'ಭತ್ತ',
         duration: '110–140 ದಿನಗಳು',
-        tip: 'ಸಸಿ ಮರಿ ಹಾಕುವ ಹಂತದಲ್ಲಿ 2–5 ಸೆಂ.ಮೀ. ನೀರು ನಿಲ್ಲಿಸಿ ಮತ್ತು ಕಟಾವಿಗೆ 10 ದಿನಗಳ ಮೊದಲು ನೀರನ್ನು ಬಸಿದು ಬಿಡಿ.'
+        tip: 'ಸಸಿ ಕವಲೊಡೆಯುವಾಗ 2–5 ಸೆಂ.ಮೀ. ನೀರು ನಿಲ್ಲಿಸಿ, ಕಟಾವಿಗೆ 10 ದಿನ ಮೊದಲು ನೀರು ಬಸಿದು ಬಿಡಿ.'
       },
       wheat: {
         name: 'ಗೋಧಿ',
         duration: '115–135 ದಿನಗಳು',
-        tip: 'ಬಿತ್ತನೆ ಮಾಡಿದ ಸುಮಾರು 21 ದಿನಗಳ ನಂತರ ಬೇರು ಕವಲೊಡೆಯುವ ಹಂತದಲ್ಲಿ (CRI) ಮೊದಲ ನೀರಾವರಿ ನೀಡಿ.'
+        tip: 'ಬಿತ್ತಿದ ಸುಮಾರು 21 ದಿನಗಳ ನಂತರ ಮುಖ್ಯ ಬೇರು ಬೆಳೆಯುವಾಗ ಮೊದಲ ಹಗುರ ನೀರು ಕೊಡಿ.'
       },
       maize: {
         name: 'ಮೆಕ್ಕೆಜೋಳ',
         duration: '90–110 ದಿನಗಳು',
-        tip: 'ನೀರು ನಿಲ್ಲದಂತೆ ತಡೆಯಲು ಏರುಮಡಿಗಳಲ್ಲಿ ಬಿತ್ತನೆ ಮಾಡಿ ಮತ್ತು ಹೂ ಬಿಡುವ ಹಂತದಲ್ಲಿ ತೇವಾಂಶ ಕಾಪಾಡಿ.'
+        tip: 'ಮಳೆ ನೀರು ನಿಲ್ಲದಂತೆ ಏರುಮಡಿಗಳಲ್ಲಿ ಬಿತ್ತಿ, ಗೊಂಡೆ ಮತ್ತು ತೆನೆ ಬರುವಾಗ ತೇವಾಂಶ ಕಾಪಾಡಿ.'
       },
       cotton: {
         name: 'ಹತ್ತಿ',
         duration: '150–180 ದಿನಗಳು',
-        tip: 'ಮುಂಗಾರು ಪ್ರಾರಂಭಕ್ಕೂ ಮುನ್ನ ಆಳವಾಗಿ ಉಳುಮೆ ಮಾಡಿ ಮತ್ತು ಕಾಯಿ ಕಟ್ಟಲು ಹೆಚ್ಚುವರಿ ಸಾರಜನಕ ಗೊಬ್ಬರವನ್ನು ತಪ್ಪಿಸಿ.'
+        tip: 'ಮಳೆಗಾಲಕ್ಕೆ ಮುನ್ನ ಆಳವಾಗಿ ಉಳುಮೆ ಮಾಡಿ ಮತ್ತು ಹತ್ತಿ ಕಾಯಿ ಕಟ್ಟಲು ಹೆಚ್ಚುವರಿ ಯೂರಿಯಾ ತಪ್ಪಿಸಿ.'
       },
       sugarcane: {
         name: 'ಕಬ್ಬು',
         duration: '300–360 ದಿನಗಳು',
-        tip: 'ಆಳವಾದ ಸಾಲುಗಳಲ್ಲಿ ಆರೋಗ್ಯಕರ ಮೂರು ಕಣ್ಣಿನ ಕಬ್ಬಿನ ತುಂಡುಗಳನ್ನು ನೆಡಿ ಮತ್ತು 4 ತಿಂಗಳಿಗೆ ಮಣ್ಣು ಏರಿಸಿ.'
+        tip: 'ಆಳವಾದ ಸಾಲುಗಳಲ್ಲಿ ಮೂರು ಕಣ್ಣಿನ ಆರೋಗ್ಯಕರ ತುಂಡುಗಳನ್ನು ನೆಡಿ ಮತ್ತು 4 ತಿಂಗಳಿಗೆ ಮಣ್ಣು ಏರಿಸಿ.'
       },
       groundnut: {
         name: 'ಶೇಂಗಾ (ನೆಲಗಡಲೆ)',
         duration: '100–120 ದಿನಗಳು',
-        tip: 'ಕಾಯಿಗಳು ಚೆನ್ನಾಗಿ ತುಂಬಲು ಹೂ ಬಿಡುವ ಹಂತದಲ್ಲಿ ಜಿಪ್ಸಂ ಗೊಬ್ಬರವನ್ನು ಮಣ್ಣಿಗೆ ಹಾಕಿ.'
+        tip: 'ಹೂ ಬಿಡುವ ಸಮಯದಲ್ಲಿ ಜಿಪ್ಸಂ ಹಾಕಿದರೆ ಕಾಯಿಗಳು ಮಣ್ಣಿನೊಳಗೆ ಸುಲಭವಾಗಿ ಇಳಿದು ಚೆನ್ನಾಗಿ ತುಂಬುತ್ತವೆ.'
       },
       ragi: {
         name: 'ರಾಗಿ',
         duration: '100–120 ದಿನಗಳು',
-        tip: 'ಮಳೆಯಾಶ್ರಿತ ಕೆಂಪು ಮಣ್ಣಿನಲ್ಲೂ ಹೆಚ್ಚು ತೆನೆ ಬರಲು 21 ದಿನದ ಸಸಿಗಳನ್ನು ಸಮಾನ ಅಂತರದಲ್ಲಿ ನಾಟಿ ಮಾಡಿ.'
+        tip: 'ಒಣ ಕೆಂಪು ಮಣ್ಣಿನಲ್ಲೂ ಚೆನ್ನಾಗಿ ಕವಲೊಡೆಯಲು 3 ವಾರದ ಸಸಿಗಳನ್ನು ಸಮಾನ ಅಂತರದಲ್ಲಿ ನಾಟಿ ಮಾಡಿ.'
       },
       chickpea: {
         name: 'ಕಡಲೆ',
         duration: '95–115 ದಿನಗಳು',
-        tip: 'ಹೆಚ್ಚು ಕೊಂಬೆಗಳು ಮತ್ತು ಕಾಯಿಗಳನ್ನು ಪಡೆಯಲು ಬಿತ್ತನೆಯ 35–40 ದಿನಗಳ ನಂತರ ತುದಿ ಕುಡಿಗಳನ್ನು ಚಿವುಟಿ.'
+        tip: 'ಹೆಚ್ಚು ಕೊಂಬೆ ಮತ್ತು ಕಾಯಿ ಬರಲು ಬಿತ್ತಿದ 35–40 ದಿನಗಳ ನಂತರ ಮೃದುವಾದ ತುದಿ ಚಿವುಟಿ.'
       },
       soybean: {
         name: 'ಸೋಯಾಬೀನ್',
         duration: '90–105 ದಿನಗಳು',
-        tip: 'ಮಣ್ಣಿನಲ್ಲಿ ಸಾರಜನಕ ಸ್ಥಿರೀಕರಣವನ್ನು ಹೆಚ್ಚಿಸಲು ಬಿತ್ತನೆಗೂ ಮುನ್ನ ಬೀಜಗಳಿಗೆ ರೈಜೋಬಿಯಂ ಜೀವಾಣು ಲೇಪನ ಮಾಡಿ.'
+        tip: 'ಬೇರು ಬೆಳವಣಿಗೆ ಹೆಚ್ಚಿಸಲು ಬಿತ್ತನೆಗೆ ಮುನ್ನ ಬೀಜಗಳಿಗೆ ಲೇಪನ ಪುಡಿಯ ಬಗ್ಗೆ ಕೃಷಿ ಕಚೇರಿಯಲ್ಲಿ ಕೇಳಿ.'
       },
       watermelon: {
         name: 'ಕಲ್ಲಂಗಡಿ',
         duration: '75–90 ದಿನಗಳು',
-        tip: 'ತೇವಾಂಶ ಉಳಿಸಲು ಮತ್ತು ಕಾಯಿ ಕೊಳೆಯುವುದನ್ನು ತಡೆಯಲು ಬೆಳೆಯುತ್ತಿರುವ ಕಾಯಿಗಳ ಕೆಳಗೆ ಒಣ ಹುಲ್ಲಿನ ಹೊದಿಕೆ ಹಾಕಿ.'
+        tip: 'ತೇವಾಂಶ ಉಳಿಸಲು ಮತ್ತು ಕಾಯಿ ಕೊಳೆಯದಂತೆ ತಡೆಯಲು ಕಾಯಿಗಳ ಕೆಳಗೆ ಒಣ ಹುಲ್ಲು ಹಾಸಿ.'
       }
     }
   },
 
   /* ========================================================================
-     HINDI (हिन्दी)
+     HINDI (हिन्दी) — Everyday Farmer Language
      ======================================================================== */
   hi: {
     meta: {
       code: 'hi',
       nativeName: 'हिन्दी',
       speechLang: 'hi-IN',
-      pageTitle: 'AgroGuide – स्मार्ट फसल सुझाव प्रणाली'
+      pageTitle: 'AgroGuide – बीज से बाज़ार तक'
     },
 
-    loading_subtext: 'आपका 3D कृषि परिदृश्य तैयार किया जा रहा है...',
-    results_empty: 'कोई उपयुक्त फसल नहीं मिली। कृपया अपने खेत का विवरण बदलकर फिर से प्रयास करें।',
+    offline_banner: 'आप ऑफ़लाइन हैं। सहेजी गई खेत की जानकारी, भाषा और फसल मार्गदर्शिका अभी भी काम कर रही है।',
     voice_unavailable: 'इस ब्राउज़र में हिन्दी आवाज़ उपलब्ध नहीं है।',
+    results_empty: 'कोई उपयुक्त फसल नहीं मिली। कृपया अपने खेत का विवरण बदलकर फिर से प्रयास करें।',
+
+    source_chip_sample: 'नमूना डेटा',
+    source_chip_live: 'Open-Meteo · लाइव',
+    source_chip_cached: 'सहेजा गया',
+    source_chip_unavailable: 'उपलब्ध नहीं',
+    source_chip_aria: 'डेटा स्रोत और तारीख देखें',
+    source_panel_title: 'डेटा स्रोत की जानकारी',
+    source_name_label: 'स्रोत',
+    source_url_label: 'स्रोत वेबसाइट',
+    source_report_date_label: 'डेटा रिपोर्ट तारीख',
+    source_retrieved_label: 'पिछली बार प्राप्त',
+    source_licence_label: 'लाइसेंस / नियम',
+    source_status_label: 'डेटा स्थिति',
+    source_close_btn: 'बंद करें',
+    source_not_available: 'अभी उपलब्ध नहीं',
+    source_terms_unverified: 'आधिकारिक स्रोत से सत्यापित करें',
+    status_live: 'लाइव (Live)',
+    status_cached: 'कैश किया गया (Cached)',
+    status_historical: 'पिछला डेटा (Historical)',
+    status_sample: 'नमूना (Sample)',
+    status_unavailable: 'उपलब्ध नहीं (Unavailable)',
 
     brand_name: 'AgroGuide',
+    brand_tagline_short: 'बीज से बाज़ार तक',
     nav_home: 'होम',
-    nav_finder: 'फसल चुनें',
-    nav_how: 'कैसे काम करता है',
-    nav_crops: 'फसलें',
-    nav_cta: 'शुरू करें',
+    nav_stage_before: '1. बुवाई से पहले',
+    nav_stage_during: '2. फसल के दौरान',
+    nav_stage_before_harvest: '3. कटाई से पहले',
+    nav_stage_after_harvest: '4. कटाई के बाद',
+    nav_cta: 'फसल चुनें',
     nav_toggle_aria: 'नेविगेशन मेनू खोलें',
     lang_select_aria: 'भाषा चुनें',
 
+    hero_eyebrow: 'AgroGuide – बीज से बाज़ार तक',
     hero_headline: 'अपनी ज़मीन के लिए सही फसल उगाएँ',
-    hero_subtitle:
-      'अपनी मिट्टी, मौसम, बारिश और पानी की उपलब्धता दर्ज करें और कुछ सेकंड में सबसे उपयुक्त फसलें जानें।',
-    hero_btn_find: 'मेरी फसल चुनें',
-    hero_btn_learn: 'और जानें',
-    pill_trusted: 'किसानों का भरोसा',
-    pill_scroll: 'नीचे स्क्रॉल करें ↓',
+    hero_subtitle: 'छोटे और सीमांत किसानों के लिए फसल, मौसम और मंडी मार्गदर्शन — ऑफ़लाइन भी चलता है।',
+    hero_btn_find: '1. बुवाई से पहले',
+    hero_btn_dashboard: 'खेत डैशबोर्ड',
 
-    finder_badge: 'स्मार्ट फसल खोजक',
-    finder_heading: 'अपने खेत के बारे में बताएं',
-    finder_desc:
-      'नीचे दिए गए विकल्प चुनें और 3D खेत में अपनी ज़मीन के लिए सबसे अच्छी फसलें देखें।',
+    dash_heading: 'खेत डैशबोर्ड',
+    dash_subtitle: 'आपके सहेजे गए खेत का सारांश, स्थानीय स्थिति और खेती के 4 चरण।',
+    dash_listen_btn: 'सुनें',
+    dash_speech_tpl: '{district}, {state}, {acres} एकड़ खेत का सारांश। {weather}। {market}।',
+    dash_farm_label: 'मेरा खेत',
+    dash_farm_edit: 'विवरण बदलें',
+    dash_weather_label: 'मौसम सारांश',
+    dash_weather_unavailable: 'मौसम की जानकारी अभी लोड नहीं हो सकी।',
+    dash_weather_live_tpl: 'अभी {temp}°C · अगले 7 दिनों में {rain} मि.मी. बारिश का अनुमान ({loc})।',
+    dash_market_label: 'ताज़ा मंडी भाव',
+    dash_market_unavailable: 'दैनिक मंडी भाव अभी जुड़ा नहीं है।',
+    dash_alerts_label: 'खेती की सूचनाएँ',
+    dash_alerts_none: 'अगले 7 दिनों में कोई गंभीर मौसम चेतावनी नहीं है। बुवाई से पहले नमी जांच लें।',
+
+    weather_heading: 'मौसम और बुवाई सलाहकार',
+    weather_desc: 'आपके जिले या गाँव के लिए 7 दिन का मौसम और आसान बुवाई मार्गदर्शन।',
+    weather_location_label: 'मौसम स्थान:',
+    weather_location_note: 'जिला केंद्र का मौसम आपके खेत से थोड़ा अलग हो सकता है। ज़रूरत हो तो अपना गाँव या कस्बा लिखें।',
+    weather_village_placeholder: 'गाँव या कस्बे का नाम लिखें (जैसे: Maddur)',
+    weather_btn_update_loc: 'स्थान बदलें',
+    weather_btn_reset_loc: 'जिला चुनें',
+    weather_btn_refresh: 'मौसम ताज़ा करें',
+    weather_loading: '7 दिन का मौसम पूर्वानुमान लोड हो रहा है...',
+    weather_cached_banner: '{date} को सहेजा गया मौसम दिखाया जा रहा है। यह अभी के मौसम से अलग हो सकता है।',
+    weather_fetch_error: 'Open-Meteo से संपर्क नहीं हो सका और कोई सहेजा हुआ मौसम उपलब्ध नहीं है। इंटरनेट जांचकर फिर प्रयास करें।',
+    location_not_found: 'यह गाँव/कस्बा नहीं मिल सका। मौजूदा जिला स्थान ही रखा गया है।',
+    weather_current_temp: 'मौजूदा तापमान',
+    weather_7day_rain: 'अगले 7 दिन की बारिश',
+    weather_temp_range: 'न्यूनतम / अधिकतम',
+    weather_rain_prob: 'अधिकतम बारिश संभावना',
+    weather_period_label: 'पूर्वानुमान अवधि:',
+    weather_daily_heading: '7 दिन का दैनिक पूर्वानुमान',
+    weather_day_col: 'तारीख',
+    weather_minmax_col: 'न्यूनतम / अधिकतम',
+    weather_rain_col: 'बारिश',
+    weather_prob_col: 'संभावना',
+    sow_advisory_label: 'बुवाई सलाह',
+    sow_advisory_now: 'अभी बुवाई कर सकते हैं (यदि मिट्टी में नमी ठीक हो)',
+    sow_advisory_wait: 'बुवाई के लिए थोड़ा रुकें',
+    sow_reason_good: 'अगले 7 दिनों में तापमान सामान्य ({minT}–{maxT}°C) और बारिश {rain} मि.मी. है, तथा भारी बारिश या लू की चेतावनी नहीं है।',
+    sow_reason_hazard: 'रुकने का कारण: {reasons}',
+    sow_limitation_note: 'सीमा: {loc} के 7 दिन के पूर्वानुमान पर आधारित; बुवाई से पहले खेत की नमी और किस्म जरूर जांचें।',
+    warn_heavy_rain: 'भारी बारिश का अनुमान (एक दिन में {maxRain} मि.मी.; सीमा ≥ 64.5 मि.मी.)',
+    warn_extreme_heat: 'तेज़ गर्मी का अनुमान ({maxTemp}°C तक; सीमा ≥ 40°C)',
+    warn_dry_spell: 'सूखा दौर (खरीफ/कम पानी बुवाई के लिए 7 दिनों में केवल {totalRain} मि.मी. बारिश)',
+    warn_none: 'अगले 7 दिनों में कोई गंभीर मौसम चेतावनी नहीं है।',
+    weather_speech_tpl: '{loc} का मौसम। अभी तापमान {temp} डिग्री है। अगले 7 दिनों में {rain} मिलीमीटर बारिश की संभावना है। बुवाई सलाह: {advisory}। {reason}',
+
+    journey_heading: 'खेती के 4 चरण',
+    stage_active_badge: 'अभी उपलब्ध',
+    stage_upcoming_badge: 'जल्द आ रहा है',
+    stage1_title: '1. बुवाई से पहले',
+    stage1_desc: 'मिट्टी, मौसम, बारिश और पानी के अनुसार सही फसल चुनें।',
+    stage2_title: '2. फसल के दौरान',
+    stage2_desc: 'फसल कैलेंडर, सिंचाई सलाह और पत्ती लक्षण जांच।',
+    stage3_title: '3. कटाई से पहले',
+    stage3_desc: 'कटाई का समय और नजदीकी मंडी भाव की तुलना।',
+    stage4_title: '4. कटाई के बाद',
+    stage4_desc: 'परिवहन के बाद शुद्ध कमाई और सरकारी योजनाएं।',
+
+    profile_heading: 'मेरे खेत का विवरण',
+    profile_desc: 'आपके फ़ोन में अपने आप सहेजा जाता है। लॉगिन की ज़रूरत नहीं।',
+    label_state: 'राज्य',
+    label_district: 'जिला',
+    label_land_size: 'ज़मीन का आकार (एकड़)',
+    acres_unit: 'एकड़',
+    profile_saved: 'डिवाइस पर सहेजा गया',
+    profile_listen_btn: 'सुनें',
+    profile_speech_tpl: 'सहेजा गया खेत विवरण: {district}, {state}, {acres} एकड़।',
+
+    states: {
+      karnataka: 'कर्नाटक',
+      maharashtra: 'महाराष्ट्र',
+      andhra_pradesh: 'आंध्र प्रदेश',
+      telangana: 'तेलंगाना',
+      tamil_nadu: 'तमिलनाडु',
+      other: 'अन्य राज्य'
+    },
+
+    finder_badge: '1. बुवाई से पहले',
+    finder_heading: 'मेरी फसल चुनें',
+    finder_desc: 'अपनी मिट्टी, मौसम, बारिश और पानी की जानकारी भरें और सबसे अच्छी 3 फसलें देखें।',
     label_soil: 'मिट्टी का प्रकार',
     hint_soil: 'अपने खेत की मुख्य मिट्टी चुनें।',
     label_season: 'बुवाई का मौसम',
     label_rainfall: 'वार्षिक वर्षा',
     unit_mm: 'मि.मी.',
     label_water: 'पानी की उपलब्धता',
-    hint_water: 'इसमें नहर, बोरवेल और तालाब से सिंचाई शामिल है।',
+    hint_water: 'नहर, बोरवेल और खेत के तालाब का पानी।',
     btn_recommend: 'फसलें सुझाएं',
+    label_sowing_date: 'बुवाई की योजना तारीख',
+    hint_sowing_date: 'उपयुक्त फसलों की कटाई का महीना जानने के लिए उपयोग होता है।',
+    label_shc: 'मृदा स्वास्थ्य कार्ड (वैकल्पिक)',
+    btn_shc_toggle: 'N / P / K / pH जोड़ें',
+    shc_n_label: 'नाइट्रोजन N',
+    shc_p_label: 'फास्फोरस P',
+    shc_k_label: 'पोटाश K',
+    shc_ph_label: 'मिट्टी pH',
+    hint_shc: 'मृदा कार्ड के मान मुख्य फसल स्कोर बदले बिना पोषक सुझाव जोड़ते हैं।',
+    btn_refresh_market: 'भाव ताज़ा करें',
+    source_chip_historical: 'पिछला डेटा',
+    source_chip_market_live: 'Agmarknet · रिपोर्ट',
+    dash_market_live_tpl: '{crop}: {market} में मॉडल भाव {price}/क्विंटल ({date})।',
+    results_rules_note: 'उपयुक्तता-प्रथम नियम: 55% से कम उपयुक्त फसलें ऊँचे भाव होने पर भी बाहर रखी जाती हैं। कीमत जोखिम के लिए कटाई माह के कम से कम 3 साल का डेटा चाहिए (CV < 10% कम, 10–20% मध्यम, > 20% अधिक)।',
+    market_unavailable_notice: 'दैनिक APMC और पुराने भाव सर्वर अभी उपलब्ध नहीं हैं या Flask सर्वर पर API कुंजी आवश्यक है। कोई नकली भाव नहीं दिखाए गए हैं; सत्यापित सरकारी MSP नीचे दिए गए हैं।',
+    market_cached_notice: '{date} को सहेजे गए मंडी भाव दिखाए जा रहे हैं। बाज़ार भाव अब बदल सकते हैं।',
+    mandi_section_title: 'मंडी भाव और सरकारी MSP',
+    label_modal_price: 'मॉडल भाव:',
+    label_price_range: 'न्यूनतम – अधिकतम:',
+    label_mandi_market: 'मंडी:',
+    label_report_date: 'रिपोर्ट तारीख:',
+    label_verified_msp: 'सरकारी MSP / FRP:',
+    msp_none_crop: 'कोई सरकारी MSP नहीं (जल्दी खराब होने वाली फसल)',
+    label_harvest_month: 'अनुमानित कटाई:',
+    harvest_history_title: 'पुराना भाव रुझान और कटाई अनुमान',
+    label_hist_avg: 'पुराना औसत:',
+    label_yoy_change: 'सालाना बदलाव:',
+    label_recent_trend: 'हालिया रुझान:',
+    label_coverage: 'डेटा अवधि:',
+    label_harvest_estimate: 'कटाई भाव अनुमान (गारंटी नहीं):',
+    estimate_range_tpl: 'न्यूनतम {low} · संभावित {expected} · अधिकतम {high} /क्विंटल',
+    estimate_method_yoy: 'विधि: कटाई माह के औसत में सालाना रुझान समायोजन ({period})',
+    estimate_method_recent: 'विधि: कटाई माह के औसत में हालिया रुझान समायोजन ({period})',
+    estimate_method_mean: 'विधि: कई वर्षों के कटाई माह का औसत ({period})',
+    estimate_insufficient: 'कटाई भाव का विश्वसनीय अनुमान लगाने के लिए पर्याप्त मासिक CEDA डेटा नहीं है।',
+    risk_label: 'कीमत जोखिम:',
+    risk_low: 'कम जोखिम (CV {cv}%)',
+    risk_medium: 'मध्यम जोखिम (CV {cv}%)',
+    risk_high: 'अधिक जोखिम (CV {cv}%)',
+    risk_insufficient: 'पर्याप्त डेटा नहीं (3+ साल चाहिए)',
+    risk_explain_tpl: 'कटाई माह के {years} वर्षों के भाव उतार-चढ़ाव पर आधारित।',
+    backtest_result_tpl: 'पिछली जांच: पुराने वर्षों में यह अनुमान लगभग {err}% अलग था ({years} साल जांचे गए)।',
+    backtest_insufficient: 'पिछली जांच: अभी 4+ वर्षों का पूरा इतिहास उपलब्ध नहीं है।',
+    profit_section_title: 'अनुमानित लाभ कैलकुलेटर',
+    badge_unverified_assumption: 'असत्यापित अनुमान, इसे बदलें',
+    badge_farmer_edited: 'किसान द्वारा दर्ज अनुमान',
+    label_yield_input: 'उपज (क्विंटल/एकड़)',
+    label_cost_input: 'लागत (₹/एकड़)',
+    label_custom_price_input: 'आपकी बिक्री कीमत (₹/क्विंटल, वैकल्पिक)',
+    label_revenue_acre: 'अनुमानित आय / एकड़',
+    label_profit_acre: 'अनुमानित लाभ / एकड़',
+    label_total_profit: 'कुल अनुमानित लाभ ({acres} एकड़)',
+    profit_incomplete: 'लाभ गणना के लिए उपज, लागत और कीमत दर्ज करें।',
+    profit_disclaimer: 'मौसम, गुणवत्ता, मजदूरी, ढुलाई और मंडी स्थिति के अनुसार वास्तविक लाभ बदल सकता है।',
+    shc_summary_tpl: 'मृदा कार्ड दर्ज: pH {ph}, N {n}, P {p}, K {k}। खाद मात्रा के लिए स्थानीय कृषि केंद्र से पुष्टि करें।',
+    shc_ph_low: 'अम्लीय मिट्टी (pH < 5.5) — चूना उपयोग की जांच करें।',
+    shc_ph_high: 'क्षारीय मिट्टी (pH > 8.2) — जिप्सम / जैविक खाद की जांच करें।',
+    excluded_note_tpl: 'उपयुक्तता नियम के कारण 55% से कम अंक वाली {count} फसलें हटा दी गईं: {crops}।',
+    speech_market_tpl: '{crop}। {score} प्रतिशत उपयुक्तता। अनुमानित कटाई {harvest}। मंडी भाव: {modal}। जोखिम: {risk}। {profit}',
 
     soils: {
       alluvial: 'जलोढ़ मिट्टी',
@@ -434,124 +916,128 @@ window.TRANSLATIONS = {
       sandy: 'बलुई मिट्टी',
       clay_loam: 'चिकनी दोमट मिट्टी'
     },
-
     seasons: {
       kharif: 'खरीफ (जून–अक्टू)',
       rabi: 'रबी (नवं–मार्च)',
       zaid: 'जायद (मार्च–जून)'
     },
     season_hints: {
-      kharif: 'खरीफ (मानसून): जून – अक्टूबर • बारिश पर आधारित मौसम',
-      rabi: 'रबी (सर्दी): नवंबर – मार्च • ठंडा व साफ़ फसल मौसम',
-      zaid: 'जायद (गर्मी): मार्च – जून • सिंचित गर्मियों की फसलें'
+      kharif: 'खरीफ: जून – अक्टूबर • बारिश का मौसम',
+      rabi: 'रबी: नवंबर – मार्च • ठंडा व साफ़ फसल मौसम',
+      zaid: 'जायद: मार्च – जून • सिंचित गर्मी की फसलें'
     },
-
     water_levels: {
       1: 'कम',
       2: 'मध्यम',
       3: 'अधिक'
     },
 
-    results_badge: 'शीर्ष सुझाव',
-    results_heading: 'आपकी स्थिति के लिए सबसे अच्छी 3 फसलें',
-    results_summary_default:
-      '3D खेत में पंक्तियों में उगते देखने के लिए नीचे किसी भी फसल कार्ड पर क्लिक करें।',
-    results_summary_tpl:
-      '{soil}, {season}, {rainfall} {unit} वर्षा और {water} पानी के लिए शीर्ष 3 फसलें। 3D में देखने के लिए कार्ड पर क्लिक करें।',
+    results_heading: 'शीर्ष 3 उपयुक्त फसलें',
+    results_summary_default: 'मिट्टी, मौसम, बारिश और पानी के आधार पर। सुनने के लिए "सुनें" दबाएं।',
+    results_summary_tpl: '{soil}, {season}, {rainfall} {unit} वर्षा और {water} पानी के लिए शीर्ष 3 फसलें ({acres} एकड़, {district})।',
     rank_best: '★ #1 सर्वश्रेष्ठ विकल्प',
     rank_other: '#{rank} विकल्प',
-    status_growing: '3D में उग रही है ●',
-    status_preview: '3D में देखें',
     label_suitability: 'उपयुक्तता स्कोर',
     match_suffix: '{score}% मेल',
     label_duration: 'फसल अवधि:',
-    label_tip: 'खेती की सलाह:',
-    hint_growing_now: 'अभी सामने के खेत में उग रही है',
-    hint_click_grow: 'इसे 3D में उगाने के लिए क्लिक करें →',
+    label_tip: 'किसान सलाह:',
     btn_listen: 'सुनें',
     btn_listening: 'बोल रहा है...',
-    speech_template: '{crop}। {score} प्रतिशत मेल। खेती की सलाह: {tip}',
+    speech_template: '{crop}। {score} प्रतिशत मेल। {reason} फसल अवधि: {duration}। किसान सलाह: {tip}',
 
     reason_soil_exact: '{soil} में अच्छी तरह उगती है',
     reason_soil_other: '{soils} के लिए अधिक उपयुक्त है',
     reason_season_exact: '{season} के मौसम के अनुकूल है',
     reason_season_other: 'आमतौर पर {seasons} में उगाई जाती है',
     reason_rain_ideal: '{rainfall} {unit} बारिश इसकी आदर्श सीमा ({min}–{max} {unit}) में है',
-    reason_rain_low: 'आदर्श वर्षा {min}–{max} {unit} है ({rainfall} {unit} से अधिक)',
-    reason_rain_high: 'आदर्श वर्षा {min}–{max} {unit} है ({rainfall} {unit} से कम)',
+    reason_rain_low: '{min}–{max} {unit} वर्षा चाहिए ({rainfall} {unit} से अधिक)',
+    reason_rain_high: '{min}–{max} {unit} वर्षा चाहिए ({rainfall} {unit} से कम)',
     reason_water_exact: '{water} पानी की उपलब्धता से मेल खाती है',
     reason_or: ' या ',
     reason_slash: ' / ',
     reason_comma: ', ',
     reason_period: '।',
 
-    how_badge: 'कैसे काम करता है',
-    how_heading: 'बेहतर पैदावार के तीन आसान कदम',
-    how_desc:
-      'आपकी ज़मीन के आधार पर हर फसल का 100 अंकों में पारदर्शी मूल्यांकन किया जाता है।',
-    step1_title: 'खेत का विवरण भरें',
-    step1_text:
-      'अपनी मिट्टी का प्रकार, बुवाई का मौसम, वार्षिक वर्षा और सिंचाई के पानी की उपलब्धता चुनें।',
-    step2_title: '100-अंक फसल मूल्यांकन',
-    step2_text:
-      'AgroGuide हर फसल को मिट्टी (30), मौसम (30), बारिश (25) और पानी की ज़रूरत (15) के आधार पर अंक देता है।',
-    step3_title: 'तुलना करें और 3D में देखें',
-    step3_text:
-      'फसल अवधि और खेती के सुझावों के साथ शीर्ष 3 विकल्प देखें और 3D खेत में उनका बढ़ना देखें।',
-
-    crops_badge: 'फसल सूची',
     crops_heading: 'शामिल की गई फसलें',
-    crops_desc: '3D खेत में देखने के लिए किसी भी फसल पर क्लिक करें।',
+    crops_desc: 'इस मार्गदर्शिका में शामिल सभी 10 फसलें।',
 
-    footer_tagline: 'स्मार्ट फसल सुझाव प्रणाली',
-    footer_note:
-      'Project 7: Basic Crop Recommendation System. ये सुझाव प्रारंभिक जानकारी के लिए हैं; बुवाई से पहले अपने नज़दीकी कृषि विज्ञान केंद्र या कृषि कार्यालय से सलाह अवश्य लें।',
+    footer_tagline: 'बीज से बाज़ार तक',
+    footer_note: 'AgroGuide अनुमान और प्रारंभिक जानकारी देता है, कोई गारंटी नहीं। बुवाई या उपचार से पहले अपने नजदीकी कृषि कार्यालय से सलाह लें।',
+
+    voice_assistant_heading: 'बोलकर AgroGuide से पूछें',
+    voice_assistant_desc: 'फसल, बुवाई, मौसम या मंडी भाव जानने के लिए माइक दबाएं या अपना सवाल लिखें।',
+    voice_mic_btn: 'बोलकर पूछें',
+    voice_mic_listening: 'सुन रहा हूँ... रोकने के लिए दबाएं',
+    voice_retry_btn: 'फिर से बोलें',
+    voice_unsupported_msg: 'इस ब्राउज़र में आवाज़ पहचान (माइक इनपुट) उपलब्ध नहीं है। नीचे अपना सवाल लिखें या उदाहरण चुनें।',
+    voice_perm_denied_msg: 'माइक्रोफ़ोन की अनुमति नहीं मिली। कृपया ब्राउज़र सेटिंग में अनुमति दें या नीचे सवाल लिखें।',
+    voice_no_speech_msg: 'कोई आवाज़ सुनाई नहीं दी। फिर से बोलें दबाएं या नीचे अपना सवाल लिखें।',
+    voice_recog_error_msg: 'आवाज़ ठीक से समझ नहीं आई। नीचे टेक्स्ट सुधारें या फिर से कोशिश करें।',
+    voice_listening_status: 'हिन्दी में सुन रहा हूँ... अपना खेती से जुड़ा सवाल पूछें।',
+    voice_heard_status: 'सुना गया: "{text}"। गलत होने पर नीचे सुधारें।',
+    voice_input_placeholder: 'अपना सवाल लिखें या सुधारें (जैसे: मेरी जमीन के लिए कौन सी फसल अच्छी है?)',
+    voice_ask_btn: 'जवाब पाएं',
+    voice_examples_label: 'सामान्य सवाल चुनें:',
+    voice_q_crop: 'मेरी जमीन के लिए कौन सी फसल अच्छी है?',
+    voice_q_sow: 'क्या अभी बुवाई करनी चाहिए?',
+    voice_q_price: 'मंडी में आज क्या भाव है?',
+    voice_q_weather: 'क्या बारिश होगी?',
+    voice_answer_heading: 'AgroGuide का जवाब',
+    voice_jump_section: 'पूरा विवरण देखें ↓',
+    voice_unknown_msg: 'यह सवाल स्पष्ट नहीं समझा जा सका। ऊपर दिए किसी विषय को चुनें या फसल, बुवाई, मौसम या मंडी भाव पूछें।',
+    voice_ans_crop_tpl: '{soil} और {season} के लिए उपयुक्त फसलें: {crops}। सबसे अच्छी फसल {bestCrop} ({bestScore}%) है। सलाह: {tip}',
+    voice_ans_crop_none: 'मौजूदा जानकारी के लिए कोई उपयुक्त फसल नहीं मिली। मिट्टी, मौसम या पानी के विकल्प बदलकर देखें।',
+    voice_ans_sow_tpl: '{loc} के लिए: {advisory}। {reason}',
+    voice_ans_weather_tpl: '{loc} का मौसम: अभी {temp}°C, 7 दिन की सीमा {minT}° से {maxT}°C, संभावित बारिश {rain} मि.मी. (संभावना {prob})।',
+    voice_ans_weather_unavail: 'अभी मौसम की जानकारी उपलब्ध नहीं है। इंटरनेट या मौसम अनुभाग जांचें।',
+    voice_ans_price_live_tpl: '{crop} का {market} ({date}) में ताज़ा मॉडल भाव: {modal}/क्विंटल। सरकारी MSP: {msp}।',
+    voice_ans_price_unavail_tpl: '{crop} के लिए दैनिक मंडी भाव अभी उपलब्ध नहीं हैं (API कुंजी आवश्यक है)। सरकारी MSP / FRP: {msp}।',
 
     crops: {
       rice: {
         name: 'धान (चावल)',
         duration: '110–140 दिन',
-        tip: 'कल्ले फूटने के समय खेत में 2–5 सेमी पानी बनाए रखें और कटाई से 10 दिन पहले पानी निकाल दें।'
+        tip: 'पौधों में कल्ले निकलते समय 2–5 सेमी हल्का पानी रखें और कटाई से 10 दिन पहले पानी निकाल दें।'
       },
       wheat: {
         name: 'गेहूँ',
         duration: '115–135 दिन',
-        tip: 'बुवाई के लगभग 21 दिन बाद शीर्ष जड़ निकलने (CRI) की अवस्था में पहली सिंचाई अवश्य करें।'
+        tip: 'बुवाई के करीब 21 दिन बाद जब मुख्य जड़ें निकलने लगें, तब पहली हल्की सिंचाई करें।'
       },
       maize: {
         name: 'मक्का',
         duration: '90–110 दिन',
-        tip: 'जलभराव से बचने के लिए मेड़ों पर बुवाई करें और भुट्टे व रेशे निकलते समय नमी बनाए रखें।'
+        tip: 'पानी जमा होने से बचाने के लिए मेड़ों पर बुवाई करें और भुट्टे बनते समय नमी बनाए रखें।'
       },
       cotton: {
         name: 'कपास',
         duration: '150–180 दिन',
-        tip: 'मानसून से पहले गहरी जुताई करें और टिंडे बनने पर अधिक नाइट्रोजन खाद न डालें।'
+        tip: 'मानसून से पहले गहरी जुताई करें और टिंडे बनने पर अतिरिक्त यूरिया न डालें।'
       },
       sugarcane: {
         name: 'गन्ना',
         duration: '300–360 दिन',
-        tip: 'गहरी नालियों में तीन आँखों वाले स्वस्थ गन्ने के टुकड़े लगाएँ और 4 महीने पर मिट्टी चढ़ाएँ।'
+        tip: 'गहरी नालियों में तीन आँखों वाले स्वस्थ टुकड़े लगाएँ और 4 महीने पर जड़ों पर मिट्टी चढ़ाएँ।'
       },
       groundnut: {
         name: 'मूँगफली',
         duration: '100–120 दिन',
-        tip: 'फूल आने के समय खेत में जिप्सम डालें ताकि सुइयाँ मिट्टी में उतरें और फलियाँ अच्छी भरें।'
+        tip: 'फूल आने पर खेत में जिप्सम डालने से फलियाँ मिट्टी में आसानी से जाती हैं और अच्छी भरती हैं।'
       },
       ragi: {
         name: 'रागी (मडुआ)',
         duration: '100–120 दिन',
-        tip: 'लाल व कम नमी वाली मिट्टी में भी अच्छे कल्लों के लिए 21 दिन की पौध की समान दूरी पर रोपाई करें।'
+        tip: 'सूखी लाल मिट्टी में भी अच्छे कल्लों के लिए 3 सप्ताह की पौध को समान दूरी पर रोपें।'
       },
       chickpea: {
         name: 'चना',
         duration: '95–115 दिन',
-        tip: 'अधिक शाखाएँ और फलियाँ पाने के लिए बुवाई के 35–40 दिन बाद पौधे की ऊपरी कली तोड़ दें।'
+        tip: 'अधिक शाखाएँ और फलियाँ पाने के लिए बुवाई के 35–40 दिन बाद पौधे की ऊपरी नर्म कली तोड़ दें।'
       },
       soybean: {
         name: 'सोयाबीन',
         duration: '90–105 दिन',
-        tip: 'मिट्टी में प्राकृतिक नाइट्रोजन बढ़ाने के लिए बुवाई से पहले बीजों को राइजोबियम कल्चर से उपचारित करें।'
+        tip: 'अच्छी जड़ बढ़वार के लिए बुवाई से पहले बीज उपचार पाउडर के बारे में कृषि कार्यालय से पूछें।'
       },
       watermelon: {
         name: 'तरबूज़',

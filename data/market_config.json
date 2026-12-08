@@ -1,0 +1,24 @@
+{
+  "version": "1.0",
+  "description": "Documented decision thresholds for AgroGuide Part 4 crop suitability filtering, CV price risk classification, and harvest price backtesting.",
+  "suitabilityThreshold": {
+    "minSuitableScore": 55,
+    "maxDisplayedTopCrops": 3,
+    "rule": "Crops below 55 out of 100 points in the preserved suitability scorer are excluded before market/profit ranking."
+  },
+  "riskThresholds": {
+    "lowMaxCvPercent": 10,
+    "mediumMaxCvPercent": 20,
+    "minYearsRequired": 3,
+    "cvFormula": "Coefficient of Variation (%) = (Standard Deviation / Mean) * 100 across historical harvest-month modal prices",
+    "classificationRule": "CV < 10% = Low risk; 10% <= CV <= 20% = Medium risk; CV > 20% = High risk; < 3 years = Not enough data."
+  },
+  "forecastMethod": {
+    "minHistoryMonthsForChart": 3,
+    "minYearsForForecast": 2,
+    "minYearsForBacktest": 4,
+    "maxTrendAdjustmentPct": 20,
+    "methodName": "Harvest-month historical mean adjusted by clamped recent YoY/seasonal trend",
+    "uncertaintyNote": "Low/High bounds use +/- 1 standard deviation of historical harvest-month prices (minimum +/- 8% when variance is near zero)."
+  }
+}
