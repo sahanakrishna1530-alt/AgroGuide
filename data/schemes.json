@@ -1,60 +1,60 @@
 {
-  "dataStatus": "VERIFIED_PORTALS",
-  "source": "Official Central & State Agriculture Portals (Check portal for current seasonal cut-offs)",
+  "dataStatus": "portal_reference",
+  "source": "Official Central & Karnataka State Agriculture Portals",
   "lastUpdated": "2026-12-01",
-  "disclaimer": "Eligibility and seasonal cut-offs are governed by official department notifications. Verify on the official portal or at your nearest Raitha Samparka Kendra (RSK).",
+  "disclaimer": "Official portal reference only. Exact subsidy amounts, eligibility, and cut-off dates are set by the agriculture department — verify on the official portal or at your local Raitha Samparka Kendra (RSK).",
   "schemes": [
     {
       "id": "pm_kisan",
-      "dataStatus": "VERIFIED_PORTALS",
+      "dataStatus": "portal_reference",
       "name": "PM-KISAN (Pradhan Mantri Kisan Samman Nidhi)",
       "states": ["All India", "Karnataka"],
       "categories": ["small", "marginal", "other"],
-      "benefit": "₹6,000 per year income support in three equal ₹2,000 instalments to eligible farmer families.",
-      "eligibility": "Landholding farmer families meeting official exclusion criteria with completed e-KYC and Aadhaar-seeded bank account.",
-      "documents": ["Aadhaar Card (e-KYC)", "Landholding Record (RTC / Khata)", "Aadhaar-linked Bank Account"],
-      "howToApply": "Check beneficiary status or register via pmkisan.gov.in, CSC centre, or local revenue/agriculture office.",
+      "benefit": "Direct income support for eligible landholding farmer families (check current instalment schedule on portal).",
+      "eligibility": "Landholding farmer families as recorded in official state land records, subject to exclusion rules.",
+      "documents": ["Aadhaar Card", "Land Record / RTC (Pahani)", "Bank Passbook (Aadhaar-linked)"],
+      "howToApply": "Apply or check beneficiary status through the official PM-KISAN portal, CSC centre, or local agriculture office.",
       "officialUrl": "https://pmkisan.gov.in/",
-      "lastVerified": "2026-12-01"
+      "lastVerified": "Dec 2026 (portal link)"
     },
     {
       "id": "pmfby",
-      "dataStatus": "VERIFIED_PORTALS",
+      "dataStatus": "portal_reference",
       "name": "PMFBY (Pradhan Mantri Fasal Bima Yojana)",
       "states": ["All India", "Karnataka"],
       "categories": ["small", "marginal", "other"],
-      "benefit": "Crop loss insurance against natural calamities, pests, and post-harvest damage for notified crops (standard farmer premium caps apply per season).",
-      "eligibility": "Farmers growing notified crops in notified taluks/hoblis who enrol before the seasonal cut-off date.",
-      "documents": ["Aadhaar Card", "Land / Sowing Proof (RTC)", "Bank Account Passbook"],
-      "howToApply": "Enrol before the seasonal deadline via pmfby.gov.in, your bank branch, or CSC.",
+      "benefit": "Seasonal crop loss insurance against natural calamities, pests, and post-harvest risks for notified crops.",
+      "eligibility": "Farmers cultivating notified crops in notified taluk/hobli insurance units before seasonal cut-off dates.",
+      "documents": ["Aadhaar Card", "Land Record / RTC", "Sowing Confirmation", "Bank Account Details"],
+      "howToApply": "Enrol via the official PMFBY portal, cooperative/bank branch, or CSC before the Kharif/Rabi cut-off date.",
       "officialUrl": "https://pmfby.gov.in/",
-      "lastVerified": "2026-12-01"
+      "lastVerified": "Dec 2026 (portal link)"
     },
     {
       "id": "soil_health_card",
-      "dataStatus": "VERIFIED_PORTALS",
+      "dataStatus": "portal_reference",
       "name": "Soil Health Card Scheme",
       "states": ["All India", "Karnataka"],
       "categories": ["small", "marginal", "other"],
-      "benefit": "Lab soil testing for pH, OC, N, P, K and micronutrients with plot-wise fertilizer guidance.",
-      "eligibility": "Farmers submitting soil samples through state agriculture offices, RSKs, or KVK centres.",
-      "documents": ["Aadhaar / Farmer ID", "Survey / Plot Number"],
-      "howToApply": "Submit a soil sample at your nearest Raitha Samparka Kendra (RSK), KVK, or district soil testing lab.",
+      "benefit": "Soil nutrient testing (pH, OC, N, P, K, and micronutrients) with plot-level fertilizer advice.",
+      "eligibility": "All farmers submitting soil samples through state agriculture offices, RSKs, or Krishi Vigyan Kendras.",
+      "documents": ["Farmer ID / Aadhaar", "Survey / Plot Number"],
+      "howToApply": "Submit a representative soil sample at your nearest Raitha Samparka Kendra (RSK) or KVK.",
       "officialUrl": "https://soilhealth.dac.gov.in/",
-      "lastVerified": "2026-12-01"
+      "lastVerified": "Dec 2026 (portal link)"
     },
     {
       "id": "karnataka_raitamitra",
-      "dataStatus": "VERIFIED_PORTALS",
+      "dataStatus": "portal_reference",
       "name": "Karnataka Raita Mitra & Krishi Bhagya Schemes",
       "states": ["Karnataka"],
       "categories": ["small", "marginal", "other"],
-      "benefit": "State assistance on certified seeds, micro-irrigation, and Krishi Bhagya farm ponds as notified by district and season.",
-      "eligibility": "Karnataka farmers registered on the FRUITS portal with an active Farmer ID (FID).",
-      "documents": ["FRUITS Farmer ID (FID)", "RTC / Pahani", "Aadhaar & Bank Passbook"],
-      "howToApply": "Apply through your local Raitha Samparka Kendra (RSK) or check current guidelines on raitamitra.karnataka.gov.in.",
+      "benefit": "State assistance on certified seeds, drip/sprinkler micro-irrigation, farm ponds, and farm machinery.",
+      "eligibility": "Karnataka farmers registered on the FRUITS portal with a valid Farmer ID (FID).",
+      "documents": ["FRUITS Farmer ID (FID)", "RTC / Pahani", "Aadhaar Card", "Bank Passbook"],
+      "howToApply": "Register FRUITS FID and apply through your nearest Raitha Samparka Kendra (RSK) or Raita Mitra portal.",
       "officialUrl": "https://raitamitra.karnataka.gov.in/",
-      "lastVerified": "2026-12-01"
+      "lastVerified": "Dec 2026 (portal link)"
     }
   ]
 }

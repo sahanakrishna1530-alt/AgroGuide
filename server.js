@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { AgroGuideDatabase } from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -49,9 +51,13 @@ export function buildConfig(overrides = {}) {
     cedaApiKey: process.env.CEDA_API_KEY || '',
     cedaBaseUrl: process.env.CEDA_BASE_URL || 'https://api.ceda.ashoka.edu.in/v1',
     adminPasscode: process.env.ADMIN_PASSCODE || '',
+    geminiApiKey: process.env.GEMINI_API_KEY || process.env.AGROGUIDE || '',
     sessionSecret: process.env.SESSION_SECRET || EPHEMERAL_SESSION_SECRET,
     storedPricesPath: path.join(PROJECT_ROOT, 'data', 'stored_mandi_prices.json'),
     adminAuthPath: path.join(PROJECT_ROOT, 'data', '.admin_auth.json'),
+    dbPath: overrides.storedPricesPath
+      ? path.join(path.dirname(overrides.storedPricesPath), '.agroguide.db')
+      : path.join(PROJECT_ROOT, 'data', '.agroguide.db'),
     requestTimeoutMs: Math.round(
       (Number.parseFloat(process.env.REQUEST_TIMEOUT_SECONDS || '8.0') || 8.0) * 1000
     ),
@@ -74,6 +80,7 @@ export function buildConfig(overrides = {}) {
     .trim()
     .replace(/\/+$/, '');
   merged.adminPasscode = String(merged.adminPasscode || '').trim();
+  merged.geminiApiKey = String(merged.geminiApiKey || '').trim();
   return merged;
 }
 
@@ -1103,10 +1110,15 @@ function cedaUnavailable(reason) {
   };
 }
 
-export function createApp({ config: configOverrides = {}, fetchImpl = globalThis.fetch } = {}) {
+export function createApp({
+  config: configOverrides = {},
+  fetchImpl = globalThis.fetch,
+  aiClientFactory = null
+} = {}) {
   const config = buildConfig(configOverrides);
   const marketCache = new InMemoryMarketCache();
   const storedStore = new StoredMandiStore(config.storedPricesPath);
+  const farmerDb = new AgroGuideDatabase(config.dbPath, config.sessionSecret);
 
   function cedaHeaders() {
     return {
@@ -1816,21 +1828,89 @@ export function createApp({ config: configOverrides = {}, fetchImpl = globalThis
   const app = express();
 
   app.use((req, res, next) => {
-    const isAdminRoute = req.path.startsWith('/api/admin');
-    if (!isAdminRoute) {
-      res.setHeader('Access-Control-Allow-Origin', config.allowedOrigins);
-      res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    } else {
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-      res.setHeader('Vary', 'Origin');
-    }
+    res.setHeader('Access-Control-Allow-Origin', config.allowedOrigins);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Vary', 'Origin');
     if (req.method === 'OPTIONS') {
       return res.status(204).end();
     }
     return next();
   });
+
+  function parseCookieHeader(rawCookie) {
+    const map = {};
+    if (!rawCookie || typeof rawCookie !== 'string') return map;
+    for (const part of rawCookie.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      try {
+        map[k] = decodeURIComponent(v);
+      } catch {
+        map[k] = v;
+      }
+    }
+    return map;
+  }
+
+  function extractFarmerToken(req) {
+    const authHeader = String(req.headers.authorization || '').trim();
+    const bearer = /^Bearer\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(authHeader);
+    if (bearer) return bearer[1];
+    const cookies = parseCookieHeader(req.headers.cookie);
+    if (cookies.agroguide_session) return cookies.agroguide_session;
+    return '';
+  }
+
+  function setSessionCookie(req, res, token) {
+    const isHttps =
+      req.secure || String(req.headers['x-forwarded-proto'] || '').toLowerCase().includes('https');
+    const parts = [
+      `agroguide_session=${encodeURIComponent(token)}`,
+      'Path=/',
+      'HttpOnly',
+      'Max-Age=604800',
+      isHttps ? 'SameSite=None' : 'SameSite=Lax'
+    ];
+    if (isHttps) parts.push('Secure');
+    res.setHeader('Set-Cookie', parts.join('; '));
+  }
+
+  function clearSessionCookie(req, res) {
+    const isHttps =
+      req.secure || String(req.headers['x-forwarded-proto'] || '').toLowerCase().includes('https');
+    const parts = [
+      'agroguide_session=',
+      'Path=/',
+      'HttpOnly',
+      'Max-Age=0',
+      isHttps ? 'SameSite=None' : 'SameSite=Lax'
+    ];
+    if (isHttps) parts.push('Secure');
+    res.setHeader('Set-Cookie', parts.join('; '));
+  }
+
+  function requireFarmer(req, res, next) {
+    const token = extractFarmerToken(req);
+    const decoded = farmerDb.verifySessionToken(token);
+    if (!decoded) {
+      return res.status(401).json({
+        ok: false,
+        message: 'Please sign in to access your farmer profile and saved chats.'
+      });
+    }
+    const farmer = farmerDb.getFarmerById(decoded.sub);
+    if (!farmer) {
+      return res.status(401).json({
+        ok: false,
+        message: 'Farmer session expired or account not found.'
+      });
+    }
+    req.farmer = farmer;
+    return next();
+  }
 
   function requireAdmin(req, res, next) {
     if (!verifyAdminToken(req.headers.authorization, config.sessionSecret)) {
@@ -1842,11 +1922,214 @@ export function createApp({ config: configOverrides = {}, fetchImpl = globalThis
     return next();
   }
 
+  const GEMINI_MODEL = 'gemini-4-hydrogen';
+
+  function createGeminiClient() {
+    if (typeof aiClientFactory === 'function') {
+      return aiClientFactory(config.geminiApiKey);
+    }
+    if (!config.geminiApiKey) return null;
+    return new GoogleGenAI({
+      apiKey: config.geminiApiKey,
+      httpOptions: {
+        timeout: 25000,
+        headers: { 'User-Agent': 'aistudio-build' }
+      }
+    });
+  }
+
+  function parseRetryDelaySeconds(rawDelay) {
+    if (typeof rawDelay === 'number' && Number.isFinite(rawDelay)) {
+      return Math.max(1, Math.ceil(rawDelay));
+    }
+    const str = String(rawDelay || '').trim();
+    const m = str.match(/^(\d+(?:\.\d+)?)s$/i);
+    if (m) return Math.max(1, Math.ceil(Number.parseFloat(m[1])));
+    return null;
+  }
+
+  function extractGoogleRpcErrorDetails(err, rawMsg) {
+    const out = {
+      rpcStatus: '',
+      rpcMessage: '',
+      reason: '',
+      domain: '',
+      quotaMetrics: [],
+      quotaIds: [],
+      quotaDimensions: [],
+      retryAfterSeconds: null
+    };
+
+    let parsed = null;
+    if (err && typeof err.error === 'object') {
+      parsed = err;
+    } else if (rawMsg && rawMsg.trim().startsWith('{')) {
+      try {
+        parsed = JSON.parse(rawMsg);
+      } catch {
+        parsed = null;
+      }
+    }
+
+    const body = parsed && parsed.error ? parsed.error : parsed;
+    if (body && typeof body === 'object') {
+      out.rpcStatus = String(body.status || '');
+      out.rpcMessage = String(body.message || '').replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED]');
+      const details = Array.isArray(body.details) ? body.details : [];
+      for (const d of details) {
+        if (!d || typeof d !== 'object') continue;
+        const typeStr = String(d['@type'] || '');
+        if (typeStr.includes('ErrorInfo')) {
+          if (d.reason) out.reason = String(d.reason);
+          if (d.domain) out.domain = String(d.domain);
+        } else if (typeStr.includes('RetryInfo') && d.retryDelay) {
+          const sec = parseRetryDelaySeconds(d.retryDelay);
+          if (sec) out.retryAfterSeconds = sec;
+        } else if (typeStr.includes('QuotaFailure') && Array.isArray(d.violations)) {
+          for (const v of d.violations) {
+            if (!v || typeof v !== 'object') continue;
+            if (v.quotaMetric) out.quotaMetrics.push(String(v.quotaMetric));
+            if (v.quotaId) out.quotaIds.push(String(v.quotaId));
+            if (v.quotaDimensions && typeof v.quotaDimensions === 'object') {
+              out.quotaDimensions.push(v.quotaDimensions);
+            }
+          }
+        }
+      }
+    }
+
+    // Also parse textual hints like "Please retry in 38.4s"
+    if (!out.retryAfterSeconds && out.rpcMessage) {
+      const m = out.rpcMessage.match(/retry in\s+(\d+(?:\.\d+)?)\s*s/i);
+      if (m) out.retryAfterSeconds = Math.max(1, Math.ceil(Number.parseFloat(m[1])));
+    }
+    return out;
+  }
+
+  function inferQuotaReason(rpcInfo, combinedMsg) {
+    const joined = `${rpcInfo.quotaIds.join(' ')} ${rpcInfo.quotaMetrics.join(' ')} ${rpcInfo.rpcMessage} ${combinedMsg}`.toLowerCase();
+    if (/perday|per_day|rpd|requestsperday|tokensperday/.test(joined)) return 'requests_per_day';
+    if (/tokensperminute|tpm|input_token|output_token/.test(joined)) return 'tokens_per_minute';
+    if (/requestsperminute|perminute|rpm/.test(joined)) return 'requests_per_minute';
+    if (/free_tier|billing|spend|tier/.test(joined)) return 'tier_or_billing';
+    return 'rate_limit';
+  }
+
+  function classifyGeminiError(err) {
+    let status = Number(err?.status || err?.statusCode || 0);
+    const errCodeRaw = String(err?.code || err?.cause?.code || '');
+    const rawMsg = String(err?.message || '');
+    if (!status && rawMsg.includes('"code":')) {
+      const m = rawMsg.match(/"code"\s*:\s*(\d{3})/);
+      if (m) status = Number(m[1]);
+    }
+    const rpcInfo = extractGoogleRpcErrorDetails(err, rawMsg);
+    const safeMsg = (rpcInfo.rpcMessage || rawMsg)
+      .replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED]')
+      .slice(0, 600);
+    console.error('[AgroGuide Gemini]', {
+      name: err?.name || 'Error',
+      status,
+      code: errCodeRaw,
+      rpcStatus: rpcInfo.rpcStatus || undefined,
+      reason: rpcInfo.reason || undefined,
+      quotaIds: rpcInfo.quotaIds.length ? rpcInfo.quotaIds : undefined,
+      quotaMetrics: rpcInfo.quotaMetrics.length ? rpcInfo.quotaMetrics : undefined,
+      retryAfterSeconds: rpcInfo.retryAfterSeconds || undefined,
+      message: safeMsg
+    });
+    const combined = `${errCodeRaw} ${rpcInfo.rpcStatus} ${rpcInfo.reason} ${safeMsg}`;
+
+    if (
+      status === 401 ||
+      status === 403 ||
+      (status === 400 && /api[_\s]?key|invalid.*key|permission/i.test(combined)) ||
+      /API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|invalid api key|API key not valid/i.test(combined)
+    ) {
+      return {
+        httpStatus: 502,
+        upstreamStatus: status || 403,
+        errorCode: 'INVALID_API_KEY',
+        retryable: false,
+        message:
+          'The server Gemini API key was rejected or lacks permission. Please verify the secret in Settings > Secrets.'
+      };
+    }
+
+    if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate[\s_-]?limit|too many requests/i.test(combined)) {
+      const quotaReason = inferQuotaReason(rpcInfo, combined);
+      const sec = rpcInfo.retryAfterSeconds;
+      let retryHint = ' Please wait a moment and try again.';
+      if (sec && sec >= 3600) {
+        const hrs = Math.round(sec / 3600);
+        retryHint = ` Daily quota reset is estimated in ~${hrs} hour${hrs > 1 ? 's' : ''}.`;
+      } else if (sec && sec >= 90) {
+        const mins = Math.ceil(sec / 60);
+        retryHint = ` Please wait ~${mins} minutes and retry.`;
+      } else if (sec) {
+        retryHint = ` Please wait ~${sec} seconds and retry.`;
+      }
+      return {
+        httpStatus: 429,
+        upstreamStatus: 429,
+        errorCode: 'QUOTA_EXCEEDED',
+        retryable: false,
+        retryAfterSeconds: sec || null,
+        quotaReason,
+        quotaMetrics: rpcInfo.quotaMetrics,
+        quotaIds: rpcInfo.quotaIds,
+        message: `Gemini AI rate limit or quota has been reached.${retryHint}`
+      };
+    }
+
+    if (status === 404 || /NOT_FOUND|not found|not supported for generateContent/i.test(combined)) {
+      return {
+        httpStatus: 502,
+        upstreamStatus: 404,
+        errorCode: 'MODEL_UNAVAILABLE',
+        retryable: false,
+        message: `The configured Gemini model (${GEMINI_MODEL}) is currently unavailable on the API.`
+      };
+    }
+
+    if (
+      err?.name === 'AbortError' ||
+      /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNRESET|fetch failed|network|socket|timeout/i.test(
+        combined
+      )
+    ) {
+      return {
+        httpStatus: 504,
+        errorCode: 'NETWORK_ERROR',
+        retryable: true,
+        message: 'Network error or timeout while reaching the Gemini AI service. Please try again.'
+      };
+    }
+
+    if (status === 503 || status === 504 || /UNAVAILABLE|DEADLINE_EXCEEDED|overloaded/i.test(combined)) {
+      return {
+        httpStatus: 503,
+        upstreamStatus: status || 503,
+        errorCode: 'SERVICE_BUSY',
+        retryable: true,
+        message: 'The Gemini AI service is temporarily busy. Please try again in a moment.'
+      };
+    }
+
+    return {
+      httpStatus: 502,
+      upstreamStatus: status || null,
+      errorCode: 'UPSTREAM_ERROR',
+      retryable: status >= 500 || status === 0,
+      message: 'The AI assistant could not answer right now. Please try again in a moment.'
+    };
+  }
+
   app.get('/api/health', (req, res) => {
     const storeSummary = storedStore.summary();
     res.json({
       status: 'ok',
-      service: 'AgroGuide Market Data Backend (Node.js)',
+      service: 'AgroGuide Backend (Node.js)',
       timestamp: utcNowIso(),
       cache: {
         has_daily:
@@ -1868,9 +2151,466 @@ export function createApp({ config: configOverrides = {}, fetchImpl = globalThis
         ceda_ashoka: {
           optional: true,
           configured: Boolean(config.cedaApiKey)
+        },
+        gemini_ai: {
+          configured: Boolean(config.geminiApiKey || typeof aiClientFactory === 'function')
         }
       }
     });
+  });
+
+  // Farmer Authentication & Profile Routes
+  app.post('/api/auth/register', express.json({ limit: '32kb' }), (req, res) => {
+    const result = farmerDb.registerFarmer(req.body || {});
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, message: result.message });
+    }
+    setSessionCookie(req, res, result.token);
+    return res.status(201).json({
+      ok: true,
+      token: result.token,
+      farmer: result.farmer
+    });
+  });
+
+  app.post('/api/auth/login', express.json({ limit: '32kb' }), (req, res) => {
+    const result = farmerDb.loginFarmer(req.body || {});
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, message: result.message });
+    }
+    setSessionCookie(req, res, result.token);
+    return res.json({
+      ok: true,
+      token: result.token,
+      farmer: result.farmer
+    });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    clearSessionCookie(req, res);
+    return res.json({ ok: true });
+  });
+
+  app.get('/api/auth/me', requireFarmer, (req, res) => {
+    return res.json({ ok: true, farmer: req.farmer });
+  });
+
+  app.post('/api/auth/change-password', requireFarmer, express.json({ limit: '16kb' }), (req, res) => {
+    const { currentPassword, newPassword, confirmPassword } = req.body || {};
+    const result = farmerDb.changeFarmerPassword(
+      req.farmer.id,
+      currentPassword,
+      newPassword,
+      confirmPassword
+    );
+    return res.status(result.status).json({ ok: result.ok, message: result.message });
+  });
+
+  app.post('/api/auth/forgot-password', express.json({ limit: '16kb' }), (req, res) => {
+    return res.status(501).json({
+      ok: false,
+      configured: false,
+      message:
+        'Automated password reset via SMS/email is not configured on this server. Sign in and use Change Password, or create a new account with your mobile number or email.'
+    });
+  });
+
+  app.get('/api/farmer/profile', requireFarmer, (req, res) => {
+    return res.json({ ok: true, farmer: req.farmer });
+  });
+
+  app.put('/api/farmer/profile', requireFarmer, express.json({ limit: '32kb' }), (req, res) => {
+    const result = farmerDb.updateFarmerProfile(req.farmer.id, req.body || {});
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, message: result.message });
+    }
+    return res.json({ ok: true, farmer: result.farmer });
+  });
+
+  // Multilingual Gemini Farmer Chatbot Routes
+  app.get('/api/chat/status', (req, res) => {
+    return res.json({
+      ok: true,
+      geminiConfigured: Boolean(config.geminiApiKey || typeof aiClientFactory === 'function'),
+      model: GEMINI_MODEL
+    });
+  });
+
+  app.get('/api/chat/conversations', requireFarmer, (req, res) => {
+    const conversations = farmerDb.listConversations(req.farmer.id);
+    return res.json({ ok: true, conversations });
+  });
+
+  app.post('/api/chat/conversations', requireFarmer, express.json({ limit: '16kb' }), (req, res) => {
+    const { language = 'en', title = '', cropId = '' } = req.body || {};
+    const conversation = farmerDb.createConversation(req.farmer.id, { language, title, cropId });
+    return res.status(201).json({ ok: true, conversation });
+  });
+
+  app.get('/api/chat/conversations/:id', requireFarmer, (req, res) => {
+    const conv = farmerDb.getConversationWithMessages(req.farmer.id, req.params.id);
+    if (!conv) {
+      return res.status(404).json({ ok: false, message: 'Conversation not found.' });
+    }
+    return res.json({ ok: true, conversation: conv });
+  });
+
+  app.delete('/api/chat/conversations/:id', requireFarmer, (req, res) => {
+    const deleted = farmerDb.deleteConversation(req.farmer.id, req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ ok: false, message: 'Conversation not found.' });
+    }
+    return res.json({ ok: true });
+  });
+
+  async function requestGeminiReply({ rawMessage, reqLang, context = {}, farmer = null, history = [] }) {
+    const ai = createGeminiClient();
+    if (!ai) {
+      return {
+        ok: false,
+        httpStatus: 503,
+        configured: false,
+        errorCode: 'MISSING_API_KEY',
+        message: 'Gemini AI assistant is unavailable right now because the server API key secret is not configured.'
+      };
+    }
+
+    const langDirective =
+      reqLang === 'kn'
+        ? 'Reply strictly in clear Kannada (ಕನ್ನಡ script) appropriate for farmers in Karnataka.'
+        : reqLang === 'hi'
+        ? 'Reply strictly in simple conversational Hindi (देवनागरी लिपि) appropriate for Indian farmers.'
+        : 'Reply strictly in clear, practical English suited to Indian small and marginal farmers.';
+
+    const farmerContextLines = [
+      farmer && farmer.name ? `Farmer: ${farmer.name}` : '',
+      farmer
+        ? `Location: ${[farmer.village, farmer.taluk, farmer.district, farmer.state].filter(Boolean).join(', ')}`
+        : context.locationLabel
+        ? `Location: ${String(context.locationLabel)}`
+        : '',
+      farmer && farmer.landSizeAcres ? `Land: ${farmer.landSizeAcres} acres` : '',
+      context.soil ? `Soil: ${String(context.soil)}` : '',
+      context.season ? `Season: ${String(context.season)}` : '',
+      context.water ? `Water availability: ${String(context.water)}` : '',
+      context.selectedCrop ? `Active/Recommended Crop: ${String(context.selectedCrop)}` : '',
+      context.weatherSummary ? `Current Weather Context: ${String(context.weatherSummary)}` : ''
+    ].filter(Boolean);
+
+    const systemInstruction = [
+      'You are AgroGuide Assistant, a practical agricultural advisor for Indian small and marginal farmers.',
+      langDirective,
+      'Format answers clearly with short headings, concise bullet points, and under ~220 words unless step-by-step detail is required.',
+      'Be concise, actionable, and honest.',
+      'Never invent daily APMC mandi prices, exact live weather observations not provided in context, guaranteed yields, or specific chemical pesticide brand dosages.',
+      'For suspected plant pests/diseases or chemical sprays, explicitly advise consulting a local Raitha Samparka Kendra (RSK), agriculture officer, or Kisan Call Centre (1800-180-1551).',
+      'Farmer Context:',
+      ...(farmerContextLines.length ? farmerContextLines : ['General Indian farm inquiry'])
+    ].join('\n');
+
+    // Sensible history trimming (at most 8 recent messages and <= 4800 total chars) to protect TPM/TPD quota
+    const candidateHistory = (Array.isArray(history) ? history : [])
+      .filter((m) => m && typeof m.content === 'string' && m.content.trim())
+      .slice(-8);
+    const trimmedReversed = [];
+    let historyCharBudget = 4800;
+    for (let idx = candidateHistory.length - 1; idx >= 0; idx -= 1) {
+      const m = candidateHistory[idx];
+      const clippedText = String(m.content).trim().slice(0, 1200);
+      if (trimmedReversed.length > 0 && historyCharBudget - clippedText.length < 0) break;
+      historyCharBudget -= clippedText.length;
+      trimmedReversed.push({
+        role: m.role === 'assistant' || m.role === 'model' ? 'model' : 'user',
+        parts: [{ text: clippedText }]
+      });
+    }
+    const safeHistory = trimmedReversed.reverse();
+
+    const contents = [
+      ...safeHistory,
+      { role: 'user', parts: [{ text: rawMessage }] }
+    ];
+
+    let replyText = '';
+    let lastClassifiedError = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents,
+          config: {
+            systemInstruction,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }
+          }
+        });
+        replyText = String(response?.text || '').trim();
+        lastClassifiedError = null;
+        break;
+      } catch (err) {
+        lastClassifiedError = classifyGeminiError(err);
+        if (!lastClassifiedError.retryable || attempt === 1) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+      }
+    }
+
+    if (lastClassifiedError) {
+      return {
+        ok: false,
+        httpStatus: lastClassifiedError.httpStatus,
+        configured: true,
+        errorCode: lastClassifiedError.errorCode,
+        upstreamStatus: lastClassifiedError.upstreamStatus || null,
+        retryAfterSeconds: lastClassifiedError.retryAfterSeconds || null,
+        quotaReason: lastClassifiedError.quotaReason || null,
+        quotaMetrics: Array.isArray(lastClassifiedError.quotaMetrics) ? lastClassifiedError.quotaMetrics : [],
+        quotaIds: Array.isArray(lastClassifiedError.quotaIds) ? lastClassifiedError.quotaIds : [],
+        message: lastClassifiedError.message
+      };
+    }
+
+    if (!replyText) {
+      return {
+        ok: false,
+        httpStatus: 502,
+        configured: true,
+        errorCode: 'EMPTY_RESPONSE',
+        message: 'Empty response received from the AI service.'
+      };
+    }
+
+    return { ok: true, replyText };
+  }
+
+  // Optional guest multi-turn endpoint (does not persist history; signed-in farmers use /api/chat/conversations)
+  app.post('/api/chat/ask', express.json({ limit: '32kb' }), async (req, res) => {
+    const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    const reqLang = ['en', 'kn', 'hi'].includes(req.body?.language) ? req.body.language : 'en';
+    const context = req.body?.context && typeof req.body.context === 'object' ? req.body.context : {};
+    const history = Array.isArray(req.body?.history) ? req.body.history : [];
+
+    if (!rawMessage || rawMessage.length > 2000) {
+      return res.status(400).json({ ok: false, message: 'Enter a question between 1 and 2000 characters.' });
+    }
+
+    const result = await requestGeminiReply({
+      rawMessage,
+      reqLang,
+      context,
+      farmer: req.farmer || null,
+      history
+    });
+
+    if (!result.ok) {
+      if (result.retryAfterSeconds) {
+        res.set('Retry-After', String(result.retryAfterSeconds));
+      }
+      return res.status(result.httpStatus).json({
+        ok: false,
+        configured: result.configured,
+        errorCode: result.errorCode,
+        upstreamStatus: result.upstreamStatus || null,
+        retryAfterSeconds: result.retryAfterSeconds || null,
+        quotaReason: result.quotaReason || null,
+        quotaMetrics: result.quotaMetrics || [],
+        quotaIds: result.quotaIds || [],
+        message: result.message
+      });
+    }
+
+    const ts = utcNowIso();
+    return res.status(200).json({
+      ok: true,
+      userMessage: { role: 'user', content: rawMessage, language: reqLang, createdAt: ts },
+      assistantMessage: { role: 'assistant', content: result.replyText, language: reqLang, source: GEMINI_MODEL, createdAt: ts }
+    });
+  });
+
+  app.post('/api/chat/conversations/:id/messages', requireFarmer, express.json({ limit: '32kb' }), async (req, res) => {
+    const conv = farmerDb.getConversationWithMessages(req.farmer.id, req.params.id);
+    if (!conv) {
+      return res.status(404).json({ ok: false, message: 'Conversation not found.' });
+    }
+
+    const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    const reqLang = ['en', 'kn', 'hi'].includes(req.body?.language) ? req.body.language : 'en';
+    const context = req.body?.context && typeof req.body.context === 'object' ? req.body.context : {};
+
+    if (!rawMessage || rawMessage.length > 2000) {
+      return res.status(400).json({ ok: false, message: 'Enter a question between 1 and 2000 characters.' });
+    }
+
+    const result = await requestGeminiReply({
+      rawMessage,
+      reqLang,
+      context,
+      farmer: req.farmer,
+      history: conv.messages
+    });
+
+    if (!result.ok) {
+      if (result.retryAfterSeconds) {
+        res.set('Retry-After', String(result.retryAfterSeconds));
+      }
+      return res.status(result.httpStatus).json({
+        ok: false,
+        configured: result.configured,
+        errorCode: result.errorCode,
+        upstreamStatus: result.upstreamStatus || null,
+        retryAfterSeconds: result.retryAfterSeconds || null,
+        quotaReason: result.quotaReason || null,
+        quotaMetrics: result.quotaMetrics || [],
+        quotaIds: result.quotaIds || [],
+        message: result.message
+      });
+    }
+
+    const nextTitle =
+      conv.messages.length === 0
+        ? rawMessage.replace(/\s+/g, ' ').slice(0, 56) + (rawMessage.length > 56 ? '…' : '')
+        : '';
+
+    const saved = farmerDb.appendConversationTurn(req.farmer.id, conv.id, {
+      userContent: rawMessage,
+      assistantContent: result.replyText,
+      language: reqLang,
+      source: GEMINI_MODEL,
+      nextTitle
+    });
+
+    const updatedConv = farmerDb.getConversationWithMessages(req.farmer.id, conv.id);
+    return res.status(201).json({
+      ok: true,
+      conversation: updatedConv,
+      userMessage: saved.userMessage,
+      assistantMessage: saved.assistantMessage
+    });
+  });
+
+  // Location Hierarchy, Reverse Geocoding & Village Search Routes
+  app.get('/api/locations/hierarchy', (req, res) => {
+    const locFile = path.join(PROJECT_ROOT, 'data', 'locations.json');
+    if (!fs.existsSync(locFile)) {
+      return res.status(404).json({ ok: false, message: 'Location directory not found.' });
+    }
+    try {
+      const payload = JSON.parse(fs.readFileSync(locFile, 'utf-8'));
+      return res.json({ ok: true, ...payload });
+    } catch {
+      return res.status(500).json({ ok: false, message: 'Invalid locations directory.' });
+    }
+  });
+
+  app.get('/api/locations/reverse', async (req, res) => {
+    const lat = Number.parseFloat(String(req.query.lat ?? ''));
+    const lon = Number.parseFloat(String(req.query.lon ?? ''));
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      return res.status(400).json({ ok: false, message: 'Valid lat and lon coordinates are required.' });
+    }
+
+    try {
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+        lat.toFixed(6)
+      )}&lon=${encodeURIComponent(lon.toFixed(6))}&zoom=14&addressdetails=1`;
+      const resp = await fetchImpl(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'AgroGuide-FarmerPlatform/1.0'
+        },
+        signal: AbortSignal.timeout(config.requestTimeoutMs)
+      });
+      if (!resp.ok) {
+        return res.status(502).json({
+          ok: false,
+          message: 'Could not look up district and village name from coordinates.'
+        });
+      }
+      const data = await resp.json();
+      const addr = (data && data.address) || {};
+      const state = String(addr.state || '').trim();
+      const rawDistrict = addr.state_district || addr.district || addr.county || '';
+      const district = String(rawDistrict).replace(/\s+District$/i, '').trim();
+      const taluk = String(addr.subdistrict || addr.county || '').trim();
+      const village = String(
+        addr.village || addr.town || addr.hamlet || addr.suburb || addr.city || ''
+      ).trim();
+
+      if (!state && !district && !village) {
+        return res.status(502).json({
+          ok: false,
+          message: 'Reverse geocoding returned incomplete address details for these coordinates.'
+        });
+      }
+
+      return res.json({
+        ok: true,
+        location: {
+          lat,
+          lon,
+          state,
+          district,
+          taluk: taluk !== district ? taluk : '',
+          village,
+          displayName: data.display_name || ''
+        }
+      });
+    } catch {
+      return res.status(503).json({
+        ok: false,
+        message: 'Reverse geocoding service could not be reached right now.'
+      });
+    }
+  });
+
+  app.get('/api/locations/search', async (req, res) => {
+    const rawQuery = String(req.query.q || '').trim();
+    if (rawQuery.length < 2 || rawQuery.length > 80) {
+      return res.status(400).json({ ok: false, message: 'Enter at least 2 characters to search.' });
+    }
+    const primaryTerm = rawQuery.split(',')[0].trim() || rawQuery;
+    const hintDistrict = String(req.query.district || '').trim().toLowerCase();
+    const hintState = String(req.query.state || '').trim().toLowerCase();
+
+    try {
+      const params = new URLSearchParams({
+        name: primaryTerm,
+        count: '10',
+        countryCode: 'IN',
+        language: 'en'
+      });
+      const resp = await fetchImpl(`https://geocoding-api.open-meteo.com/v1/search?${params.toString()}`, {
+        signal: AbortSignal.timeout(config.requestTimeoutMs)
+      });
+      if (!resp.ok) {
+        return res.status(502).json({ ok: false, message: 'Location search failed upstream.' });
+      }
+      const data = await resp.json();
+      let results = (data.results || []).map((r) => ({
+        name: r.name,
+        admin1: r.admin1 || '',
+        admin2: r.admin2 || '',
+        lat: r.latitude,
+        lon: r.longitude
+      }));
+
+      if (hintState || hintDistrict) {
+        results = results.sort((a, b) => {
+          const scoreItem = (it) => {
+            let s = 0;
+            if (hintDistrict && String(it.admin2 || '').toLowerCase().includes(hintDistrict)) s += 4;
+            if (hintState && String(it.admin1 || '').toLowerCase().includes(hintState)) s += 2;
+            if (String(it.name || '').toLowerCase() === primaryTerm.toLowerCase()) s += 1;
+            return s;
+          };
+          return scoreItem(b) - scoreItem(a);
+        });
+      }
+
+      return res.json({ ok: true, results: results.slice(0, 6) });
+    } catch {
+      return res.status(503).json({ ok: false, message: 'Location search service unreachable.' });
+    }
   });
 
   app.get('/api/admin/status', (req, res) => {
@@ -2260,18 +3000,36 @@ export function createApp({ config: configOverrides = {}, fetchImpl = globalThis
     'package.json',
     'package-lock.json',
     'bun.lock',
-    'server.js'
+    'server.js',
+    'db.js',
+    'metadata.json'
   ]);
 
-  const BLOCKED_DATA_FILES = new Set(['stored_mandi_prices.json']);
+  const BLOCKED_DATA_FILES = new Set(['stored_mandi_prices.json', 'agroguide.db']);
+
+  const SPA_PAGE_ROUTES = new Set([
+    '',
+    'find-crop',
+    'crop-guide',
+    'before-cultivation',
+    'during-cultivation',
+    'before-harvest',
+    'after-harvest',
+    'calendar',
+    'location-weather',
+    'market',
+    'chatbot',
+    'farm',
+    'account'
+  ]);
 
   app.get('/', (req, res) => {
     res.sendFile(path.join(PROJECT_ROOT, 'index.html'));
   });
 
   app.get('*', (req, res) => {
-    const reqPath = req.path.replace(/^\/+/, '');
-    if (!reqPath) {
+    const reqPath = req.path.replace(/^\/+|\/+$/g, '');
+    if (!reqPath || SPA_PAGE_ROUTES.has(reqPath)) {
       return res.sendFile(path.join(PROJECT_ROOT, 'index.html'));
     }
 
@@ -2298,7 +3056,7 @@ export function createApp({ config: configOverrides = {}, fetchImpl = globalThis
     return res.sendFile(resolved);
   });
 
-  return { app, config, marketCache, storedStore };
+  return { app, config, marketCache, storedStore, farmerDb };
 }
 
 const isDirectRun =

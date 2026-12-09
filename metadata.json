@@ -1,0 +1,6 @@
+{
+  "name": "AgroGuide – From Seed to Sale",
+  "description": "Smart crop recommendations and practical farming guidance for small and marginal farmers.",
+  "requestFramePermissions": ["geolocation", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

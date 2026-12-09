@@ -8,10 +8,11 @@
     "dev": "node server.js",
     "start": "node server.js",
     "build": "node --check server.js",
-    "lint": "node --check server.js && node --check market_intel.js && node --check soil_interpreter.js && node --check cultivation_advisor.js && node --check harvest_market_advisor.js && node --check voice_assistant.js && node --check script.js",
+    "lint": "node --check server.js && node --check db.js && node --check market_intel.js && node --check soil_interpreter.js && node --check cultivation_advisor.js && node --check harvest_market_advisor.js && node --check voice_assistant.js && node --check script.js",
     "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
+    "@google/genai": "^3.8.0",
     "express": "^4.21.2"
   }
 }

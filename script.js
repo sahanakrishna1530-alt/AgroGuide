@@ -47,10 +47,12 @@ const ASSUMPTIONS_STORAGE_KEY = 'agroguide_crop_assumptions_v1';
 const DATA_CACHE_PREFIX = 'agroguide_data_';
 const WEATHER_CACHE_KEY = 'agroguide_weather_cache_v1';
 const MARKET_CACHE_KEY = 'agroguide_market_cache_v1';
+const SESSION_TOKEN_KEY = 'agroguide_session_token';
 const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const OPEN_METEO_GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 
 let VERIFIED_DISTRICTS = {};
+let LOCATION_HIERARCHY = null;
 let MARKET_CONFIG = DEFAULT_MARKET_CONFIG;
 let CALENDAR_DATA = null;
 let IRRIGATION_DATA = null;
@@ -58,6 +60,8 @@ let DISEASES_DATA = null;
 let SCHEMES_DATA = null;
 const chartInstances = new Map();
 let activeCropDetailId = null;
+let activeDetailChart = null;
+let currentPageKey = 'home';
 
 function getTodayISO() {
   const now = new Date();
@@ -137,6 +141,37 @@ function writeStorageJSON(key, value) {
   }
 }
 
+function getSessionToken() {
+  try {
+    return window.sessionStorage.getItem(SESSION_TOKEN_KEY) || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+function setSessionToken(token) {
+  try {
+    if (token) {
+      window.sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    }
+  } catch (_) {}
+}
+
+async function apiFetch(url, options = {}) {
+  const token = getSessionToken();
+  const headers = { ...(options.headers || {}) };
+  if (token && !headers.Authorization) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return fetch(url, {
+    credentials: 'same-origin',
+    ...options,
+    headers
+  });
+}
+
 /* ==========================================================================
    2. DATA LOADING & HONEST SOURCE METADATA TRACKING
    ========================================================================== */
@@ -164,11 +199,11 @@ const sourceRegistry = {
   market: {
     statusKey: 'status_unavailable',
     chipKey: 'source_chip_unavailable',
-    sourceName: 'Agmarknet (data.gov.in) & Official CSV',
+    sourceName: 'Agmarknet / CEDA (Part 2 backend pending)',
     sourceUrl: 'https://data.gov.in/',
     reportingDate: '',
     retrievedAt: '',
-    licence: 'Government Open Data Licence (India)'
+    licence: 'Government Open Data Licence (to verify in Part 2)'
   },
   cultivation: {
     statusKey: 'status_sample',
@@ -182,7 +217,7 @@ const sourceRegistry = {
   schemes: {
     statusKey: 'status_sample',
     chipKey: 'source_chip_sample',
-    sourceName: 'data/schemes.json (Official Central & Karnataka Farmer Portals)',
+    sourceName: 'data/schemes.json (Central & Karnataka Farmer Portals — To Verify)',
     sourceUrl: 'https://pmkisan.gov.in/',
     reportingDate: '2026-12-01',
     retrievedAt: '',
@@ -193,7 +228,7 @@ const sourceRegistry = {
 async function loadCropsData() {
   const cacheKey = `${DATA_CACHE_PREFIX}crops_v2`;
   try {
-    const response = await fetch('data/crops.json', { cache: 'no-cache' });
+    const response = await fetch('/data/crops.json', { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     const retrievedAt = new Date().toLocaleString('en-IN', {
@@ -236,7 +271,7 @@ async function loadCropsData() {
 async function loadDistrictsData() {
   const cacheKey = `${DATA_CACHE_PREFIX}districts_v1`;
   try {
-    const response = await fetch('data/districts.json', { cache: 'no-cache' });
+    const response = await fetch('/data/districts.json', { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     writeStorageJSON(cacheKey, payload);
@@ -254,7 +289,7 @@ async function loadDistrictsData() {
 async function loadMarketConfig() {
   const cacheKey = `${DATA_CACHE_PREFIX}market_config_v1`;
   try {
-    const response = await fetch('data/market_config.json', { cache: 'no-cache' });
+    const response = await fetch('/data/market_config.json', { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     writeStorageJSON(cacheKey, payload);
@@ -272,7 +307,7 @@ async function loadMarketConfig() {
 async function loadCalendarData() {
   const cacheKey = `${DATA_CACHE_PREFIX}calendar_v1`;
   try {
-    const response = await fetch('data/calendar.json', { cache: 'no-cache' });
+    const response = await fetch('/data/calendar.json', { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     writeStorageJSON(cacheKey, payload);
@@ -286,7 +321,7 @@ async function loadCalendarData() {
 async function loadIrrigationData() {
   const cacheKey = `${DATA_CACHE_PREFIX}irrigation_v1`;
   try {
-    const response = await fetch('data/irrigation.json', { cache: 'no-cache' });
+    const response = await fetch('/data/irrigation.json', { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     writeStorageJSON(cacheKey, payload);
@@ -300,7 +335,7 @@ async function loadIrrigationData() {
 async function loadDiseasesData() {
   const cacheKey = `${DATA_CACHE_PREFIX}diseases_v1`;
   try {
-    const response = await fetch('data/diseases.json', { cache: 'no-cache' });
+    const response = await fetch('/data/diseases.json', { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     writeStorageJSON(cacheKey, payload);
@@ -314,7 +349,7 @@ async function loadDiseasesData() {
 async function loadSchemesData() {
   const cacheKey = `${DATA_CACHE_PREFIX}schemes_v1`;
   try {
-    const response = await fetch('data/schemes.json', { cache: 'no-cache' });
+    const response = await fetch('/data/schemes.json', { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     writeStorageJSON(cacheKey, payload);
@@ -460,7 +495,10 @@ const appState = {
   lang: 'en',
   state: 'karnataka',
   district: 'Mandya',
+  taluk: 'Mandya',
+  village: 'Mandya',
   customLocation: null,
+  pendingGpsLocation: null,
   landSize: 2,
   soil: 'alluvial',
   season: 'kharif',
@@ -478,20 +516,29 @@ const appState = {
   marketUpdatedAt: '',
   weatherForecast: null,
   weatherMode: 'unavailable', // 'live' | 'cached' | 'unavailable'
+  authFarmer: null,
+  chat: {
+    statusLoaded: false,
+    geminiConfigured: false,
+    conversations: [],
+    activeConvId: null,
+    messages: [],
+    pendingUserMessage: null,
+    lastFailedPrompt: '',
+    lastFailedSpeak: false,
+    drawerOpen: false,
+    loading: false
+  },
   mandiBoard: {
     commodity: 'Ragi',
-    state: 'Karnataka',
     district: 'Mandya',
     market: '',
-    dateFrom: '',
-    dateTo: '',
     records: [],
     historyRecords: [],
     dailyStatus: 'unavailable',
     historyStatus: 'unavailable',
     reportingDate: '',
     isDelayed: false,
-    isOffline: false,
     message: '',
     historyMessage: '',
     loading: false,
@@ -504,10 +551,9 @@ const appState = {
   stage4: {
     qtyQtl: 20,
     priceQtl: '',
-    rateSource: 'entered',
-    transportINR: '',
-    feesINR: '',
-    storageINR: '',
+    transportINR: 0,
+    feesINR: 0,
+    storageINR: 0,
     farmerCategory: 'small'
   }
 };
@@ -533,6 +579,8 @@ function loadSavedProfile() {
 
   if (saved.state && DISTRICTS_BY_STATE[saved.state]) appState.state = saved.state;
   if (typeof saved.district === 'string' && saved.district.trim()) appState.district = saved.district;
+  if (typeof saved.taluk === 'string') appState.taluk = saved.taluk;
+  if (typeof saved.village === 'string') appState.village = saved.village;
   if (
     saved.customLocation &&
     typeof saved.customLocation.lat === 'number' &&
@@ -569,19 +617,9 @@ function loadSavedProfile() {
   if (saved.stage4 && typeof saved.stage4 === 'object') {
     if (Number(saved.stage4.qtyQtl) > 0) appState.stage4.qtyQtl = Number(saved.stage4.qtyQtl);
     if (saved.stage4.priceQtl !== undefined) appState.stage4.priceQtl = saved.stage4.priceQtl;
-    if (typeof saved.stage4.rateSource === 'string') appState.stage4.rateSource = saved.stage4.rateSource;
-    appState.stage4.transportINR =
-      saved.stage4.transportINR !== '' && Number(saved.stage4.transportINR) > 0
-        ? Number(saved.stage4.transportINR)
-        : '';
-    appState.stage4.feesINR =
-      saved.stage4.feesINR !== '' && Number(saved.stage4.feesINR) > 0
-        ? Number(saved.stage4.feesINR)
-        : '';
-    appState.stage4.storageINR =
-      saved.stage4.storageINR !== '' && Number(saved.stage4.storageINR) > 0
-        ? Number(saved.stage4.storageINR)
-        : '';
+    if (Number(saved.stage4.transportINR) >= 0) appState.stage4.transportINR = Number(saved.stage4.transportINR);
+    if (Number(saved.stage4.feesINR) >= 0) appState.stage4.feesINR = Number(saved.stage4.feesINR);
+    if (Number(saved.stage4.storageINR) >= 0) appState.stage4.storageINR = Number(saved.stage4.storageINR);
     if (typeof saved.stage4.farmerCategory === 'string') appState.stage4.farmerCategory = saved.stage4.farmerCategory;
   }
 }
@@ -601,6 +639,8 @@ function saveFarmerProfile() {
   writeStorageJSON(PROFILE_STORAGE_KEY, {
     state: appState.state,
     district: appState.district,
+    taluk: appState.taluk,
+    village: appState.village,
     customLocation: appState.customLocation,
     landSize: appState.landSize,
     soil: appState.soil,
@@ -640,6 +680,13 @@ function getVoiceForSpeechLang(speechLang) {
   }
 }
 
+function syncStopAudioButtons(isSpeakingNow) {
+  ['chat-stop-audio-btn', 'guide-stop-btn'].forEach((id) => {
+    const btn = document.getElementById(id);
+    if (btn) btn.hidden = !isSpeakingNow;
+  });
+}
+
 function stopSpeech() {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
@@ -647,6 +694,7 @@ function stopSpeech() {
     } catch (_) {}
   }
   appState.speakingCropId = null;
+  syncStopAudioButtons(false);
 }
 
 function speakText(text, cardId = null) {
@@ -657,7 +705,6 @@ function speakText(text, cardId = null) {
 
   const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
   const matchedVoice = getVoiceForSpeechLang(speechLang);
-  if (!matchedVoice) return;
 
   const wasSame = cardId && appState.speakingCropId === cardId && window.speechSynthesis.speaking;
   stopSpeech();
@@ -669,15 +716,17 @@ function speakText(text, cardId = null) {
   try {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = speechLang;
-    utterance.voice = matchedVoice;
+    if (matchedVoice) utterance.voice = matchedVoice;
     utterance.rate = 0.95;
 
     if (cardId) {
       appState.speakingCropId = cardId;
       renderResults(appState.recommendations);
     }
+    syncStopAudioButtons(true);
 
     const reset = () => {
+      syncStopAudioButtons(false);
       if (cardId && appState.speakingCropId === cardId) {
         appState.speakingCropId = null;
         renderResults(appState.recommendations);
@@ -689,6 +738,7 @@ function speakText(text, cardId = null) {
     window.speechSynthesis.speak(utterance);
   } catch (_) {
     appState.speakingCropId = null;
+    syncStopAudioButtons(false);
   }
 }
 
@@ -820,38 +870,242 @@ function updateDashboardSummary() {
       dashMarket.textContent = t.dash_market_unavailable;
     }
   }
+
+  renderBeforeCultivationSummaries();
+}
+
+function renderBeforeCultivationSummaries() {
+  const t = getLangPack();
+  if (!t) return;
+  const cropSummaryEl = document.getElementById('before-crop-summary');
+  if (cropSummaryEl) {
+    const soilLabel = (t.soils && t.soils[appState.soil]) || appState.soil;
+    const seasonLabel = (t.seasons && t.seasons[appState.season]) || appState.season;
+    const waterLabel = (t.water_levels && t.water_levels[appState.water]) || String(appState.water);
+    const topRec = appState.recommendations && appState.recommendations[0];
+    const topName = topRec
+      ? (t.crops && t.crops[topRec.crop.id] && t.crops[topRec.crop.id].name) ||
+        (topRec.crop.names && topRec.crop.names.en) ||
+        topRec.crop.id
+      : '—';
+    cropSummaryEl.innerHTML = `
+      <div class="intel-kv-list">
+        <span><strong>${escapeHtml(t.label_soil)}:</strong> ${escapeHtml(soilLabel)} · <strong>${escapeHtml(t.label_season)}:</strong> ${escapeHtml(seasonLabel)}</span>
+        <span><strong>${escapeHtml(t.label_rainfall)}:</strong> ${escapeHtml(formatIndianNumber(appState.rainfall))} ${escapeHtml(t.unit_mm || 'mm')} · <strong>${escapeHtml(t.label_water)}:</strong> ${escapeHtml(waterLabel)}</span>
+        <span><strong>${escapeHtml(t.best_crop_badge)}:</strong> ${escapeHtml(topName)}${topRec ? ` (${topRec.score}%)` : ''}</span>
+      </div>
+    `;
+  }
+
+  const weatherSummaryEl = document.getElementById('before-weather-summary');
+  if (weatherSummaryEl) {
+    const f = appState.weatherForecast;
+    if (f && appState.weatherMode !== 'unavailable') {
+      const adv = evaluateSowingAdvisory(f);
+      weatherSummaryEl.innerHTML = `
+        <div class="intel-kv-list">
+          <span><strong>${escapeHtml(t.weather_location_label)}</strong> ${escapeHtml(f.locationLabel)}</span>
+          <span><strong>${escapeHtml(t.weather_current_temp)}:</strong> ${f.currentTemp !== null ? `${f.currentTemp}°C` : '—'} · <strong>${escapeHtml(t.weather_7day_rain)}:</strong> ${f.totalRain7d} ${escapeHtml(t.unit_mm || 'mm')}</span>
+          <span><strong>${escapeHtml(t.sow_advisory_label)}:</strong> ${escapeHtml(adv.advisoryText)}</span>
+        </div>
+      `;
+    } else {
+      weatherSummaryEl.innerHTML = `<p class="field-hint">${escapeHtml(t.dash_weather_unavailable)}</p>`;
+    }
+  }
 }
 
 /* ==========================================================================
-   7B. PART 3: OPEN-METEO WEATHER & SOWING ADVISOR (NO API KEY IN BROWSER)
+   7B. PART 3: LOCATION HIERARCHY, GPS REVERSE GEOCODE & OPEN-METEO WEATHER
    ========================================================================== */
+async function loadLocationHierarchy() {
+  const cacheKey = `${DATA_CACHE_PREFIX}locations_v1`;
+  try {
+    const resp = await fetch('/api/locations/hierarchy', { cache: 'no-cache' });
+    if (resp.ok) {
+      const payload = await resp.json();
+      if (payload && Array.isArray(payload.states)) {
+        LOCATION_HIERARCHY = payload;
+        writeStorageJSON(cacheKey, payload);
+        return;
+      }
+    }
+  } catch (_) {}
+  try {
+    const resp = await fetch('/data/locations.json', { cache: 'no-cache' });
+    if (resp.ok) {
+      const payload = await resp.json();
+      if (payload && Array.isArray(payload.states)) {
+        LOCATION_HIERARCHY = payload;
+        writeStorageJSON(cacheKey, payload);
+        return;
+      }
+    }
+  } catch (_) {}
+  const cached = readStorageJSON(cacheKey, null);
+  if (cached && Array.isArray(cached.states)) {
+    LOCATION_HIERARCHY = cached;
+  }
+}
+
+function getHierarchyDistrictObj(stateKey, districtName) {
+  if (!LOCATION_HIERARCHY || !Array.isArray(LOCATION_HIERARCHY.states)) return null;
+  const st = LOCATION_HIERARCHY.states.find((s) => s.key === stateKey);
+  if (!st || !Array.isArray(st.districts)) return null;
+  return (
+    st.districts.find((d) => d.name.toLowerCase() === String(districtName || '').toLowerCase()) ||
+    null
+  );
+}
+
+function populateLocationDropdowns() {
+  const t = getLangPack();
+  const stateSel = document.getElementById('loc-state-select');
+  const distSel = document.getElementById('loc-district-select');
+  const talukSel = document.getElementById('loc-taluk-select');
+  const villageSel = document.getElementById('loc-village-select');
+  if (!stateSel || !distSel || !talukSel || !villageSel) return;
+
+  stateSel.value = appState.state;
+  populateDistrictSelectInto(distSel, appState.state, appState.district);
+
+  const distObj = getHierarchyDistrictObj(appState.state, distSel.value);
+  const taluks = distObj && Array.isArray(distObj.taluks) ? distObj.taluks : [];
+
+  talukSel.innerHTML = '';
+  if (taluks.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = distSel.value;
+    opt.textContent = distSel.value || 'Local';
+    talukSel.appendChild(opt);
+  } else {
+    taluks.forEach((tk) => {
+      const opt = document.createElement('option');
+      opt.value = tk.name;
+      opt.textContent = tk.name;
+      talukSel.appendChild(opt);
+    });
+  }
+
+  const matchedTaluk = taluks.find(
+    (tk) => tk.name.toLowerCase() === String(appState.taluk || '').toLowerCase()
+  );
+  if (matchedTaluk) {
+    talukSel.value = matchedTaluk.name;
+  } else if (taluks.length > 0) {
+    talukSel.value = taluks[0].name;
+    appState.taluk = taluks[0].name;
+  } else {
+    appState.taluk = talukSel.value;
+  }
+
+  populateVillageSelectForTaluk();
+
+  const otherOptLabel = (t && t.loc_village_other) || 'Other / Search by village name';
+  const lastOpt = villageSel.querySelector('option[value="__other__"]');
+  if (lastOpt) lastOpt.textContent = otherOptLabel;
+}
+
+function populateVillageSelectForTaluk() {
+  const t = getLangPack();
+  const distSel = document.getElementById('loc-district-select');
+  const talukSel = document.getElementById('loc-taluk-select');
+  const villageSel = document.getElementById('loc-village-select');
+  if (!distSel || !talukSel || !villageSel) return;
+
+  const distObj = getHierarchyDistrictObj(appState.state, distSel.value);
+  const taluks = distObj && Array.isArray(distObj.taluks) ? distObj.taluks : [];
+  const talukObj = taluks.find(
+    (tk) => tk.name.toLowerCase() === String(talukSel.value || '').toLowerCase()
+  );
+  const villages = talukObj && Array.isArray(talukObj.villages) ? talukObj.villages : [];
+
+  villageSel.innerHTML = '';
+  villages.forEach((v) => {
+    const opt = document.createElement('option');
+    opt.value = v;
+    opt.textContent = v;
+    villageSel.appendChild(opt);
+  });
+
+  if (appState.village && appState.village !== '__other__' && !villages.includes(appState.village)) {
+    const customOpt = document.createElement('option');
+    customOpt.value = appState.village;
+    customOpt.textContent = appState.village;
+    villageSel.appendChild(customOpt);
+  }
+
+  const otherOpt = document.createElement('option');
+  otherOpt.value = '__other__';
+  otherOpt.textContent = (t && t.loc_village_other) || 'Other / Search by village name';
+  villageSel.appendChild(otherOpt);
+
+  if (appState.village && Array.from(villageSel.options).some((o) => o.value === appState.village)) {
+    villageSel.value = appState.village;
+  } else if (villages.length > 0) {
+    villageSel.value = villages[0];
+    appState.village = villages[0];
+  } else {
+    villageSel.value = '__other__';
+  }
+}
+
 function resolveActiveLocation() {
-  if (appState.customLocation && typeof appState.customLocation.lat === 'number') {
+  if (
+    appState.customLocation &&
+    typeof appState.customLocation.lat === 'number' &&
+    typeof appState.customLocation.lon === 'number' &&
+    Number.isFinite(appState.customLocation.lat) &&
+    Number.isFinite(appState.customLocation.lon)
+  ) {
     return {
       label: appState.customLocation.label,
       lat: appState.customLocation.lat,
       lon: appState.customLocation.lon,
-      isCustom: true
+      isCustom: true,
+      source: appState.customLocation.source || 'custom',
+      verified: true
+    };
+  }
+
+  const distObj = getHierarchyDistrictObj(appState.state, appState.district);
+  if (distObj && typeof distObj.lat === 'number' && typeof distObj.lon === 'number') {
+    const labelParts = [appState.village, appState.district].filter(Boolean);
+    const uniqueParts = Array.from(new Set(labelParts));
+    return {
+      label: uniqueParts.join(', '),
+      lat: distObj.lat,
+      lon: distObj.lon,
+      isCustom: false,
+      source: 'district_hierarchy',
+      verified: true
     };
   }
 
   const stateList = VERIFIED_DISTRICTS[appState.state] || [];
-  const found = stateList.find((d) => d.name.toLowerCase() === appState.district.toLowerCase());
+  const found = stateList.find((d) => d.name.toLowerCase() === String(appState.district || '').toLowerCase());
   if (found) {
+    const labelParts = [appState.village, found.name].filter(Boolean);
     return {
-      label: `${found.name}`,
+      label: Array.from(new Set(labelParts)).join(', '),
       lat: found.lat,
       lon: found.lon,
-      isCustom: false
+      isCustom: false,
+      source: 'verified_district',
+      verified: true
     };
   }
 
-  // Fallback to Mandya if district not in preset coordinates
+  const unverifiedLabel = [appState.village, appState.district, getStateDisplayName(appState.state)]
+    .filter((p) => p && p !== 'Other')
+    .join(', ');
   return {
-    label: appState.district || 'Mandya',
-    lat: 12.5223,
-    lon: 76.89746,
-    isCustom: false
+    label: unverifiedLabel || appState.district || 'Unverified Location',
+    lat: null,
+    lon: null,
+    isCustom: false,
+    source: 'unverified',
+    verified: false
   };
 }
 
@@ -893,7 +1147,10 @@ function renderWeatherUI() {
   const activeLoc = resolveActiveLocation();
   const locDisplay = document.getElementById('weather-loc-display');
   if (locDisplay) {
-    locDisplay.textContent = `${activeLoc.label} (${activeLoc.lat.toFixed(2)}°N, ${activeLoc.lon.toFixed(2)}°E)`;
+    locDisplay.textContent =
+      activeLoc.lat !== null && activeLoc.lon !== null
+        ? `${activeLoc.label} (${activeLoc.lat.toFixed(2)}°N, ${activeLoc.lon.toFixed(2)}°E)`
+        : activeLoc.label;
   }
 
   const villageInput = document.getElementById('weather-village-input');
@@ -907,20 +1164,24 @@ function renderWeatherUI() {
   const dailyWrap = document.getElementById('weather-daily-wrap');
   const dailyGrid = document.getElementById('weather-daily-grid');
   const weatherListenBtn = document.getElementById('weather-listen-btn');
+  const lastUpdatedEl = document.getElementById('w-last-updated');
 
-  const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
-  const hasVoice = Boolean(getVoiceForSpeechLang(speechLang));
+  const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   const forecast = appState.weatherForecast;
   if (!forecast || appState.weatherMode === 'unavailable') {
     if (noticeEl) {
-      noticeEl.textContent = t.weather_fetch_error;
+      noticeEl.textContent =
+        activeLoc.lat === null || activeLoc.lon === null
+          ? t.weather_loc_unverified || t.weather_fetch_error
+          : t.weather_fetch_error;
       noticeEl.hidden = false;
     }
     if (metricsEl) metricsEl.hidden = true;
     if (advisoryEl) advisoryEl.hidden = true;
     if (dailyWrap) dailyWrap.hidden = true;
     if (weatherListenBtn) weatherListenBtn.hidden = true;
+    if (lastUpdatedEl) lastUpdatedEl.textContent = '—';
     updateSourceChips();
     updateDashboardSummary();
     return;
@@ -935,19 +1196,25 @@ function renderWeatherUI() {
     }
   }
 
+  if (lastUpdatedEl) {
+    lastUpdatedEl.textContent = forecast.retrievedAt || forecast.reportingDate || '—';
+  }
   if (metricsEl) metricsEl.hidden = false;
   if (advisoryEl) advisoryEl.hidden = false;
   if (dailyWrap) dailyWrap.hidden = false;
-  if (weatherListenBtn) weatherListenBtn.hidden = !hasVoice;
+  if (weatherListenBtn) weatherListenBtn.hidden = !synthSupported;
 
-  document.getElementById('w-current-temp').textContent =
-    forecast.currentTemp !== null ? `${forecast.currentTemp}°C` : '—';
-  document.getElementById('w-total-rain').textContent = `${forecast.totalRain7d} ${t.unit_mm}`;
-  document.getElementById('w-temp-range').textContent = `${forecast.minTemp7d}° / ${forecast.maxTemp7d}°C`;
-  document.getElementById('w-rain-prob').textContent =
-    forecast.maxRainProb !== null ? `${forecast.maxRainProb}%` : '—';
-  document.getElementById('w-forecast-period').textContent =
-    `${forecast.periodStart} → ${forecast.periodEnd}`;
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  setText('w-current-temp', forecast.currentTemp !== null ? `${forecast.currentTemp}°C` : '—');
+  setText('w-humidity', forecast.humidity !== null && forecast.humidity !== undefined ? `${forecast.humidity}%` : '—');
+  setText('w-wind', forecast.windSpeed !== null && forecast.windSpeed !== undefined ? `${forecast.windSpeed} km/h` : '—');
+  setText('w-total-rain', `${forecast.totalRain7d} ${t.unit_mm}`);
+  setText('w-temp-range', `${forecast.minTemp7d}° / ${forecast.maxTemp7d}°C`);
+  setText('w-rain-prob', forecast.maxRainProb !== null ? `${forecast.maxRainProb}%` : '—');
+  setText('w-forecast-period', `${forecast.periodStart} → ${forecast.periodEnd}`);
 
   const adv = evaluateSowingAdvisory(forecast);
   const badge = document.getElementById('sow-badge');
@@ -955,10 +1222,9 @@ function renderWeatherUI() {
     badge.textContent = adv.advisoryText;
     badge.className = `sow-badge ${adv.shouldWait ? 'is-wait' : 'is-sow'}`;
   }
-  document.getElementById('sow-reason').textContent = adv.reasonText;
-  document.getElementById('sow-warning').textContent =
-    adv.warnings.length > 0 ? adv.warnings.join(' • ') : t.warn_none;
-  document.getElementById('sow-limitation').textContent = adv.limitationText;
+  setText('sow-reason', adv.reasonText);
+  setText('sow-warning', adv.warnings.length > 0 ? adv.warnings.join(' • ') : t.warn_none);
+  setText('sow-limitation', adv.limitationText);
 
   if (dailyGrid) {
     dailyGrid.innerHTML = '';
@@ -985,10 +1251,26 @@ function renderWeatherUI() {
 
 async function fetchWeatherForecast() {
   const loc = resolveActiveLocation();
+  if (loc.lat === null || loc.lon === null) {
+    appState.weatherForecast = null;
+    appState.weatherMode = 'unavailable';
+    sourceRegistry.weather = {
+      statusKey: 'status_unavailable',
+      chipKey: 'source_chip_unavailable',
+      sourceName: 'Open-Meteo Weather Forecast API',
+      sourceUrl: 'https://open-meteo.com/',
+      reportingDate: '',
+      retrievedAt: '',
+      licence: 'CC BY 4.0 (Creative Commons Attribution 4.0)'
+    };
+    renderWeatherUI();
+    return;
+  }
+
   const params = new URLSearchParams({
     latitude: String(loc.lat),
     longitude: String(loc.lon),
-    current: 'temperature_2m,precipitation,weather_code',
+    current: 'temperature_2m,relative_humidity_2m,wind_speed_10m,precipitation,weather_code',
     daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max',
     timezone: 'auto',
     forecast_days: '7'
@@ -1034,6 +1316,14 @@ async function fetchWeatherForecast() {
       data.current && data.current.temperature_2m !== undefined
         ? Math.round(Number(data.current.temperature_2m))
         : null;
+    const humidity =
+      data.current && data.current.relative_humidity_2m !== undefined
+        ? Math.round(Number(data.current.relative_humidity_2m))
+        : null;
+    const windSpeed =
+      data.current && data.current.wind_speed_10m !== undefined
+        ? Math.round(Number(data.current.wind_speed_10m))
+        : null;
 
     const retrievedAt = new Date().toLocaleString('en-IN', {
       dateStyle: 'medium',
@@ -1045,6 +1335,8 @@ async function fetchWeatherForecast() {
       lat: loc.lat,
       lon: loc.lon,
       currentTemp,
+      humidity,
+      windSpeed,
       totalRain7d,
       maxDailyRain,
       minTemp7d,
@@ -1073,7 +1365,15 @@ async function fetchWeatherForecast() {
   } catch (_) {
     if (timeoutId) window.clearTimeout(timeoutId);
     const cached = readStorageJSON(WEATHER_CACHE_KEY, null);
-    if (cached && Array.isArray(cached.days) && cached.days.length > 0) {
+    const cacheMatchesLocation =
+      cached &&
+      Array.isArray(cached.days) &&
+      cached.days.length > 0 &&
+      cached.locationLabel === loc.label &&
+      Math.abs(Number(cached.lat) - loc.lat) < 0.05 &&
+      Math.abs(Number(cached.lon) - loc.lon) < 0.05;
+
+    if (cacheMatchesLocation) {
       appState.weatherForecast = cached;
       appState.weatherMode = 'cached';
       sourceRegistry.weather = {
@@ -1103,46 +1403,101 @@ async function fetchWeatherForecast() {
   renderWeatherUI();
 }
 
-async function resolveCustomVillage(query) {
+async function resolveCustomVillage(query, options = {}) {
+  const { silentIfDistrictFallback = false } = options;
   const feedbackEl = document.getElementById('weather-loc-feedback');
   const t = getLangPack();
   const trimmed = (query || '').trim();
-  if (!trimmed) return;
+  if (!trimmed) return false;
+
+  const stateDisplay = getStateDisplayName(appState.state);
+  const districtHint = appState.district && appState.district !== 'Other' ? appState.district : '';
 
   try {
-    const params = new URLSearchParams({
-      name: trimmed,
-      count: '5',
-      countryCode: 'IN',
-      language: 'en'
-    });
-    const resp = await fetch(`${OPEN_METEO_GEOCODE_URL}?${params.toString()}`, { cache: 'no-cache' });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const data = await resp.json();
-    const results = data.results || [];
+    let results = [];
+    const apiBase = getMarketApiBase();
+    if (apiBase !== null) {
+      try {
+        const sp = new URLSearchParams({ q: trimmed });
+        if (stateDisplay && appState.state !== 'other') sp.set('state', stateDisplay);
+        if (districtHint) sp.set('district', districtHint);
+        const sResp = await fetch(`/api/locations/search?${sp.toString()}`, {
+          cache: 'no-cache'
+        });
+        if (sResp.ok) {
+          const sJson = await sResp.json();
+          if (sJson && Array.isArray(sJson.results)) {
+            results = sJson.results.map((r) => ({
+              name: r.name,
+              admin1: r.admin1 || '',
+              admin2: r.admin2 || '',
+              latitude: r.lat,
+              longitude: r.lon
+            }));
+          }
+        }
+      } catch (_) {}
+    }
+
     if (!results.length) {
-      if (feedbackEl && t) {
+      const primaryTerm = trimmed.split(',')[0].trim();
+      const params = new URLSearchParams({
+        name: primaryTerm || trimmed,
+        count: '6',
+        countryCode: 'IN',
+        language: 'en'
+      });
+      const resp = await fetch(`${OPEN_METEO_GEOCODE_URL}?${params.toString()}`, { cache: 'no-cache' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      results = data.results || [];
+    }
+
+    if (!results.length) {
+      if (feedbackEl && t && !silentIfDistrictFallback) {
         feedbackEl.textContent = t.location_not_found;
         feedbackEl.hidden = false;
       }
-      return;
+      return false;
     }
 
+    const distLower = districtHint.toLowerCase();
+    const stateLower = stateDisplay && appState.state !== 'other' ? stateDisplay.toLowerCase() : '';
     const picked =
-      results.find((r) => String(r.admin1 || '').toLowerCase().includes('karnataka')) || results[0];
+      (distLower &&
+        results.find(
+          (r) =>
+            String(r.admin2 || '').toLowerCase().includes(distLower) ||
+            String(r.admin1 || '').toLowerCase().includes(distLower)
+        )) ||
+      (stateLower && results.find((r) => String(r.admin1 || '').toLowerCase().includes(stateLower))) ||
+      results[0];
+
+    appState.village = picked.name || trimmed.split(',')[0].trim();
+    if (picked.admin2 && (!appState.district || appState.district === 'Other')) {
+      appState.district = picked.admin2;
+    }
+    const labelParts = [appState.village, picked.admin2 || districtHint || picked.admin1].filter(Boolean);
     appState.customLocation = {
-      label: picked.admin1 ? `${picked.name}, ${picked.admin1}` : picked.name,
-      lat: picked.latitude,
-      lon: picked.longitude
+      label: Array.from(new Set(labelParts)).join(', '),
+      lat: Number(picked.latitude),
+      lon: Number(picked.longitude),
+      source: 'village_search'
     };
+    appState.weatherForecast = null;
+    appState.weatherMode = 'unavailable';
     saveFarmerProfile();
+    syncProfileToServerIfLoggedIn();
+    populateLocationDropdowns();
     if (feedbackEl) feedbackEl.hidden = true;
     await fetchWeatherForecast();
+    return true;
   } catch (_) {
-    if (feedbackEl && t) {
+    if (feedbackEl && t && !silentIfDistrictFallback) {
       feedbackEl.textContent = t.location_not_found;
       feedbackEl.hidden = false;
     }
+    return false;
   }
 }
 
@@ -1193,16 +1548,6 @@ function getCropAssumption(cropId, cropObj) {
 }
 
 function getMarketApiBase() {
-  if (typeof document !== 'undefined') {
-    const metaBase = document.querySelector('meta[name="agroguide-api-base"]');
-    const content = metaBase && metaBase.getAttribute('content');
-    if (content && /^https?:\/\//i.test(content.trim())) {
-      return content.trim().replace(/\/+$/, '');
-    }
-  }
-  if (typeof window !== 'undefined' && typeof window.__AGROGUIDE_API_BASE__ === 'string' && window.__AGROGUIDE_API_BASE__.trim()) {
-    return window.__AGROGUIDE_API_BASE__.trim().replace(/\/+$/, '');
-  }
   if (typeof window === 'undefined' || !window.location) return null;
   if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
     return '';
@@ -1210,35 +1555,10 @@ function getMarketApiBase() {
   return null;
 }
 
-async function fetchMarketJson(url, timeoutMs = 8000) {
-  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const tid = ctrl && typeof window !== 'undefined' ? window.setTimeout(() => ctrl.abort(), timeoutMs) : null;
-  try {
-    const resp = await fetch(url, {
-      cache: 'no-cache',
-      headers: { Accept: 'application/json' },
-      signal: ctrl ? ctrl.signal : undefined
-    });
-    if (tid) window.clearTimeout(tid);
-    const ctype = (resp.headers && resp.headers.get && resp.headers.get('content-type')) || '';
-    if (!ctype.toLowerCase().includes('application/json')) {
-      return { ok: false, status: resp.status, body: null, networkError: true };
-    }
-    const body = await resp.json().catch(() => null);
-    if (!body || typeof body !== 'object') {
-      return { ok: false, status: resp.status, body: null, networkError: true };
-    }
-    return { ok: resp.ok, status: resp.status, body, networkError: false };
-  } catch (_) {
-    if (tid) window.clearTimeout(tid);
-    return { ok: false, status: 0, body: null, networkError: true };
-  }
-}
-
 async function fetchMarketIntelForCrops(cropIds = []) {
   const t = getLangPack();
   const apiBase = getMarketApiBase();
-  const stateName = appState.state === 'other' ? '' : getStateDisplayName(appState.state);
+  const stateName = getStateDisplayName(appState.state);
   const districtName = appState.district === 'Other' ? '' : appState.district;
   const targetCrops = (cropIds || [])
     .map((id) => CROPS.find((c) => c.id === id))
@@ -1246,7 +1566,7 @@ async function fetchMarketIntelForCrops(cropIds = []) {
 
   const localCache = readStorageJSON(MARKET_CACHE_KEY, null);
 
-  if (apiBase === null || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+  if (apiBase === null || typeof navigator !== 'undefined' && !navigator.onLine) {
     applyMarketFallbackCache(localCache);
     renderMarketNotice();
     updateSourceChips();
@@ -1255,8 +1575,19 @@ async function fetchMarketIntelForCrops(cropIds = []) {
     return;
   }
 
-  const healthRes = await fetchMarketJson(`${apiBase}/api/health`, 3500);
-  const health = healthRes.ok ? healthRes.body : null;
+  let health = null;
+  try {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const tid = ctrl ? window.setTimeout(() => ctrl.abort(), 3000) : null;
+    const healthResp = await fetch(`${apiBase}/api/health`, {
+      cache: 'no-cache',
+      signal: ctrl ? ctrl.signal : undefined
+    });
+    if (tid) window.clearTimeout(tid);
+    if (healthResp.ok) health = await healthResp.json();
+  } catch (_) {
+    health = null;
+  }
 
   if (!health) {
     applyMarketFallbackCache(localCache);
@@ -1267,17 +1598,12 @@ async function fetchMarketIntelForCrops(cropIds = []) {
     return;
   }
 
-  const hasStoredOfficial = Boolean(
-    health.stored_official_records && Number(health.stored_official_records.count) > 0
-  );
   const canDaily = Boolean(
-    hasStoredOfficial ||
     (health.providers && health.providers.agmarknet_data_gov_in && health.providers.agmarknet_data_gov_in.configured) ||
     (health.providers && health.providers.ceda_ashoka && health.providers.ceda_ashoka.configured) ||
     (health.cache && health.cache.has_daily)
   );
   const canHistory = Boolean(
-    hasStoredOfficial ||
     (health.providers && health.providers.ceda_ashoka && health.providers.ceda_ashoka.configured) ||
     (health.cache && health.cache.has_history)
   );
@@ -1291,7 +1617,7 @@ async function fetchMarketIntelForCrops(cropIds = []) {
       sourceRegistry.market = {
         statusKey: 'status_unavailable',
         chipKey: 'source_chip_unavailable',
-        sourceName: 'Agmarknet (data.gov.in) & Official CSV',
+        sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka via Node.js backend',
         sourceUrl: 'https://data.gov.in/',
         reportingDate: '',
         retrievedAt: '',
@@ -1318,36 +1644,38 @@ async function fetchMarketIntelForCrops(cropIds = []) {
       const entry = { dailyRecords: [], historyRecords: [], dailyStatus: 'unavailable', historyStatus: 'unavailable' };
 
       if (canDaily) {
-        const qp = new URLSearchParams({ commodity: commodityName, limit: '5' });
-        if (stateName) qp.set('state', stateName);
-        if (districtName) qp.set('district', districtName);
-        const dailyRes = await fetchMarketJson(`${apiBase}/api/markets/prices?${qp.toString()}`);
-        const j = dailyRes.body;
-        if (dailyRes.ok && j) {
-          entry.dailyRecords = Array.isArray(j.records) ? j.records : [];
-          entry.dailyStatus = j.data_status || 'unavailable';
-          if (entry.dailyStatus === 'live') sawLive = true;
-          else if (entry.dailyStatus === 'delayed' || (entry.dailyStatus === 'stored' && j.is_delayed)) sawDelayed = true;
-          else if (entry.dailyStatus === 'historical' || entry.dailyStatus === 'stored') sawHistorical = true;
-          else if (entry.dailyStatus === 'cached') sawCached = true;
-          if (entry.dailyRecords[0] && entry.dailyRecords[0].reporting_date) {
-            latestReportingDate = entry.dailyRecords[0].reporting_date;
+        try {
+          const qp = new URLSearchParams({ commodity: commodityName, state: stateName, limit: '5' });
+          if (districtName) qp.set('district', districtName);
+          const r = await fetch(`${apiBase}/api/markets/prices?${qp.toString()}`, { cache: 'no-cache' });
+          const j = await r.json().catch(() => null);
+          if (r.ok && j) {
+            entry.dailyRecords = Array.isArray(j.records) ? j.records : [];
+            entry.dailyStatus = j.data_status || 'unavailable';
+            if (entry.dailyStatus === 'live') sawLive = true;
+            if (entry.dailyStatus === 'delayed') sawDelayed = true;
+            if (entry.dailyStatus === 'historical') sawHistorical = true;
+            if (entry.dailyStatus === 'cached') sawCached = true;
+            if (entry.dailyRecords[0] && entry.dailyRecords[0].reporting_date) {
+              latestReportingDate = entry.dailyRecords[0].reporting_date;
+            }
           }
-        }
+        } catch (_) {}
       }
 
       if (canHistory) {
-        const hp = new URLSearchParams({ commodity: commodityName });
-        if (stateName) hp.set('state', stateName);
-        if (districtName) hp.set('district', districtName);
-        const histRes = await fetchMarketJson(`${apiBase}/api/markets/prices/history?${hp.toString()}`);
-        const j = histRes.body;
-        if (histRes.ok && j) {
-          entry.historyRecords = Array.isArray(j.records) ? j.records : [];
-          entry.historyStatus = j.data_status || 'unavailable';
-          if (entry.historyStatus === 'historical' || entry.historyStatus === 'stored') sawHistorical = true;
-          if (entry.historyStatus === 'cached') sawCached = true;
-        }
+        try {
+          const hp = new URLSearchParams({ commodity: commodityName, state: stateName });
+          if (districtName) hp.set('district', districtName);
+          const r = await fetch(`${apiBase}/api/markets/prices/history?${hp.toString()}`, { cache: 'no-cache' });
+          const j = await r.json().catch(() => null);
+          if (r.ok && j) {
+            entry.historyRecords = Array.isArray(j.records) ? j.records : [];
+            entry.historyStatus = j.data_status || 'unavailable';
+            if (entry.historyStatus === 'historical') sawHistorical = true;
+            if (entry.historyStatus === 'cached') sawCached = true;
+          }
+        } catch (_) {}
       }
 
       fetchedByCrop[crop.id] = entry;
@@ -1363,44 +1691,44 @@ async function fetchMarketIntelForCrops(cropIds = []) {
     sourceRegistry.market = {
       statusKey: 'status_live',
       chipKey: 'source_chip_market_live',
-      sourceName: 'Agmarknet (data.gov.in) & Official CSV',
+      sourceName: 'Agmarknet (data.gov.in) & CEDA API',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: latestReportingDate,
       retrievedAt,
-      licence: 'Government Open Data License - India (GODL)'
+      licence: 'GODL (Agmarknet) / CEDA Terms'
     };
   } else if (sawDelayed) {
     appState.marketMode = 'delayed';
     sourceRegistry.market = {
       statusKey: 'status_delayed',
       chipKey: 'source_chip_delayed',
-      sourceName: 'Agmarknet / Official Market Report (Delayed)',
+      sourceName: 'Agmarknet / CEDA (Delayed market report)',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: latestReportingDate,
       retrievedAt,
-      licence: 'Government Open Data License - India (GODL)'
+      licence: 'GODL (Agmarknet) / CEDA Terms'
     };
   } else if (sawHistorical) {
     appState.marketMode = 'historical';
     sourceRegistry.market = {
       statusKey: 'status_historical',
       chipKey: 'source_chip_historical',
-      sourceName: 'Agmarknet / Official Historical Market Records',
-      sourceUrl: 'https://data.gov.in/',
+      sourceName: 'Agmarknet / CEDA Historical Market Data',
+      sourceUrl: 'https://ceda.ashoka.edu.in/',
       reportingDate: latestReportingDate || (t && t.status_historical) || 'Historical',
       retrievedAt,
-      licence: 'Government Open Data License - India (GODL)'
+      licence: 'GODL / CEDA Terms'
     };
   } else if (sawCached) {
     appState.marketMode = 'cached';
     sourceRegistry.market = {
       statusKey: 'status_cached',
       chipKey: 'source_chip_cached',
-      sourceName: 'Agmarknet (Server cache)',
+      sourceName: 'Agmarknet / CEDA (Server cache)',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: latestReportingDate,
       retrievedAt,
-      licence: 'Government Open Data License - India (GODL)'
+      licence: 'GODL / CEDA Terms'
     };
   } else if (localCache && localCache.byCrop) {
     applyMarketFallbackCache(localCache);
@@ -1409,7 +1737,7 @@ async function fetchMarketIntelForCrops(cropIds = []) {
     sourceRegistry.market = {
       statusKey: 'status_unavailable',
       chipKey: 'source_chip_unavailable',
-      sourceName: 'Agmarknet (data.gov.in) & Official CSV',
+      sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka via Node.js backend',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: '',
       retrievedAt,
@@ -1439,11 +1767,11 @@ function applyMarketFallbackCache(localCache) {
     sourceRegistry.market = {
       statusKey: 'status_cached',
       chipKey: 'source_chip_cached',
-      sourceName: 'Agmarknet (Saved offline cache)',
+      sourceName: 'Agmarknet / CEDA (Saved offline cache)',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: localCache.reportingDate || '',
       retrievedAt: localCache.retrievedAt || '',
-      licence: 'Government Open Data License - India (GODL)'
+      licence: 'GODL / CEDA Terms'
     };
   } else {
     appState.marketDataByCrop = {};
@@ -1452,7 +1780,7 @@ function applyMarketFallbackCache(localCache) {
     sourceRegistry.market = {
       statusKey: 'status_unavailable',
       chipKey: 'source_chip_unavailable',
-      sourceName: 'Agmarknet (data.gov.in) & Official CSV',
+      sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: '',
       retrievedAt: '',
@@ -1727,29 +2055,48 @@ function renderPriceChart(canvasEl, intel, t) {
   chartInstances.set(crop.id, chart);
 }
 
-function populateDistrictSelect(stateKey, selectedDistrict) {
-  const districtSelect = document.getElementById('profile-district');
+function populateDistrictSelectInto(districtSelect, stateKey, selectedDistrict, updateAppState = true) {
   if (!districtSelect) return;
+
+  const hierarchyState =
+    LOCATION_HIERARCHY && Array.isArray(LOCATION_HIERARCHY.states)
+      ? LOCATION_HIERARCHY.states.find((s) => s.key === stateKey)
+      : null;
+  const hierarchyList =
+    hierarchyState && Array.isArray(hierarchyState.districts)
+      ? hierarchyState.districts.map((d) => d.name)
+      : null;
 
   const verifiedList =
     VERIFIED_DISTRICTS[stateKey] && Array.isArray(VERIFIED_DISTRICTS[stateKey])
-      ? [...VERIFIED_DISTRICTS[stateKey].map((d) => d.name), 'Other']
+      ? VERIFIED_DISTRICTS[stateKey].map((d) => d.name)
       : null;
-  const list = verifiedList || DISTRICTS_BY_STATE[stateKey] || DISTRICTS_BY_STATE.other;
+
+  const fallbackList = DISTRICTS_BY_STATE[stateKey] || DISTRICTS_BY_STATE.other;
+  const merged = Array.from(
+    new Set([...(hierarchyList || []), ...(verifiedList || []), ...fallbackList.filter((x) => x !== 'Other')])
+  );
+  if (stateKey !== 'other') merged.push('Other');
+
   districtSelect.innerHTML = '';
-  list.forEach((dist) => {
+  merged.forEach((dist) => {
     const opt = document.createElement('option');
     opt.value = dist;
     opt.textContent = dist;
     districtSelect.appendChild(opt);
   });
 
-  if (list.includes(selectedDistrict)) {
+  if (merged.includes(selectedDistrict)) {
     districtSelect.value = selectedDistrict;
   } else {
-    districtSelect.value = list[0];
-    appState.district = list[0];
+    districtSelect.value = merged[0];
+    if (updateAppState) appState.district = merged[0];
   }
+}
+
+function populateDistrictSelect(stateKey, selectedDistrict) {
+  const districtSelect = document.getElementById('profile-district');
+  populateDistrictSelectInto(districtSelect, stateKey, selectedDistrict, true);
 }
 
 function syncLandSizeUI() {
@@ -1868,65 +2215,102 @@ function getRankExplanationText(recommendations, index, t) {
   return formatTemplate(t.rank_below_closer_water, { other: prevName });
 }
 
-function buildConciseReasons(crop, input, metrics, t) {
-  const bullets = [];
-  const soilLabel = (t.soils && t.soils[input.soil]) || input.soil;
-  const seasonLabel = (t.seasons && t.seasons[input.season]) || input.season;
-  const userWaterLabel = (t.water_levels && t.water_levels[input.water]) || String(input.water);
+function buildConciseBestReasons(item, t) {
+  const reasons = [];
+  const { crop, metrics, harvestInfo, harvestEstimate } = item;
+  const soilLabel = (t.soils && t.soils[appState.soil]) || appState.soil;
+  const seasonLabel = (t.seasons && t.seasons[appState.season]) || appState.season;
+  const waterLabel = (t.water_levels && t.water_levels[appState.water]) || String(appState.water);
   const unit = t.unit_mm || 'mm';
-  const { min, max } = crop.rainfallRange;
 
   if (metrics && metrics.soilExact) {
-    bullets.push(formatTemplate(t.result_reason_soil_fit, { soil: soilLabel }));
+    reasons.push(formatTemplate(t.reason_soil_exact, { soil: soilLabel }));
   } else {
-    const prefSoils = crop.suitableSoils
+    const pref = crop.suitableSoils
       .slice(0, 2)
-      .map((sId) => (t.soils && t.soils[sId]) || sId)
-      .join(t.reason_or || ' / ');
-    bullets.push(formatTemplate(t.result_reason_soil_alt, { soils: prefSoils }));
+      .map((s) => (t.soils && t.soils[s]) || s)
+      .join(' / ');
+    reasons.push(formatTemplate(t.reason_soil_other, { soils: pref }));
   }
 
   if (metrics && metrics.seasonExact) {
-    bullets.push(formatTemplate(t.result_reason_season_fit, { season: seasonLabel }));
-  } else {
-    const typSeasons = crop.seasons
-      .map((seId) => (t.seasons && t.seasons[seId]) || seId)
-      .join(t.reason_slash || ' / ');
-    bullets.push(formatTemplate(t.result_reason_season_alt, { seasons: typSeasons }));
-  }
-
-  if (metrics && metrics.rainfallDistance === 0) {
-    bullets.push(
-      formatTemplate(t.result_reason_rain_fit, {
-        rainfall: formatIndianNumber(input.rainfall),
-        min,
-        max,
-        unit
-      })
+    reasons.push(
+      `${formatTemplate(t.reason_season_exact, { season: seasonLabel })} · ${formatTemplate(
+        t.reason_water_exact,
+        { water: waterLabel }
+      )}`
     );
-  } else if (input.rainfall < min) {
-    bullets.push(
-      formatTemplate(t.result_reason_rain_low, {
-        rainfall: formatIndianNumber(input.rainfall),
-        min,
-        max,
-        unit
-      })
-    );
-  } else if (metrics && metrics.waterDiff === 0) {
-    bullets.push(formatTemplate(t.result_reason_water_fit, { water: userWaterLabel }));
   } else {
-    bullets.push(
-      formatTemplate(t.result_reason_rain_high, {
-        rainfall: formatIndianNumber(input.rainfall),
-        min,
-        max,
+    reasons.push(
+      formatTemplate(t.reason_rain_ideal, {
+        rainfall: appState.rainfall,
+        min: crop.rainfallRange.min,
+        max: crop.rainfallRange.max,
         unit
       })
     );
   }
 
-  return bullets.slice(0, 3);
+  if (harvestEstimate && harvestEstimate.available) {
+    reasons.push(
+      `${t.label_harvest_estimate} ${formatINR(harvestEstimate.expected)}/qtl (${
+        harvestInfo ? formatHarvestMonthLabel(harvestInfo.harvestYear, harvestInfo.harvestMonth, appState.lang) : '—'
+      })`
+    );
+  } else if (crop.mspINR && crop.mspINR.value) {
+    reasons.push(`${t.label_verified_msp} ${formatINR(crop.mspINR.value)}/qtl (${crop.mspINR.year})`);
+  } else if (metrics && metrics.rainfallDistance === 0) {
+    reasons.push(
+      formatTemplate(t.reason_rain_ideal, {
+        rainfall: appState.rainfall,
+        min: crop.rainfallRange.min,
+        max: crop.rainfallRange.max,
+        unit
+      })
+    );
+  }
+
+  return reasons.slice(0, 3);
+}
+
+function buildCropSpeechPayload(item, t) {
+  const { crop, score, reason, harvestInfo, dailyRecords, riskInfo } = item;
+  const cropInfo = (t.crops && t.crops[crop.id]) || {
+    name: (crop.names && crop.names[appState.lang]) || (crop.names && crop.names.en) || crop.id,
+    duration: crop.duration,
+    tip: ''
+  };
+  const latestRec = dailyRecords && dailyRecords[0];
+  const modalText = latestRec ? `${formatINR(latestRec.modal_price)}/qtl` : t.status_unavailable;
+  const harvestMonthLabel = harvestInfo
+    ? formatHarvestMonthLabel(harvestInfo.harvestYear, harvestInfo.harvestMonth, appState.lang)
+    : '—';
+
+  let riskBadgeText = t.risk_insufficient;
+  if (riskInfo && riskInfo.level === 'low') {
+    riskBadgeText = formatTemplate(t.risk_low, { cv: riskInfo.cvPercent });
+  } else if (riskInfo && riskInfo.level === 'medium') {
+    riskBadgeText = formatTemplate(t.risk_medium, { cv: riskInfo.cvPercent });
+  } else if (riskInfo && riskInfo.level === 'high') {
+    riskBadgeText = formatTemplate(t.risk_high, { cv: riskInfo.cvPercent });
+  }
+
+  const profitSpeech =
+    item.profit && item.profit.complete
+      ? `${formatTemplate(t.label_total_profit, { acres: appState.landSize })}: ${formatINR(item.profit.totalProfit)}.`
+      : '';
+
+  return formatTemplate(t.speech_market_tpl || t.speech_template, {
+    crop: cropInfo.name,
+    score,
+    harvest: harvestMonthLabel,
+    modal: modalText,
+    risk: riskBadgeText,
+    profit: profitSpeech,
+    reason,
+    duration: cropInfo.duration,
+    tip: cropInfo.tip
+  });
 }
 
 function renderResults(recommendations) {
@@ -1951,13 +2335,16 @@ function renderResults(recommendations) {
   const matchedVoice = getVoiceForSpeechLang(speechLang);
   const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const voicesLoaded = synthSupported && window.speechSynthesis.getVoices().length > 0;
-  const showListenBtn = Boolean(matchedVoice);
+  const showListenBtn = synthSupported;
 
   if (profileListenBtn) profileListenBtn.hidden = !showListenBtn;
   if (dashListenBtn) dashListenBtn.hidden = !showListenBtn;
 
   if (voiceNote) {
-    if (!synthSupported || (voicesLoaded && !matchedVoice)) {
+    if (!synthSupported) {
+      voiceNote.textContent = t.voice_unavailable;
+      voiceNote.hidden = false;
+    } else if (voicesLoaded && !matchedVoice) {
       voiceNote.textContent = t.voice_unavailable;
       voiceNote.hidden = false;
     } else {
@@ -1988,248 +2375,37 @@ function renderResults(recommendations) {
       summary.textContent = shcText ? `${baseSummary} ${shcText}` : baseSummary;
     }
 
-    const minChartMonths =
-      (MARKET_CONFIG.forecastMethod && MARKET_CONFIG.forecastMethod.minHistoryMonthsForChart) || 3;
-
-    recommendations.forEach((item, index) => {
-      const {
-        crop,
-        score,
-        breakdown,
-        reason,
-        metrics,
-        harvestInfo,
-        dailyRecords,
-        histSummary,
-        harvestEstimate,
-        riskInfo,
-        backtestInfo,
-        assumption,
-        profit,
-        confidenceInfo
-      } = item;
+    const bestItem = recommendations[0];
+    const renderCropCard = (item, index) => {
+      const { crop, score, harvestInfo, assumption } = item;
       const cropInfo = (t.crops && t.crops[crop.id]) || {
         name: (crop.names && crop.names[appState.lang]) || (crop.names && crop.names.en) || crop.id,
         duration: crop.duration,
         tip: ''
       };
-      const isBest = index === 0;
       const isSpeaking = appState.speakingCropId === crop.id;
-
-      const card = document.createElement('article');
-      card.className = isBest
-        ? 'card result-card is-best-match'
-        : 'card result-card is-secondary-match';
-      card.setAttribute('role', 'listitem');
-
-      const rankText = isBest ? t.rank_best : formatTemplate(t.rank_other, { rank: index + 1 });
       const matchText = formatTemplate(t.match_suffix, { score });
-      const waterLabel = (t.water_levels && t.water_levels[crop.waterNeed]) || String(crop.waterNeed);
-      const conciseReasons = buildConciseReasons(crop, appState, metrics, t);
       const harvestMonthLabel = harvestInfo
         ? formatHarvestMonthLabel(harvestInfo.harvestYear, harvestInfo.harvestMonth, appState.lang)
         : '—';
+      const waterLabel = (t.water_levels && t.water_levels[crop.waterNeed]) || String(crop.waterNeed);
 
-      const latestRec = dailyRecords && dailyRecords[0];
-      const recStatus = latestRec
-        ? latestRec.is_delayed || latestRec.data_status === 'delayed'
-          ? 'delayed'
-          : latestRec.data_status === 'stored'
-          ? 'historical'
-          : latestRec.data_status || 'historical'
-        : 'unavailable';
-      const dailyStatusKey = latestRec ? `status_${recStatus}` : 'status_unavailable';
-      const dailyStatusClass = latestRec ? `is-${recStatus}` : '';
-      const mspInfo = crop.mspINR;
-      const mspText =
-        mspInfo && mspInfo.value
-          ? `${formatINR(mspInfo.value)}/qtl (${mspInfo.year})`
-          : t.msp_none_crop;
+      const card = document.createElement('article');
+      card.setAttribute('role', 'listitem');
 
-      let riskBadgeText = t.risk_insufficient;
-      let riskBadgeClass = 'is-insufficient';
-      if (riskInfo && riskInfo.level === 'low') {
-        riskBadgeText = formatTemplate(t.risk_low, { cv: riskInfo.cvPercent });
-        riskBadgeClass = 'is-low';
-      } else if (riskInfo && riskInfo.level === 'medium') {
-        riskBadgeText = formatTemplate(t.risk_medium, { cv: riskInfo.cvPercent });
-        riskBadgeClass = 'is-medium';
-      } else if (riskInfo && riskInfo.level === 'high') {
-        riskBadgeText = formatTemplate(t.risk_high, { cv: riskInfo.cvPercent });
-        riskBadgeClass = 'is-high';
-      }
+      if (index === 0) {
+        const reasons = buildConciseBestReasons(item, t);
+        const yieldEstLine =
+          assumption && assumption.yieldPerAcre
+            ? `${assumption.yieldPerAcre} qtl/ac`
+            : crop.mspINR && crop.mspINR.value
+            ? `${formatINR(crop.mspINR.value)}/qtl (MSP)`
+            : '—';
 
-      const backtestText =
-        backtestInfo && backtestInfo.available
-          ? formatTemplate(t.backtest_result_tpl, {
-              err: backtestInfo.meanAbsErrorPct,
-              years: backtestInfo.testedYears
-            })
-          : t.backtest_insufficient;
-
-      let estimateHTML = `<p class="field-hint">${escapeHtml(t.estimate_insufficient)}</p>`;
-      if (harvestEstimate && harvestEstimate.available) {
-        const methodTextKey =
-          harvestEstimate.methodKey === 'method_harvest_yoy'
-            ? 'estimate_method_yoy'
-            : harvestEstimate.methodKey === 'method_harvest_recent'
-            ? 'estimate_method_recent'
-            : 'estimate_method_mean';
-        estimateHTML = `
-          <div><strong>${escapeHtml(t.label_harvest_estimate)}</strong></div>
-          <div class="intel-price-big">${escapeHtml(formatTemplate(t.estimate_range_tpl, {
-            low: formatINR(harvestEstimate.low),
-            expected: formatINR(harvestEstimate.expected),
-            high: formatINR(harvestEstimate.high)
-          }))}</div>
-          <div class="field-hint">${escapeHtml(formatTemplate(t[methodTextKey], {
-            period: harvestEstimate.periodLabel
-          }))}</div>
-        `;
-      }
-
-      const showChart =
-        typeof window !== 'undefined' &&
-        typeof window.Chart === 'function' &&
-        histSummary &&
-        histSummary.hasData &&
-        histSummary.months.length >= minChartMonths;
-
-      const assumptionBadge =
-        assumption.isYieldEdited || assumption.isCostEdited
-          ? `<span class="status-tag is-verified">${escapeHtml(t.badge_farmer_edited)}</span>`
-          : `<span class="status-tag is-unverified">${escapeHtml(t.badge_unverified_assumption)}</span>`;
-
-      const risksList = (confidenceInfo && confidenceInfo.risks) || [];
-      const topWarningLines = risksList.slice(0, 2).map((r) => formatRiskLine(r, t)).filter(Boolean);
-      const warningStripHtml =
-        topWarningLines.length > 0
-          ? `<div class="result-warning-strip" role="note">
-               <strong>${escapeHtml(t.risk_heading || 'Key checks')}</strong>
-               ${topWarningLines.map((line) => `<span>• ${escapeHtml(line)}</span>`).join('')}
-             </div>`
-          : '';
-
-      const breakdownLine = formatTemplate(t.breakdown_tpl, {
-        soil: breakdown.soilScore,
-        season: breakdown.seasonScore,
-        rain: breakdown.rainfallScore,
-        water: breakdown.waterScore
-      });
-
-      const expandableIntelHtml = `
-        <details class="result-expand-details">
-          <summary class="result-expand-summary">${escapeHtml(t.result_quick_intel_toggle)}</summary>
-          <div class="result-expand-body">
-            ${warningStripHtml}
-            <div class="intel-block">
-              <div class="intel-kv-list">
-                <span><strong>${escapeHtml(t.label_harvest_month)}</strong> ${escapeHtml(harvestMonthLabel)}</span>
-                <span class="field-hint">${escapeHtml(breakdownLine)}</span>
-              </div>
-            </div>
-
-            <div class="intel-block">
-              <div class="intel-head">
-                <span class="intel-title">${escapeHtml(t.mandi_section_title)}</span>
-                <span class="status-tag ${dailyStatusClass}">${escapeHtml(t[dailyStatusKey] || t.status_unavailable)}</span>
-              </div>
-              <div class="intel-kv-list">
-                ${
-                  latestRec
-                    ? `<span><strong>${escapeHtml(t.label_modal_price)}</strong> ${formatINR(latestRec.modal_price)}/qtl</span>
-                       <span><strong>${escapeHtml(t.label_price_range)}</strong> ${formatINR(latestRec.min_price)} – ${formatINR(latestRec.max_price)}/qtl</span>
-                       <span><strong>${escapeHtml(t.label_mandi_market)}</strong> ${escapeHtml(latestRec.market || '—')}, ${escapeHtml(latestRec.district || '—')}</span>
-                       <span><strong>${escapeHtml(t.label_report_date)}</strong> ${escapeHtml(latestRec.reporting_date || '—')} (${escapeHtml(latestRec.source || 'Agmarknet')})</span>`
-                    : `<span>${escapeHtml(t.status_unavailable)}</span>`
-                }
-                <span><strong>${escapeHtml(t.label_verified_msp)}</strong> ${escapeHtml(mspText)}</span>
-              </div>
-            </div>
-
-            <div class="intel-block">
-              <div class="intel-head">
-                <span class="intel-title">${escapeHtml(t.harvest_history_title)}</span>
-                <span class="risk-badge ${riskBadgeClass}">${escapeHtml(riskBadgeText)}</span>
-              </div>
-              <div class="intel-kv-list">
-                ${
-                  histSummary && histSummary.hasData
-                    ? `<span><strong>${escapeHtml(t.label_hist_avg)}</strong> ${formatINR(histSummary.historicalAverage)}/qtl · <strong>${escapeHtml(t.label_coverage)}</strong> ${escapeHtml(histSummary.firstMonthKey)} → ${escapeHtml(histSummary.lastMonthKey)}</span>
-                       <span><strong>${escapeHtml(t.label_yoy_change)}</strong> ${histSummary.yoyChangePct !== null ? `${histSummary.yoyChangePct > 0 ? '+' : ''}${histSummary.yoyChangePct}%` : '—'} · <strong>${escapeHtml(t.label_recent_trend)}</strong> ${histSummary.recentTrendPct !== null ? `${histSummary.recentTrendPct > 0 ? '+' : ''}${histSummary.recentTrendPct}%` : '—'}</span>`
-                    : ''
-                }
-                ${estimateHTML}
-                ${riskInfo.yearsCount > 0 ? `<span class="field-hint">${escapeHtml(formatTemplate(t.risk_explain_tpl, { years: riskInfo.yearsCount }))}</span>` : ''}
-                <span class="field-hint">${escapeHtml(backtestText)}</span>
-              </div>
-              ${showChart ? `<div class="chart-wrap"><canvas class="price-chart-canvas" aria-label="${escapeHtml(cropInfo.name)} historical price chart"></canvas></div>` : ''}
-            </div>
-
-            <div class="intel-block">
-              <div class="intel-head">
-                <span class="intel-title">${escapeHtml(t.profit_section_title)}</span>
-                ${assumptionBadge}
-              </div>
-              <div class="profit-inputs-grid">
-                <div>
-                  <label class="shc-mini-label">${escapeHtml(t.label_yield_input)}</label>
-                  <input type="number" step="0.5" min="0" class="form-input profit-input" data-assumption-field="yieldPerAcre" data-crop-id="${crop.id}" value="${assumption.yieldPerAcre}" placeholder="e.g. 16" />
-                </div>
-                <div>
-                  <label class="shc-mini-label">${escapeHtml(t.label_cost_input)}</label>
-                  <input type="number" step="500" min="0" class="form-input profit-input" data-assumption-field="costPerAcreINR" data-crop-id="${crop.id}" value="${assumption.costPerAcreINR}" placeholder="e.g. 22000" />
-                </div>
-                ${
-                  harvestEstimate && harvestEstimate.available
-                    ? ''
-                    : `<div class="profit-full-col">
-                         <label class="shc-mini-label">${escapeHtml(t.label_custom_price_input)}</label>
-                         <input type="number" step="50" min="0" class="form-input profit-input" data-assumption-field="customPriceINR" data-crop-id="${crop.id}" value="${assumption.customPriceINR}" placeholder="${mspInfo && mspInfo.value ? mspInfo.value : '3000'}" />
-                       </div>`
-                }
-              </div>
-              <div class="profit-figures">
-                <div>
-                  <span class="shc-mini-label">${escapeHtml(t.label_revenue_acre)}</span>
-                  <strong class="profit-val" data-profit-rev>${profit && profit.complete ? formatINR(profit.revenuePerAcre) : '—'}</strong>
-                </div>
-                <div>
-                  <span class="shc-mini-label">${escapeHtml(t.label_profit_acre)}</span>
-                  <strong class="profit-val" data-profit-acre>${profit && profit.complete ? formatINR(profit.profitPerAcre) : '—'}</strong>
-                </div>
-                <div class="profit-total-box">
-                  <span class="shc-mini-label">${escapeHtml(formatTemplate(t.label_total_profit, { acres: formatIndianNumber(appState.landSize) }))}</span>
-                  <strong class="profit-val" data-profit-total>${profit && profit.complete ? formatINR(profit.totalProfit) : '—'}</strong>
-                </div>
-              </div>
-              <p class="field-hint" data-profit-msg ${profit && profit.complete ? 'hidden' : ''}>${escapeHtml(t.profit_incomplete)}</p>
-              <p class="field-hint">${escapeHtml(t.profit_disclaimer)}</p>
-            </div>
-          </div>
-        </details>
-      `;
-
-      const footerHtml = `
-        <div class="result-footer-row">
-          <button type="button" class="${isBest ? 'btn btn-deep-green' : 'btn btn-outline-dark btn-compact'} crop-guide-btn" data-crop-detail="${crop.id}">
-            ${escapeHtml(t.btn_view_crop_guide || 'View Growing Guide')}
-          </button>
-          ${
-            showListenBtn
-              ? `<button type="button" class="listen-btn${isSpeaking ? ' is-speaking' : ''}" aria-label="${escapeHtml(t.btn_listen)}: ${escapeHtml(cropInfo.name)}">
-                   <span aria-hidden="true">🔊</span>
-                   <span>${escapeHtml(isSpeaking ? t.btn_listening : t.btn_listen)}</span>
-                 </button>`
-              : ''
-          }
-        </div>
-      `;
-
-      if (isBest) {
+        card.className = 'card result-card result-card-best';
         card.innerHTML = `
-          <div class="result-top-row">
-            <span class="rank-pill">${escapeHtml(rankText)}</span>
+          <div class="best-card-top">
+            <span class="rank-pill">${escapeHtml(t.best_crop_badge || t.rank_best)}</span>
             <span class="match-percent">${escapeHtml(matchText)}</span>
           </div>
 
@@ -2249,34 +2425,53 @@ function renderResults(recommendations) {
             <div class="match-bar-fill" style="width: ${score}%;"></div>
           </div>
 
-          <div class="result-reasons-wrap">
-            <strong class="shc-mini-label">${escapeHtml(t.result_reasons_heading)}</strong>
-            <ul class="result-reasons-list">
-              ${conciseReasons.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}
+          <div class="best-reasons-box">
+            <strong>${escapeHtml(t.best_reasons_heading || 'Why this crop fits your land:')}</strong>
+            <ul>
+              ${reasons.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}
             </ul>
           </div>
 
-          <div class="result-spotlight-meta">
-            <div class="result-meta-chip">
-              <strong>${escapeHtml(t.label_duration)}</strong>
-              <span>${escapeHtml(cropInfo.duration)}</span>
+          <div class="best-specs-grid">
+            <div class="best-spec-item">
+              <span>${escapeHtml(t.label_duration)}</span>
+              <strong>${escapeHtml(cropInfo.duration)}</strong>
             </div>
-            <div class="result-meta-chip">
-              <strong>${escapeHtml(t.result_water_label)}</strong>
-              <span>${escapeHtml(waterLabel)}</span>
+            <div class="best-spec-item">
+              <span>${escapeHtml(t.water_req_label || 'Water Requirement:')}</span>
+              <strong>${escapeHtml(waterLabel)}</strong>
+            </div>
+            <div class="best-spec-item">
+              <span>${escapeHtml(t.label_harvest_month)}</span>
+              <strong>${escapeHtml(harvestMonthLabel)}</strong>
+            </div>
+            <div class="best-spec-item">
+              <span>${escapeHtml(t.label_verified_msp)}</span>
+              <strong>${escapeHtml(yieldEstLine)}</strong>
             </div>
           </div>
 
-          <div class="result-tip-banner">
-            <strong>${escapeHtml(t.result_next_step_label || t.label_tip)}</strong> ${escapeHtml(cropInfo.tip)}
-          </div>
+          <p class="crop-reason"><strong>${escapeHtml(t.label_tip)}</strong> ${escapeHtml(cropInfo.tip)}</p>
 
-          ${expandableIntelHtml}
-          ${footerHtml}
+          <div class="result-footer-row">
+            <button type="button" class="btn btn-deep-green crop-guide-btn" data-crop-detail="${crop.id}">
+              ${escapeHtml(t.btn_view_growing_guide || t.btn_view_crop_guide || 'View Growing Guide')}
+            </button>
+            ${
+              showListenBtn
+                ? `<button type="button" class="listen-btn${isSpeaking ? ' is-speaking' : ''}" aria-label="${escapeHtml(t.btn_listen)}: ${escapeHtml(cropInfo.name)}">
+                     <span aria-hidden="true">🔊</span>
+                     <span>${escapeHtml(isSpeaking ? t.btn_listening : t.btn_listen)}</span>
+                   </button>`
+                : ''
+            }
+          </div>
         `;
       } else {
+        const rankText = formatTemplate(t.rank_other, { rank: index + 1 });
+        card.className = 'card result-card result-card-compact';
         card.innerHTML = `
-          <div class="result-top-row">
+          <div class="best-card-top">
             <span class="rank-pill">${escapeHtml(rankText)}</span>
             <span class="match-percent">${escapeHtml(matchText)}</span>
           </div>
@@ -2297,87 +2492,61 @@ function renderResults(recommendations) {
             <div class="match-bar-fill" style="width: ${score}%;"></div>
           </div>
 
-          <ul class="result-reasons-list">
-            ${conciseReasons.slice(0, 2).map((line) => `<li>${escapeHtml(line)}</li>`).join('')}
-          </ul>
-
           <div class="crop-meta">
-            <span><strong>${escapeHtml(t.label_duration)}</strong> ${escapeHtml(cropInfo.duration)} · <strong>${escapeHtml(t.result_water_label)}</strong> ${escapeHtml(waterLabel)}</span>
+            <span><strong>${escapeHtml(t.label_duration)}</strong> ${escapeHtml(cropInfo.duration)} · <strong>${escapeHtml(t.water_req_label || 'Water:')}</strong> ${escapeHtml(waterLabel)}</span>
+            <span><strong>${escapeHtml(t.label_harvest_month)}</strong> ${escapeHtml(harvestMonthLabel)}</span>
           </div>
 
-          ${expandableIntelHtml}
-          ${footerHtml}
-        `;
-      }
+          <p class="crop-reason">${escapeHtml(item.reason)}</p>
 
-      if (showChart) {
-        renderPriceChart(card.querySelector('.price-chart-canvas'), item, t);
+          <div class="result-footer-row">
+            <button type="button" class="btn btn-outline-dark btn-compact crop-guide-btn" data-crop-detail="${crop.id}">
+              ${escapeHtml(t.btn_view_growing_guide || t.btn_view_crop_guide || 'View Growing Guide')}
+            </button>
+            ${
+              showListenBtn
+                ? `<button type="button" class="listen-btn${isSpeaking ? ' is-speaking' : ''}" aria-label="${escapeHtml(t.btn_listen)}: ${escapeHtml(cropInfo.name)}">
+                     <span aria-hidden="true">🔊</span>
+                     <span>${escapeHtml(isSpeaking ? t.btn_listening : t.btn_listen)}</span>
+                   </button>`
+                : ''
+            }
+          </div>
+        `;
       }
 
       const guideBtn = card.querySelector('.crop-guide-btn');
       if (guideBtn) {
         guideBtn.addEventListener('click', () => {
-          openCropDetailDialog(crop.id);
+          navigateTo('/crop-guide', { cropId: crop.id });
         });
       }
-
-      card.querySelectorAll('.profit-input').forEach((inp) => {
-        inp.addEventListener('input', (e) => {
-          const cid = e.target.dataset.cropId;
-          const field = e.target.dataset.assumptionField;
-          if (!appState.cropAssumptions[cid]) appState.cropAssumptions[cid] = {};
-          appState.cropAssumptions[cid][field] = e.target.value;
-          saveCropAssumptions();
-          const refreshed = evaluateCropIntelligence({
-            crop,
-            score,
-            breakdown,
-            reason,
-            metrics: item.metrics,
-            rainfallDistance: item.rainfallDistance,
-            waterDiff: item.waterDiff
-          });
-          updateProfitFiguresInDOM(card, refreshed, t);
-        });
-        inp.addEventListener('change', () => {
-          runRecommendation(false, true);
-        });
-      });
 
       const listenBtn = card.querySelector('.listen-btn');
       if (listenBtn) {
         listenBtn.addEventListener('click', () => {
-          const modalText = latestRec ? `${formatINR(latestRec.modal_price)}/qtl` : t.status_unavailable;
-          const refreshed = evaluateCropIntelligence({
-            crop,
-            score,
-            breakdown,
-            reason,
-            metrics: item.metrics,
-            rainfallDistance: item.rainfallDistance,
-            waterDiff: item.waterDiff
-          });
-          const profitSpeech =
-            refreshed.profit && refreshed.profit.complete
-              ? `${formatTemplate(t.label_total_profit, { acres: appState.landSize })}: ${formatINR(refreshed.profit.totalProfit)}.`
-              : '';
-          const text = formatTemplate(t.speech_market_tpl || t.speech_template, {
-            crop: cropInfo.name,
-            score,
-            harvest: harvestMonthLabel,
-            modal: modalText,
-            risk: riskBadgeText,
-            profit: profitSpeech,
-            reason,
-            duration: cropInfo.duration,
-            tip: cropInfo.tip
-          });
-          speakText(text, crop.id);
+          speakText(buildCropSpeechPayload(item, t), crop.id);
         });
       }
 
-      grid.appendChild(card);
-    });
+      return card;
+    };
+
+    grid.appendChild(renderCropCard(bestItem, 0));
+
+    if (recommendations.length > 1) {
+      const secTitle = document.createElement('h4');
+      secTitle.className = 'subsection-title';
+      secTitle.textContent = t.other_suitable_heading || 'Other Good Options (#2 & #3)';
+      grid.appendChild(secTitle);
+
+      const secGrid = document.createElement('div');
+      secGrid.className = 'results-secondary-grid';
+      recommendations.slice(1).forEach((item, idx) => {
+        secGrid.appendChild(renderCropCard(item, idx + 1));
+      });
+      grid.appendChild(secGrid);
+    }
   }
 
   if (excludedNote) {
@@ -2422,9 +2591,79 @@ function renderCropChips() {
       <span>${escapeHtml(cropInfo.name)}</span>
     `;
     chip.addEventListener('click', () => {
-      openCropDetailDialog(crop.id);
+      navigateTo('/crop-guide', { cropId: crop.id });
     });
     container.appendChild(chip);
+  });
+}
+
+function resolveDefaultGuideCropId() {
+  if (activeCropDetailId && CROPS.some((c) => c.id === activeCropDetailId)) {
+    return activeCropDetailId;
+  }
+  if (appState.stage2.cropId && CROPS.some((c) => c.id === appState.stage2.cropId)) {
+    return appState.stage2.cropId;
+  }
+  const top = appState.recommendations && appState.recommendations[0];
+  if (top && top.crop) return top.crop.id;
+  return (CROPS[0] && CROPS[0].id) || 'ragi';
+}
+
+function populateGuideCropSelect(t, selectedId) {
+  const sel = document.getElementById('guide-crop-select');
+  if (!sel || !CROPS.length) return;
+  sel.innerHTML = '';
+  CROPS.forEach((crop) => {
+    const opt = document.createElement('option');
+    opt.value = crop.id;
+    opt.textContent =
+      (t && t.crops && t.crops[crop.id] && t.crops[crop.id].name) ||
+      (crop.names && crop.names[appState.lang]) ||
+      (crop.names && crop.names.en) ||
+      crop.id;
+    sel.appendChild(opt);
+  });
+  if (selectedId && CROPS.some((c) => c.id === selectedId)) {
+    sel.value = selectedId;
+  }
+}
+
+function renderCropGuidePage(cropIdParam = null) {
+  const t = getLangPack();
+  if (!t || !CROPS.length) return;
+
+  const targetId = cropIdParam && CROPS.some((c) => c.id === cropIdParam)
+    ? cropIdParam
+    : resolveDefaultGuideCropId();
+  const crop = CROPS.find((c) => c.id === targetId) || CROPS[0];
+  if (!crop) return;
+
+  activeCropDetailId = crop.id;
+  populateGuideCropSelect(t, crop.id);
+
+  if (activeDetailChart) {
+    try {
+      activeDetailChart.destroy();
+    } catch (_) {}
+    activeDetailChart = null;
+  }
+
+  const swatchEl = document.getElementById('guide-crop-swatch');
+  const titleEl = document.getElementById('guide-crop-title');
+  const subtitleEl = document.getElementById('guide-crop-subtitle');
+  const bodyEl = document.getElementById('crop-guide-body');
+  const listenBtn = document.getElementById('guide-listen-btn');
+
+  renderCropDetailContent({
+    crop,
+    t,
+    swatchEl,
+    titleEl,
+    subtitleEl,
+    bodyEl,
+    listenBtn,
+    chartCanvasId: 'crop-guide-chart',
+    profitBoxId: 'crop-guide-profit-box'
   });
 }
 
@@ -2434,7 +2673,44 @@ function openCropDetailDialog(cropId) {
   const crop = CROPS.find((c) => c.id === cropId);
   if (!dialog || !t || !crop) return;
 
+  if (activeDetailChart) {
+    try {
+      activeDetailChart.destroy();
+    } catch (_) {}
+    activeDetailChart = null;
+  }
+
   activeCropDetailId = cropId;
+  renderCropDetailContent({
+    crop,
+    t,
+    swatchEl: document.getElementById('crop-detail-swatch'),
+    titleEl: document.getElementById('crop-detail-title'),
+    subtitleEl: document.getElementById('crop-detail-subtitle'),
+    bodyEl: document.getElementById('crop-detail-body'),
+    listenBtn: document.getElementById('crop-detail-listen-btn'),
+    chartCanvasId: 'crop-detail-chart',
+    profitBoxId: 'crop-detail-profit-box'
+  });
+
+  if (typeof dialog.showModal === 'function') {
+    if (!dialog.open) dialog.showModal();
+  } else {
+    dialog.setAttribute('open', '');
+  }
+}
+
+function renderCropDetailContent({
+  crop,
+  t,
+  swatchEl,
+  titleEl,
+  subtitleEl,
+  bodyEl,
+  listenBtn,
+  chartCanvasId,
+  profitBoxId
+}) {
 
   const cropInfo = (t.crops && t.crops[crop.id]) || {
     name: (crop.names && crop.names[appState.lang]) || (crop.names && crop.names.en) || crop.id,
@@ -2443,12 +2719,6 @@ function openCropDetailDialog(cropId) {
   };
   const waterLabel = (t.water_levels && t.water_levels[crop.waterNeed]) || String(crop.waterNeed);
   const rainText = `${crop.rainfallRange.min}–${crop.rainfallRange.max} ${t.unit_mm || 'mm'}`;
-
-  const swatchEl = document.getElementById('crop-detail-swatch');
-  const titleEl = document.getElementById('crop-detail-title');
-  const subtitleEl = document.getElementById('crop-detail-subtitle');
-  const bodyEl = document.getElementById('crop-detail-body');
-  const listenBtn = document.getElementById('crop-detail-listen-btn');
 
   if (swatchEl) swatchEl.style.backgroundColor = crop.colour;
   if (titleEl) titleEl.textContent = cropInfo.name;
@@ -2467,8 +2737,10 @@ function openCropDetailDialog(cropId) {
     water: appState.water
   });
   const intel = evaluateCropIntelligence(scoredRaw);
-  const soilCompat = intel.soilCompat || assessCropSoilCompatibility(crop.id, appState.soilHealthCard, appState.soil);
+  const soilCompat =
+    intel.soilCompat || assessCropSoilCompatibility(crop.id, appState.soilHealthCard, appState.soil);
   const conf = intel.confidenceInfo || {};
+  const { histSummary, harvestEstimate, riskInfo, backtestInfo, assumption, profit } = intel;
 
   const suitableSoilsText = crop.suitableSoils
     .map((s) => (t.soils && t.soils[s]) || s)
@@ -2484,52 +2756,36 @@ function openCropDetailDialog(cropId) {
     (CALENDAR_DATA && CALENDAR_DATA.crops && CALENDAR_DATA.crops[crop.id]) ||
     (CALENDAR_DATA && CALENDAR_DATA.defaultStages) ||
     [];
-  const guidePack =
-    (t.calendar_stage_guides && t.calendar_stage_guides[crop.id]) ||
-    (t.calendar_stage_guides && t.calendar_stage_guides.default) ||
-    {};
   const calendarHtml = calendarStages.length
     ? `<div class="crop-stage-list">${calendarStages
-        .map((st) => {
-          const locStage = guidePack[st.stage] || {};
-          const stageTitle = locStage.title || st.title;
-          return `
+        .map(
+          (st) => `
           <div class="crop-stage-row">
-            <span>${escapeHtml(stageTitle)}</span>
+            <span>${escapeHtml(st.title)}</span>
             <span class="crop-stage-days">${escapeHtml(
               formatTemplate(t.detail_stage_day_tpl, { start: st.startDay, end: st.endDay })
             )}</span>
-          </div>`;
-        })
+          </div>`
+        )
         .join('')}</div>`
     : `<p class="field-hint">${escapeHtml(t.detail_calendar_disclaimer || '')}</p>`;
 
   const irrigCrop = IRRIGATION_DATA && IRRIGATION_DATA.crops && IRRIGATION_DATA.crops[crop.id];
-  const locIrrig = t.irrigation_crops && t.irrigation_crops[crop.id];
   let irrigationHtml = `<p class="field-hint">${escapeHtml(
     formatTemplate(t.detail_irrigation_generic, { water: waterLabel })
   )}</p>`;
-  if (irrigCrop || locIrrig) {
-    const dripLine = irrigCrop
-      ? irrigCrop.dripSuitable
-        ? t.detail_irrigation_drip_yes
-        : t.detail_irrigation_drip_no
-      : '';
-    const stagesObj = (locIrrig && locIrrig.stages) || (irrigCrop && irrigCrop.stages) || {};
-    const stageRows = Object.entries(stagesObj)
+  if (irrigCrop) {
+    const dripLine = irrigCrop.dripSuitable ? t.detail_irrigation_drip_yes : t.detail_irrigation_drip_no;
+    const stageRows = Object.entries(irrigCrop.stages || {})
       .map(([k, desc]) => {
         const sLabel = (t.detail_irrigation_stages && t.detail_irrigation_stages[k]) || k;
         return `<span><strong>${escapeHtml(sLabel)}:</strong> ${escapeHtml(desc)}</span>`;
       })
       .join('');
-    const practicesList =
-      (locIrrig && Array.isArray(locIrrig.practices) && locIrrig.practices) ||
-      (irrigCrop && irrigCrop.waterSavingPractices) ||
-      [];
-    const practices = practicesList.join(' · ');
+    const practices = (irrigCrop.waterSavingPractices || []).join(' · ');
     irrigationHtml = `
       <div class="intel-kv-list">
-        ${dripLine ? `<span><strong>${escapeHtml(dripLine)}</strong></span>` : ''}
+        <span><strong>${escapeHtml(dripLine)}</strong></span>
         ${stageRows}
         ${practices ? `<span><strong>${escapeHtml(t.detail_irrigation_practices_label)}</strong> ${escapeHtml(practices)}</span>` : ''}
       </div>
@@ -2542,6 +2798,64 @@ function openCropDetailDialog(cropId) {
       ? `${formatINR(mspInfo.value)}/qtl (${mspInfo.year})`
       : t.msp_none_crop;
   const latestRec = intel.dailyRecords && intel.dailyRecords[0];
+
+  const minChartMonths =
+    (MARKET_CONFIG.forecastMethod && MARKET_CONFIG.forecastMethod.minHistoryMonthsForChart) || 3;
+  const showChart =
+    typeof window !== 'undefined' &&
+    typeof window.Chart === 'function' &&
+    histSummary &&
+    histSummary.hasData &&
+    histSummary.months.length >= minChartMonths;
+
+  let riskBadgeText = t.risk_insufficient;
+  let riskBadgeClass = 'is-insufficient';
+  if (riskInfo && riskInfo.level === 'low') {
+    riskBadgeText = formatTemplate(t.risk_low, { cv: riskInfo.cvPercent });
+    riskBadgeClass = 'is-low';
+  } else if (riskInfo && riskInfo.level === 'medium') {
+    riskBadgeText = formatTemplate(t.risk_medium, { cv: riskInfo.cvPercent });
+    riskBadgeClass = 'is-medium';
+  } else if (riskInfo && riskInfo.level === 'high') {
+    riskBadgeText = formatTemplate(t.risk_high, { cv: riskInfo.cvPercent });
+    riskBadgeClass = 'is-high';
+  }
+
+  const backtestText =
+    backtestInfo && backtestInfo.available
+      ? formatTemplate(t.backtest_result_tpl, {
+          err: backtestInfo.meanAbsErrorPct,
+          years: backtestInfo.testedYears
+        })
+      : t.backtest_insufficient;
+
+  let estimateHTML = `<p class="field-hint">${escapeHtml(t.estimate_insufficient)}</p>`;
+  if (harvestEstimate && harvestEstimate.available) {
+    const methodTextKey =
+      harvestEstimate.methodKey === 'method_harvest_yoy'
+        ? 'estimate_method_yoy'
+        : harvestEstimate.methodKey === 'method_harvest_recent'
+        ? 'estimate_method_recent'
+        : 'estimate_method_mean';
+    estimateHTML = `
+      <div><strong>${escapeHtml(t.label_harvest_estimate)}</strong></div>
+      <div class="intel-price-big">${escapeHtml(
+        formatTemplate(t.estimate_range_tpl, {
+          low: formatINR(harvestEstimate.low),
+          expected: formatINR(harvestEstimate.expected),
+          high: formatINR(harvestEstimate.high)
+        })
+      )}</div>
+      <div class="field-hint">${escapeHtml(
+        formatTemplate(t[methodTextKey], { period: harvestEstimate.periodLabel })
+      )}</div>
+    `;
+  }
+
+  const assumptionBadge =
+    assumption.isYieldEdited || assumption.isCostEdited
+      ? `<span class="status-tag is-verified">${escapeHtml(t.badge_farmer_edited)}</span>`
+      : `<span class="status-tag is-unverified">${escapeHtml(t.badge_unverified_assumption)}</span>`;
 
   const phStatusMsg =
     (t.detail_ph_status && t.detail_ph_status[soilCompat.phStatus]) || soilCompat.phStatus;
@@ -2556,6 +2870,9 @@ function openCropDetailDialog(cropId) {
   const missingNames = (conf.missingInfo || [])
     .map((code) => (t.missing_items && t.missing_items[code]) || code)
     .join(' · ');
+  const confLevelKey = conf.confidenceLevel || 'basic';
+  const confLevelText =
+    (t.confidence_levels && t.confidence_levels[confLevelKey]) || confLevelKey;
 
   if (bodyEl) {
     bodyEl.innerHTML = `
@@ -2602,12 +2919,75 @@ function openCropDetailDialog(cropId) {
             <span><strong>${escapeHtml(t.label_verified_msp)}</strong> ${escapeHtml(mspText)}</span>
             ${
               latestRec
-                ? `<span><strong>${escapeHtml(t.label_modal_price)}</strong> ${formatINR(latestRec.modal_price)}/qtl (${escapeHtml(latestRec.market || '')}, ${escapeHtml(latestRec.reporting_date || '')})</span>`
+                ? `<span><strong>${escapeHtml(t.label_modal_price)}</strong> ${formatINR(latestRec.modal_price)}/qtl</span>
+                   <span><strong>${escapeHtml(t.label_price_range)}</strong> ${formatINR(latestRec.min_price)} – ${formatINR(latestRec.max_price)}/qtl</span>
+                   <span><strong>${escapeHtml(t.label_mandi_market)}</strong> ${escapeHtml(latestRec.market || '')}, ${escapeHtml(latestRec.district || '')}</span>
+                   <span><strong>${escapeHtml(t.label_report_date)}</strong> ${escapeHtml(latestRec.reporting_date || '')} (${escapeHtml(latestRec.source || 'Agmarknet')})</span>`
                 : `<span><strong>${escapeHtml(t.label_modal_price)}</strong> ${escapeHtml(t.status_unavailable)}</span>`
             }
           </div>
         </section>
       </div>
+
+      <section class="crop-detail-section">
+        <div class="intel-head">
+          <h4>${escapeHtml(t.harvest_history_title)}</h4>
+          <span class="risk-badge ${riskBadgeClass}">${escapeHtml(riskBadgeText)}</span>
+        </div>
+        <div class="intel-kv-list">
+          ${
+            histSummary && histSummary.hasData
+              ? `<span><strong>${escapeHtml(t.label_hist_avg)}</strong> ${formatINR(histSummary.historicalAverage)}/qtl · <strong>${escapeHtml(t.label_coverage)}</strong> ${escapeHtml(histSummary.firstMonthKey)} → ${escapeHtml(histSummary.lastMonthKey)}</span>
+                 <span><strong>${escapeHtml(t.label_yoy_change)}</strong> ${histSummary.yoyChangePct !== null ? `${histSummary.yoyChangePct > 0 ? '+' : ''}${histSummary.yoyChangePct}%` : '—'} · <strong>${escapeHtml(t.label_recent_trend)}</strong> ${histSummary.recentTrendPct !== null ? `${histSummary.recentTrendPct > 0 ? '+' : ''}${histSummary.recentTrendPct}%` : '—'}</span>`
+              : ''
+          }
+          ${estimateHTML}
+          <span class="field-hint">${riskInfo.yearsCount > 0 ? escapeHtml(formatTemplate(t.risk_explain_tpl, { years: riskInfo.yearsCount })) : ''}</span>
+          <span class="field-hint">${escapeHtml(backtestText)}</span>
+        </div>
+        ${showChart ? `<div class="chart-wrap"><canvas id="${escapeHtml(chartCanvasId)}" aria-label="${escapeHtml(cropInfo.name)} historical price chart"></canvas></div>` : ''}
+      </section>
+
+      <section id="${escapeHtml(profitBoxId)}" class="crop-detail-section">
+        <div class="intel-head">
+          <h4>${escapeHtml(t.profit_section_title)}</h4>
+          ${assumptionBadge}
+        </div>
+        <div class="profit-inputs-grid">
+          <div>
+            <label class="shc-mini-label">${escapeHtml(t.label_yield_input)}</label>
+            <input type="number" step="0.5" min="0" class="form-input detail-profit-input" data-assumption-field="yieldPerAcre" data-crop-id="${crop.id}" value="${assumption.yieldPerAcre}" placeholder="e.g. 16" />
+          </div>
+          <div>
+            <label class="shc-mini-label">${escapeHtml(t.label_cost_input)}</label>
+            <input type="number" step="500" min="0" class="form-input detail-profit-input" data-assumption-field="costPerAcreINR" data-crop-id="${crop.id}" value="${assumption.costPerAcreINR}" placeholder="e.g. 22000" />
+          </div>
+          ${
+            harvestEstimate && harvestEstimate.available
+              ? ''
+              : `<div class="profit-full-col">
+                   <label class="shc-mini-label">${escapeHtml(t.label_custom_price_input)}</label>
+                   <input type="number" step="50" min="0" class="form-input detail-profit-input" data-assumption-field="customPriceINR" data-crop-id="${crop.id}" value="${assumption.customPriceINR}" placeholder="${mspInfo && mspInfo.value ? mspInfo.value : '3000'}" />
+                 </div>`
+          }
+        </div>
+        <div class="profit-figures">
+          <div>
+            <span class="shc-mini-label">${escapeHtml(t.label_revenue_acre)}</span>
+            <strong class="profit-val" data-profit-rev>${profit && profit.complete ? formatINR(profit.revenuePerAcre) : '—'}</strong>
+          </div>
+          <div>
+            <span class="shc-mini-label">${escapeHtml(t.label_profit_acre)}</span>
+            <strong class="profit-val" data-profit-acre>${profit && profit.complete ? formatINR(profit.profitPerAcre) : '—'}</strong>
+          </div>
+          <div class="profit-total-box">
+            <span class="shc-mini-label">${escapeHtml(formatTemplate(t.label_total_profit, { acres: formatIndianNumber(appState.landSize) }))}</span>
+            <strong class="profit-val" data-profit-total>${profit && profit.complete ? formatINR(profit.totalProfit) : '—'}</strong>
+          </div>
+        </div>
+        <p class="field-hint" data-profit-msg ${profit && profit.complete ? 'hidden' : ''}>${escapeHtml(t.profit_incomplete)}</p>
+        <p class="field-hint">${escapeHtml(t.profit_disclaimer)}</p>
+      </section>
 
       <section class="crop-detail-section">
         <h4>${escapeHtml(t.detail_calendar_heading)}</h4>
@@ -2623,15 +3003,41 @@ function openCropDetailDialog(cropId) {
       <section class="crop-detail-section">
         <h4>${escapeHtml(t.detail_risks_missing_heading)}</h4>
         ${risksHtml}
-        ${missingNames ? `<p class="crop-confidence-line"><strong>${escapeHtml(t.missing_info_label)}</strong> ${escapeHtml(missingNames)}</p>` : ''}
+        <p class="crop-confidence-line">
+          <strong>${escapeHtml(t.confidence_label || 'Data Confidence')}:</strong> ${escapeHtml(confLevelText)}
+          ${missingNames ? ` · <strong>${escapeHtml(t.missing_info_label)}</strong> ${escapeHtml(missingNames)}` : ''}
+        </p>
       </section>
     `;
+
+    if (showChart) {
+      const canvasEl = document.getElementById(chartCanvasId);
+      if (canvasEl) {
+        renderPriceChart(canvasEl, intel, t);
+        activeDetailChart = chartInstances.get(crop.id) || null;
+      }
+    }
+
+    const profitBox = document.getElementById(profitBoxId);
+    bodyEl.querySelectorAll('.detail-profit-input').forEach((inp) => {
+      inp.addEventListener('input', (e) => {
+        const cid = e.target.dataset.cropId;
+        const field = e.target.dataset.assumptionField;
+        if (!appState.cropAssumptions[cid]) appState.cropAssumptions[cid] = {};
+        appState.cropAssumptions[cid][field] = e.target.value;
+        saveCropAssumptions();
+        const refreshed = evaluateCropIntelligence(scoredRaw);
+        if (profitBox) updateProfitFiguresInDOM(profitBox, refreshed, t);
+      });
+      inp.addEventListener('change', () => {
+        runRecommendation(false, true);
+      });
+    });
   }
 
   if (listenBtn) {
-    const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
-    const hasVoice = Boolean(getVoiceForSpeechLang(speechLang));
-    listenBtn.hidden = !hasVoice;
+    const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+    listenBtn.hidden = !synthSupported;
     listenBtn.onclick = () => {
       const speechText = formatTemplate(t.detail_speech_tpl, {
         crop: cropInfo.name,
@@ -2644,17 +3050,17 @@ function openCropDetailDialog(cropId) {
       speakText(speechText, null);
     };
   }
-
-  if (typeof dialog.showModal === 'function') {
-    if (!dialog.open) dialog.showModal();
-  } else {
-    dialog.setAttribute('open', '');
-  }
 }
 
 function closeCropDetailDialog() {
   const dialog = document.getElementById('crop-detail-dialog');
   activeCropDetailId = null;
+  if (activeDetailChart) {
+    try {
+      activeDetailChart.destroy();
+    } catch (_) {}
+    activeDetailChart = null;
+  }
   if (!dialog) return;
   if (typeof dialog.close === 'function' && dialog.open) {
     dialog.close();
@@ -2706,11 +3112,6 @@ function applyLanguage(lang) {
     seasonHint.textContent = t.season_hints[appState.season];
   }
 
-  const mandiCropInput = document.getElementById('mandi-crop-input');
-  if (mandiCropInput && t.mandi_crop_placeholder) {
-    mandiCropInput.placeholder = t.mandi_crop_placeholder;
-  }
-
   syncLandSizeUI();
   updateSourceChips();
   renderWeatherUI();
@@ -2727,20 +3128,20 @@ function applyLanguage(lang) {
   populateMandiDistrictSelect();
   renderMandiQuickChips();
   renderMandiDashboard();
+  populateLocationDropdowns();
   updateDashboardSummary();
-  syncVoiceAssistantUI();
+  syncAuthUI();
+  syncChatbotUI();
   renderStage2();
   renderStage3();
   renderStage4();
 
+  if (currentPageKey === 'crop-guide') {
+    renderCropGuidePage(activeCropDetailId);
+  }
   if (activeCropDetailId) {
     const dlg = document.getElementById('crop-detail-dialog');
     if (dlg && dlg.open) openCropDetailDialog(activeCropDetailId);
-  }
-
-  const adminDlg = document.getElementById('admin-upload-dialog');
-  if (adminDlg && adminDlg.open && typeof window.__refreshAdminDialogStatus === 'function') {
-    window.__refreshAdminDialogStatus();
   }
 }
 
@@ -2799,7 +3200,7 @@ function initOfflineSupport() {
   syncOnlineState();
 
   if ('serviceWorker' in navigator && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
 }
 
@@ -2852,26 +3253,11 @@ function syncFormControlsFromState() {
   const s4Fees = document.getElementById('stage4-fees-inr');
   const s4Storage = document.getElementById('stage4-storage-inr');
   const s4Cat = document.getElementById('stage4-category-select');
-  if (s4Qty) s4Qty.value = appState.stage4.qtyQtl !== '' && appState.stage4.qtyQtl !== undefined ? String(appState.stage4.qtyQtl) : '20';
+  if (s4Qty) s4Qty.value = String(appState.stage4.qtyQtl ?? 20);
   if (s4Price) s4Price.value = appState.stage4.priceQtl !== undefined ? String(appState.stage4.priceQtl) : '';
-  if (s4Transport) {
-    s4Transport.value =
-      appState.stage4.transportINR !== '' && Number(appState.stage4.transportINR) > 0
-        ? String(appState.stage4.transportINR)
-        : '';
-  }
-  if (s4Fees) {
-    s4Fees.value =
-      appState.stage4.feesINR !== '' && Number(appState.stage4.feesINR) > 0
-        ? String(appState.stage4.feesINR)
-        : '';
-  }
-  if (s4Storage) {
-    s4Storage.value =
-      appState.stage4.storageINR !== '' && Number(appState.stage4.storageINR) > 0
-        ? String(appState.stage4.storageINR)
-        : '';
-  }
+  if (s4Transport) s4Transport.value = String(appState.stage4.transportINR ?? 0);
+  if (s4Fees) s4Fees.value = String(appState.stage4.feesINR ?? 0);
+  if (s4Storage) s4Storage.value = String(appState.stage4.storageINR ?? 0);
   if (s4Cat) s4Cat.value = appState.stage4.farmerCategory || 'small';
 
   const shc = appState.soilHealthCard || {};
@@ -2888,237 +3274,1525 @@ function syncFormControlsFromState() {
 }
 
 /* ==========================================================================
-   9B. PART 5: VOICE-FIRST FARMER ASSISTANT (WEB SPEECH API + FALLBACK)
+   9B-1. DEDICATED SPA PAGE ROUTER (HISTORY API)
    ========================================================================== */
-let activeVoiceRecognition = null;
+const PAGE_ROUTES = {
+  '/': 'home',
+  '/find-crop': 'find-crop',
+  '/crop-guide': 'crop-guide',
+  '/before-cultivation': 'before-cultivation',
+  '/calendar': 'calendar',
+  '/during-cultivation': 'during-cultivation',
+  '/before-harvest': 'before-harvest',
+  '/after-harvest': 'after-harvest',
+  '/location-weather': 'location-weather',
+  '/market': 'market',
+  '/chatbot': 'chatbot',
+  '/farm': 'farm',
+  '/account': 'account'
+};
 
-function stopVoiceRecognition() {
-  if (activeVoiceRecognition) {
-    try {
-      activeVoiceRecognition.abort();
-    } catch (_) {}
-    activeVoiceRecognition = null;
+const ROUTE_BY_PAGE = Object.fromEntries(
+  Object.entries(PAGE_ROUTES).map(([route, page]) => [page, route])
+);
+
+function normalizeRoutePath(pathname) {
+  const pathOnly = String(pathname || '/').split('?')[0].split('#')[0];
+  const cleaned = pathOnly.replace(/\/+$/, '') || '/';
+  return PAGE_ROUTES[cleaned] ? cleaned : '/';
+}
+
+function getRoutePage(pathname) {
+  return PAGE_ROUTES[normalizeRoutePath(pathname)] || 'home';
+}
+
+function getQueryCropId(searchStr) {
+  try {
+    const sp = new URLSearchParams(searchStr || (typeof window !== 'undefined' ? window.location.search : ''));
+    const c = sp.get('crop');
+    return c && CROPS.some((x) => x.id === c) ? c : null;
+  } catch (_) {
+    return null;
   }
-  const micBtn = document.getElementById('voice-mic-btn');
-  const micLabel = document.getElementById('voice-mic-label');
+}
+
+function renderRouteView(pageKey, routeOptions = {}) {
+  const safePage = ROUTE_BY_PAGE[pageKey] ? pageKey : 'home';
+  currentPageKey = safePage;
+
+  document.querySelectorAll('.app-page[data-page]').forEach((sec) => {
+    const isMatch = sec.getAttribute('data-page') === safePage;
+    sec.hidden = !isMatch;
+  });
+
+  const subBar = document.getElementById('subpage-nav-bar');
+  if (subBar) {
+    subBar.hidden = safePage === 'home';
+  }
+
+  const targetRoute = ROUTE_BY_PAGE[safePage] || '/';
+  document.querySelectorAll('a[data-route]').forEach((link) => {
+    const routeAttr = normalizeRoutePath(link.getAttribute('data-route'));
+    const active = routeAttr === targetRoute;
+    if (link.classList.contains('nav-link') || link.classList.contains('subpage-tab')) {
+      link.classList.toggle('is-active', active);
+      if (active) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+  });
+
+  const navToggle = document.getElementById('nav-toggle');
+  const navMenu = document.getElementById('nav-menu');
+  if (navToggle) navToggle.setAttribute('aria-expanded', 'false');
+  if (navMenu) navMenu.classList.remove('is-open');
+
+  if (safePage === 'crop-guide') {
+    const targetCrop = routeOptions.cropId || getQueryCropId() || activeCropDetailId;
+    renderCropGuidePage(targetCrop);
+  } else if (safePage === 'chatbot') {
+    syncChatbotUI();
+    loadChatStatus();
+  } else if (safePage === 'location-weather') {
+    populateLocationDropdowns();
+    renderWeatherUI();
+  } else if (safePage === 'calendar' || safePage === 'during-cultivation') {
+    renderStage2();
+  } else if (safePage === 'before-harvest') {
+    renderStage3();
+  } else if (safePage === 'after-harvest') {
+    renderStage4();
+  } else if (safePage === 'market') {
+    renderMandiDashboard();
+  } else if (safePage === 'account') {
+    syncAuthUI();
+  }
+}
+
+function navigateTo(pathname, options = {}) {
+  const { replace = false, skipScroll = false, cropId = null } = options;
+  const normalized = normalizeRoutePath(pathname);
+  const pageKey = getRoutePage(normalized);
+  const targetUrl =
+    normalized === '/crop-guide' && cropId ? `${normalized}?crop=${encodeURIComponent(cropId)}` : normalized;
+
+  if (typeof window !== 'undefined' && window.history) {
+    const currFull = `${normalizeRoutePath(window.location.pathname)}${window.location.search || ''}`;
+    if (currFull !== targetUrl) {
+      const fn = replace ? 'replaceState' : 'pushState';
+      window.history[fn]({ pageKey, cropId }, '', targetUrl);
+    }
+  }
+
+  renderRouteView(pageKey, { cropId });
+  if (!skipScroll && typeof window !== 'undefined') {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+}
+
+function initRouter() {
+  document.addEventListener('click', (e) => {
+    const link = e.target && e.target.closest ? e.target.closest('a[data-route]') : null;
+    if (!link) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    const route = link.getAttribute('data-route') || link.getAttribute('href') || '/';
+    navigateTo(route);
+  });
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('popstate', (event) => {
+      const st = event && event.state ? event.state : {};
+      const pageKey = getRoutePage(window.location.pathname);
+      const cropId = st.cropId || getQueryCropId(window.location.search);
+      renderRouteView(pageKey, { cropId });
+    });
+  }
+}
+
+/* ==========================================================================
+   9B-2. FARMER AUTHENTICATION & SQLITE PROFILE SYNC
+   ========================================================================== */
+function applyAuthenticatedFarmerProfile(farmer) {
+  if (!farmer) return;
+  appState.authFarmer = farmer;
+  if (farmer.state && DISTRICTS_BY_STATE[farmer.state]) appState.state = farmer.state;
+  if (farmer.district) appState.district = farmer.district;
+  if (farmer.taluk !== undefined) appState.taluk = farmer.taluk || '';
+  if (farmer.village !== undefined) appState.village = farmer.village || '';
+  if (
+    farmer.lat !== null &&
+    farmer.lat !== undefined &&
+    farmer.lon !== null &&
+    farmer.lon !== undefined &&
+    Number.isFinite(Number(farmer.lat)) &&
+    Number.isFinite(Number(farmer.lon))
+  ) {
+    const labelParts = [farmer.village, farmer.district].filter(Boolean);
+    appState.customLocation = {
+      label:
+        Array.from(new Set(labelParts)).join(', ') ||
+        `${Number(farmer.lat).toFixed(3)}°N, ${Number(farmer.lon).toFixed(3)}°E`,
+      lat: Number(farmer.lat),
+      lon: Number(farmer.lon),
+      source: farmer.locationSource || 'saved_profile'
+    };
+  } else {
+    appState.customLocation = null;
+  }
+  if (Number(farmer.landSizeAcres) > 0) appState.landSize = Number(farmer.landSizeAcres);
+  const farmerLang = farmer.preferredLang || farmer.preferredLanguage;
+  if (farmerLang && getTranslationsMap()[farmerLang]) {
+    appState.lang = farmerLang;
+  }
+  saveFarmerProfile();
+}
+
+async function hydrateAuthSession() {
+  try {
+    const resp = await apiFetch('/api/auth/me', { cache: 'no-cache' });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && data.ok && data.farmer) {
+        applyAuthenticatedFarmerProfile(data.farmer);
+        syncAuthUI();
+        return;
+      }
+    }
+    if (resp.status === 401) {
+      setSessionToken('');
+      appState.authFarmer = null;
+    }
+  } catch (_) {}
+  syncAuthUI();
+}
+
+async function syncProfileToServerIfLoggedIn() {
+  if (!appState.authFarmer) return false;
+  try {
+    const activeLoc = resolveActiveLocation();
+    const resp = await apiFetch('/api/farmer/profile', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: appState.authFarmer.name,
+        state: appState.state,
+        district: appState.district,
+        taluk: appState.taluk,
+        village: appState.village,
+        lat: activeLoc.lat,
+        lon: activeLoc.lon,
+        locationSource: activeLoc.source || '',
+        landSizeAcres: appState.landSize,
+        preferredLang: appState.lang
+      })
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && data.farmer) appState.authFarmer = data.farmer;
+      syncAuthUI();
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+function syncAuthUI() {
+  const t = getLangPack();
+  if (!t) return;
+  const farmer = appState.authFarmer;
+
+  const navAccount = document.getElementById('nav-account-link');
+  if (navAccount) {
+    navAccount.textContent = farmer
+      ? t.nav_account_profile || 'Account / Profile'
+      : t.nav_account || 'Login';
+  }
+
+  const greetBar = document.getElementById('home-farmer-greeting');
+  const greetText = document.getElementById('home-greeting-text');
+  if (greetBar && greetText) {
+    greetBar.hidden = true;
+  }
+
+  const loggedOutView = document.getElementById('auth-logged-out-view');
+  const loggedInView = document.getElementById('auth-logged-in-view');
+  if (loggedOutView) loggedOutView.hidden = Boolean(farmer);
+  if (loggedInView) loggedInView.hidden = !farmer;
+
+  if (farmer) {
+    const nameEl = document.getElementById('account-farmer-name');
+    const identEl = document.getElementById('account-farmer-ident');
+    const summaryEl = document.getElementById('account-profile-summary');
+    if (nameEl) nameEl.textContent = farmer.name;
+    if (identEl) identEl.textContent = farmer.mobileNumber || farmer.email || farmer.identifier || '';
+    if (summaryEl) {
+      const stateName = (t.states && t.states[farmer.state]) || farmer.state;
+      const locLine = [farmer.village, farmer.taluk, farmer.district, stateName]
+        .filter(Boolean)
+        .join(', ');
+      summaryEl.innerHTML = `
+        <span><strong>${escapeHtml(t.label_district)}:</strong> ${escapeHtml(locLine)}</span>
+        <span><strong>${escapeHtml(t.label_land_size)}:</strong> ${escapeHtml(formatIndianNumber(farmer.landSizeAcres || appState.landSize))} ${escapeHtml(t.acres_unit || 'acres')}</span>
+      `;
+    }
+  }
+
+  const profileSyncBtn = document.getElementById('profile-sync-btn');
+  if (profileSyncBtn) profileSyncBtn.hidden = !farmer;
+
+  syncChatbotAuthState();
+}
+
+function initAuthHandlers() {
+  const tabLogin = document.getElementById('auth-tab-login');
+  const tabReg = document.getElementById('auth-tab-register');
+  const loginForm = document.getElementById('auth-login-form');
+  const regForm = document.getElementById('auth-register-form');
+  const feedbackEl = document.getElementById('auth-feedback-msg');
+  const forgotBtn = document.getElementById('auth-forgot-btn');
+  const forgotBox = document.getElementById('auth-forgot-box');
+  const regStateSel = document.getElementById('reg-state');
+  const regDistSel = document.getElementById('reg-district');
+
+  const showAuthFeedback = (msg) => {
+    if (!feedbackEl) return;
+    feedbackEl.textContent = msg;
+    feedbackEl.classList.toggle('is-error', Boolean(msg));
+    feedbackEl.hidden = !msg;
+  };
+
+  const switchTab = (mode) => {
+    const isLogin = mode === 'login';
+    if (tabLogin) {
+      tabLogin.className = isLogin ? 'btn btn-deep-green' : 'btn btn-outline-dark';
+      tabLogin.setAttribute('aria-selected', String(isLogin));
+    }
+    if (tabReg) {
+      tabReg.className = !isLogin ? 'btn btn-deep-green' : 'btn btn-outline-dark';
+      tabReg.setAttribute('aria-selected', String(!isLogin));
+    }
+    if (loginForm) loginForm.hidden = !isLogin;
+    if (regForm) regForm.hidden = isLogin;
+    if (forgotBox) forgotBox.hidden = true;
+    showAuthFeedback('');
+  };
+
+  if (tabLogin) tabLogin.addEventListener('click', () => switchTab('login'));
+  if (tabReg) tabReg.addEventListener('click', () => switchTab('register'));
+
+  if (regStateSel && regDistSel) {
+    populateDistrictSelectInto(regDistSel, regStateSel.value || 'karnataka', 'Mandya', false);
+    regStateSel.addEventListener('change', () => {
+      populateDistrictSelectInto(regDistSel, regStateSel.value, '', false);
+    });
+  }
+
+  if (forgotBtn) {
+    forgotBtn.addEventListener('click', async () => {
+      if (forgotBox) forgotBox.hidden = false;
+      try {
+        const resp = await apiFetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        const data = await resp.json();
+        if (forgotBox && data && data.message) forgotBox.textContent = data.message;
+      } catch (_) {}
+    });
+  }
+
+  if (loginForm) {
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const t = getLangPack();
+      const identifier = (document.getElementById('login-identifier')?.value || '').trim();
+      const password = document.getElementById('login-password')?.value || '';
+      showAuthFeedback('');
+      if (!identifier || !password) {
+        showAuthFeedback((t && t.auth_login_validation) || 'Enter your registered mobile number or email and password.');
+        return;
+      }
+      try {
+        const resp = await apiFetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier, password })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          showAuthFeedback(data.message || 'Sign in failed.');
+          return;
+        }
+        setSessionToken(data.token || '');
+        applyAuthenticatedFarmerProfile(data.farmer);
+        populateDistrictSelect(appState.state, appState.district);
+        populateLocationDropdowns();
+        syncFormControlsFromState();
+        applyLanguage(appState.lang);
+        appState.weatherForecast = null;
+        appState.weatherMode = 'unavailable';
+        fetchWeatherForecast();
+        await loadChatConversations();
+        navigateTo('/account');
+      } catch (_) {
+        showAuthFeedback('Could not reach server to sign in.');
+      }
+    });
+  }
+
+  if (regForm) {
+    regForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const t = getLangPack();
+      const payload = {
+        name: (document.getElementById('reg-name')?.value || '').trim(),
+        mobileOrEmail: (document.getElementById('reg-identifier')?.value || '').trim(),
+        password: document.getElementById('reg-password')?.value || '',
+        confirmPassword: document.getElementById('reg-confirm-password')?.value || '',
+        state: document.getElementById('reg-state')?.value || 'karnataka',
+        district: document.getElementById('reg-district')?.value || 'Mandya',
+        village: (document.getElementById('reg-village')?.value || '').trim(),
+        preferredLang: appState.lang
+      };
+      showAuthFeedback('');
+      if (
+        !payload.name ||
+        !payload.mobileOrEmail ||
+        !payload.password ||
+        !payload.confirmPassword ||
+        !payload.state ||
+        !payload.district ||
+        !payload.village
+      ) {
+        showAuthFeedback((t && t.auth_reg_validation_required) || 'Please fill in all required registration fields.');
+        return;
+      }
+      if (payload.password.length < 8 || payload.password !== payload.confirmPassword) {
+        showAuthFeedback((t && t.auth_reg_validation_mismatch) || 'Passwords do not match or are shorter than 8 characters.');
+        return;
+      }
+      try {
+        const resp = await apiFetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          showAuthFeedback(data.message || 'Registration failed.');
+          return;
+        }
+        setSessionToken(data.token || '');
+        applyAuthenticatedFarmerProfile(data.farmer);
+        populateDistrictSelect(appState.state, appState.district);
+        populateLocationDropdowns();
+        syncFormControlsFromState();
+        applyLanguage(appState.lang);
+        appState.weatherForecast = null;
+        appState.weatherMode = 'unavailable';
+        fetchWeatherForecast();
+        await loadChatConversations();
+        navigateTo('/account');
+      } catch (_) {
+        showAuthFeedback('Could not reach server to create account.');
+      }
+    });
+  }
+
+  const changePwForm = document.getElementById('change-pw-form');
+  if (changePwForm) {
+    changePwForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const t = getLangPack();
+      const msgEl = document.getElementById('change-pw-msg');
+      const currentPassword = document.getElementById('curr-pw')?.value || '';
+      const newPassword = document.getElementById('new-pw')?.value || '';
+      const confirmPassword = document.getElementById('confirm-new-pw')?.value || '';
+      if (!currentPassword || newPassword.length < 8 || newPassword !== confirmPassword) {
+        if (msgEl) {
+          msgEl.textContent = (t && t.auth_reg_validation_mismatch) || 'Passwords do not match or are shorter than 8 characters.';
+          msgEl.classList.add('is-error-hint');
+          msgEl.hidden = false;
+        }
+        return;
+      }
+      try {
+        const resp = await apiFetch('/api/auth/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            currentPassword,
+            newPassword,
+            confirmPassword
+          })
+        });
+        const data = await resp.json();
+        if (msgEl) {
+          msgEl.textContent = data.message || (resp.ok ? 'Password updated.' : 'Update failed.');
+          msgEl.classList.toggle('is-error-hint', !resp.ok);
+          msgEl.hidden = false;
+        }
+        if (resp.ok) changePwForm.reset();
+      } catch (_) {}
+    });
+  }
+
+  const logoutBtn = document.getElementById('logout-btn');
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', async () => {
+      try {
+        await apiFetch('/api/auth/logout', { method: 'POST' });
+      } catch (_) {}
+      setSessionToken('');
+      appState.authFarmer = null;
+      appState.chat.conversations = [];
+      appState.chat.activeConvId = null;
+      appState.chat.messages = [];
+      appState.chat.pendingUserMessage = null;
+      appState.chat.lastFailedPrompt = '';
+      appState.chat.drawerOpen = false;
+      setChatNotice();
+      setChatDrawerOpen(false);
+      if (forgotBox) forgotBox.hidden = true;
+      showAuthFeedback('');
+      syncAuthUI();
+    });
+  }
+
+  const profileSyncBtn = document.getElementById('profile-sync-btn');
+  if (profileSyncBtn) {
+    profileSyncBtn.addEventListener('click', async () => {
+      const ok = await syncProfileToServerIfLoggedIn();
+      const msg = document.getElementById('profile-sync-msg');
+      if (msg) msg.textContent = ok ? 'Synced to farmer account.' : 'Could not sync right now.';
+    });
+  }
+}
+
+/* ==========================================================================
+   9B-3. DEPENDENT LOCATION DROPDOWNS & GPS REVERSE GEOCODE CONTROLS
+   ========================================================================== */
+function initLocationControls() {
+  const stateSel = document.getElementById('loc-state-select');
+  const distSel = document.getElementById('loc-district-select');
+  const talukSel = document.getElementById('loc-taluk-select');
+  const villageSel = document.getElementById('loc-village-select');
+  const villageSearchInput = document.getElementById('weather-village-input');
+  const saveLocBtn = document.getElementById('loc-save-btn');
+  const gpsBtn = document.getElementById('gps-detect-btn');
+  const gpsStatusEl = document.getElementById('gps-status-msg');
+  const gpsConfirmBox = document.getElementById('gps-confirm-box');
+  const gpsLabelEl = document.getElementById('gps-detected-label');
+  const gpsConfirmBtn = document.getElementById('gps-confirm-btn');
+  const locFeedbackEl = document.getElementById('weather-loc-feedback');
+
+  if (stateSel) {
+    stateSel.addEventListener('change', (e) => {
+      appState.state = e.target.value;
+      appState.customLocation = null;
+      appState.taluk = '';
+      appState.village = '';
+      appState.weatherForecast = null;
+      appState.weatherMode = 'unavailable';
+      if (locFeedbackEl) locFeedbackEl.hidden = true;
+      populateLocationDropdowns();
+      populateDistrictSelect(appState.state, appState.district);
+      const profileState = document.getElementById('profile-state');
+      if (profileState) profileState.value = appState.state;
+      saveFarmerProfile();
+      syncProfileToServerIfLoggedIn();
+      fetchWeatherForecast();
+    });
+  }
+
+  if (distSel) {
+    distSel.addEventListener('change', (e) => {
+      appState.district = e.target.value;
+      appState.customLocation = null;
+      appState.taluk = '';
+      appState.village = '';
+      appState.weatherForecast = null;
+      appState.weatherMode = 'unavailable';
+      if (locFeedbackEl) locFeedbackEl.hidden = true;
+      populateLocationDropdowns();
+      populateDistrictSelect(appState.state, appState.district);
+      saveFarmerProfile();
+      syncProfileToServerIfLoggedIn();
+      fetchWeatherForecast();
+    });
+  }
+
+  if (talukSel) {
+    talukSel.addEventListener('change', (e) => {
+      appState.taluk = e.target.value;
+      appState.village = '';
+      appState.customLocation = null;
+      if (locFeedbackEl) locFeedbackEl.hidden = true;
+      populateVillageSelectForTaluk();
+      saveFarmerProfile();
+    });
+  }
+
+  if (villageSel) {
+    villageSel.addEventListener('change', (e) => {
+      if (e.target.value === '__other__') {
+        if (villageSearchInput) villageSearchInput.focus();
+      } else {
+        appState.village = e.target.value;
+        appState.customLocation = null;
+        if (locFeedbackEl) locFeedbackEl.hidden = true;
+        saveFarmerProfile();
+      }
+    });
+  }
+
+  if (saveLocBtn) {
+    saveLocBtn.addEventListener('click', async () => {
+      const t = getLangPack();
+      const selectedVillage =
+        villageSel && villageSel.value && villageSel.value !== '__other__'
+          ? villageSel.value
+          : appState.village;
+
+      appState.weatherForecast = null;
+      appState.weatherMode = 'unavailable';
+
+      if (selectedVillage && selectedVillage !== appState.district) {
+        const resolved = await resolveCustomVillage(`${selectedVillage}, ${appState.district}`, {
+          silentIfDistrictFallback: true
+        });
+        if (!resolved) {
+          appState.village = selectedVillage;
+          appState.customLocation = null;
+          saveFarmerProfile();
+          syncProfileToServerIfLoggedIn();
+          updateDashboardSummary();
+          if (locFeedbackEl && t && t.weather_village_using_district) {
+            locFeedbackEl.textContent = formatTemplate(t.weather_village_using_district, {
+              village: selectedVillage,
+              district: appState.district
+            });
+            locFeedbackEl.hidden = false;
+          }
+          await fetchWeatherForecast();
+        }
+      } else {
+        appState.customLocation = null;
+        saveFarmerProfile();
+        syncProfileToServerIfLoggedIn();
+        updateDashboardSummary();
+        if (locFeedbackEl) locFeedbackEl.hidden = true;
+        await fetchWeatherForecast();
+      }
+    });
+  }
+
+  if (gpsBtn) {
+    gpsBtn.addEventListener('click', () => {
+      const t = getLangPack();
+      if (!navigator.geolocation) {
+        if (gpsStatusEl && t) {
+          gpsStatusEl.textContent = t.weather_gps_denied;
+          gpsStatusEl.hidden = false;
+        }
+        return;
+      }
+
+      if (gpsConfirmBox) gpsConfirmBox.hidden = true;
+      if (gpsStatusEl && t) {
+        gpsStatusEl.textContent = t.weather_gps_detecting;
+        gpsStatusEl.hidden = false;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          const coordsLabel = `${lat.toFixed(3)}°N, ${lon.toFixed(3)}°E`;
+          try {
+            const resp = await fetch(
+              `/api/locations/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
+              { cache: 'no-cache' }
+            );
+            const data = await resp.json().catch(() => null);
+            const loc = resp.ok && data && data.ok ? data.location : null;
+            const hasAddressDetails = Boolean(loc && (loc.village || loc.taluk || loc.district || loc.state));
+            if (!hasAddressDetails) {
+              throw new Error('Reverse geocode unverified');
+            }
+            const pending = {
+              lat,
+              lon,
+              unverified: false,
+              stateName: loc.state || '',
+              district: loc.district || '',
+              taluk: loc.taluk || '',
+              village: loc.village || loc.taluk || loc.district || ''
+            };
+            appState.pendingGpsLocation = pending;
+            const summaryLabel = [pending.village, pending.taluk, pending.district, pending.stateName]
+              .filter(Boolean)
+              .join(', ');
+            if (gpsLabelEl) {
+              gpsLabelEl.textContent = `${summaryLabel} (${coordsLabel})`;
+            }
+            if (gpsConfirmBtn && t) {
+              gpsConfirmBtn.textContent = t.weather_gps_confirm_btn || 'Confirm & Save Location';
+            }
+            if (gpsConfirmBox) gpsConfirmBox.hidden = false;
+            if (gpsStatusEl) gpsStatusEl.hidden = true;
+          } catch (_) {
+            appState.pendingGpsLocation = {
+              lat,
+              lon,
+              unverified: true,
+              stateName: '',
+              district: '',
+              taluk: '',
+              village: ''
+            };
+            if (gpsLabelEl) {
+              gpsLabelEl.textContent = t && t.weather_gps_unverified
+                ? formatTemplate(t.weather_gps_unverified, { coords: coordsLabel })
+                : coordsLabel;
+            }
+            if (gpsConfirmBtn && t && t.weather_gps_use_coords) {
+              gpsConfirmBtn.textContent = formatTemplate(t.weather_gps_use_coords, { coords: coordsLabel });
+            }
+            if (gpsConfirmBox) gpsConfirmBox.hidden = false;
+            if (gpsStatusEl) gpsStatusEl.hidden = true;
+          }
+        },
+        () => {
+          const pack = getLangPack();
+          if (gpsStatusEl && pack) {
+            gpsStatusEl.textContent = pack.weather_gps_denied;
+            gpsStatusEl.hidden = false;
+          }
+        },
+        { enableHighAccuracy: true, timeout: 12000 }
+      );
+    });
+  }
+
+  if (gpsConfirmBtn) {
+    gpsConfirmBtn.addEventListener('click', () => {
+      const p = appState.pendingGpsLocation;
+      if (!p) return;
+
+      if (p.unverified) {
+        const coordsLabel = `${p.lat.toFixed(3)}°N, ${p.lon.toFixed(3)}°E`;
+        appState.customLocation = { label: coordsLabel, lat: p.lat, lon: p.lon, source: 'gps_coords' };
+      } else {
+        const stateLower = String(p.stateName || '').toLowerCase();
+        if (stateLower.includes('karnataka')) appState.state = 'karnataka';
+        else if (stateLower.includes('maharashtra')) appState.state = 'maharashtra';
+        else if (stateLower.includes('andhra')) appState.state = 'andhra_pradesh';
+        else if (stateLower.includes('telangana')) appState.state = 'telangana';
+        else if (stateLower.includes('tamil')) appState.state = 'tamil_nadu';
+
+        if (p.district) appState.district = p.district;
+        if (p.taluk) appState.taluk = p.taluk;
+        if (p.village) appState.village = p.village;
+        const label =
+          [p.village, p.district].filter(Boolean).join(', ') || `${p.lat.toFixed(3)}°N, ${p.lon.toFixed(3)}°E`;
+        appState.customLocation = { label, lat: p.lat, lon: p.lon, source: 'gps_reverse_geocode' };
+      }
+
+      appState.pendingGpsLocation = null;
+      appState.weatherForecast = null;
+      appState.weatherMode = 'unavailable';
+
+      if (gpsConfirmBox) gpsConfirmBox.hidden = true;
+      if (locFeedbackEl) locFeedbackEl.hidden = true;
+      populateDistrictSelect(appState.state, appState.district);
+      populateLocationDropdowns();
+      saveFarmerProfile();
+      syncProfileToServerIfLoggedIn();
+      updateDashboardSummary();
+      fetchWeatherForecast();
+    });
+  }
+}
+
+/* ==========================================================================
+   9B-4. MULTILINGUAL GEMINI FARMER CHATBOT & VOICE INPUT
+   ========================================================================== */
+let activeChatRecognition = null;
+
+function stopChatVoiceRecognition() {
+  if (activeChatRecognition) {
+    try {
+      activeChatRecognition.abort();
+    } catch (_) {}
+    activeChatRecognition = null;
+  }
+  const micBtn = document.getElementById('chat-mic-btn');
+  const micLabel = document.getElementById('chat-mic-label');
   const t = getLangPack();
   if (micBtn) {
     micBtn.classList.remove('is-listening');
     micBtn.setAttribute('aria-pressed', 'false');
   }
   if (micLabel && t) {
-    micLabel.textContent = t.voice_mic_btn;
+    micLabel.textContent = t.chat_mic_btn || 'Voice Input';
   }
 }
 
-function showVoiceAnswerForIntent(intent, speakAloud = false) {
+function buildChatbotRequestContext() {
   const t = getLangPack();
-  if (!t) return;
+  const activeCrop = resolveStage2Crop();
+  const cropName = activeCrop
+    ? (t && t.crops && t.crops[activeCrop.id] && t.crops[activeCrop.id].name) ||
+      (activeCrop.names && activeCrop.names.en) ||
+      activeCrop.id
+    : '';
+  const f = appState.weatherForecast;
+  const weatherSummary =
+    f && appState.weatherMode !== 'unavailable'
+      ? `${f.locationLabel}: ${f.currentTemp ?? f.maxTemp7d}°C, 7-day rain ${f.totalRain7d} mm`
+      : '';
+  return {
+    soil: (t && t.soils && t.soils[appState.soil]) || appState.soil,
+    season: (t && t.seasons && t.seasons[appState.season]) || appState.season,
+    water: (t && t.water_levels && t.water_levels[appState.water]) || String(appState.water),
+    selectedCrop: cropName,
+    weatherSummary
+  };
+}
 
-  const advisory = appState.weatherForecast
-    ? evaluateSowingAdvisory(appState.weatherForecast)
-    : { advisoryText: '', reasonText: '' };
-
-  const result = buildVoiceAssistantAnswer(intent, {
-    t,
-    lang: appState.lang,
-    soil: appState.soil,
-    season: appState.season,
-    district: appState.district,
-    recommendations: appState.recommendations,
-    excludedRecommendations: appState.excludedRecommendations,
-    weatherForecast: appState.weatherForecast,
-    weatherMode: appState.weatherMode,
-    sowingAdvisory: advisory,
-    marketDataByCrop: appState.marketDataByCrop,
-    marketMode: appState.marketMode,
-    formatINR,
-    formatTemplate
-  });
-
-  appState.lastVoiceIntent = intent;
-  appState.lastVoiceAnswerText = result.text;
-
-  const box = document.getElementById('voice-answer-box');
-  const textEl = document.getElementById('voice-answer-text');
-  const jumpEl = document.getElementById('voice-jump-link');
-  const listenBtn = document.getElementById('voice-answer-listen-btn');
-
-  if (textEl) textEl.textContent = result.text;
-  if (box) box.hidden = false;
-  if (jumpEl) {
-    if (result.targetSectionId) {
-      jumpEl.href = `#${result.targetSectionId}`;
-      jumpEl.hidden = false;
-    } else {
-      jumpEl.hidden = true;
-    }
-  }
-
-  const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
-  const hasVoice = Boolean(getVoiceForSpeechLang(speechLang));
-  if (listenBtn) listenBtn.hidden = !hasVoice;
-
-  if (speakAloud && hasVoice && result.text) {
-    speakText(result.text, null);
+function syncChatbotAuthState() {
+  const guestSidebar = document.getElementById('chat-guest-sidebar');
+  const convList = document.getElementById('chat-conversation-list');
+  const workspace = document.getElementById('chat-workspace');
+  const loggedIn = Boolean(appState.authFarmer);
+  if (guestSidebar) guestSidebar.hidden = loggedIn;
+  if (convList) convList.hidden = !loggedIn;
+  if (workspace) {
+    workspace.hidden = false;
+    workspace.classList.toggle('is-guest', !loggedIn);
   }
 }
 
-function handleVoiceQuestionText(rawQuery, speakAloud = false) {
-  const matched = matchVoiceIntent(rawQuery);
-  showVoiceAnswerForIntent(matched.intent, speakAloud);
+function setChatDrawerOpen(open) {
+  appState.chat.drawerOpen = Boolean(open);
+  const workspace = document.getElementById('chat-workspace');
+  const backdrop = document.getElementById('chat-drawer-backdrop');
+  const mobileBtn = document.getElementById('chat-mobile-history-btn');
+  if (workspace) workspace.classList.toggle('is-drawer-open', appState.chat.drawerOpen);
+  if (backdrop) backdrop.hidden = !appState.chat.drawerOpen;
+  if (mobileBtn) mobileBtn.setAttribute('aria-expanded', String(appState.chat.drawerOpen));
 }
 
-function syncVoiceAssistantUI() {
-  const t = getLangPack();
-  if (!t) return;
-
-  stopVoiceRecognition();
-
-  const SpeechRecognitionCtor =
-    typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
-  const micBtn = document.getElementById('voice-mic-btn');
-  const unsupportedEl = document.getElementById('voice-unsupported-note');
-  const inputEl = document.getElementById('voice-query-input');
-
-  if (inputEl && t.voice_input_placeholder) {
-    inputEl.placeholder = t.voice_input_placeholder;
-  }
-
-  if (SpeechRecognitionCtor) {
-    if (micBtn) micBtn.hidden = false;
-    if (unsupportedEl) unsupportedEl.hidden = true;
-  } else {
-    if (micBtn) micBtn.hidden = true;
-    if (unsupportedEl) {
-      unsupportedEl.textContent = t.voice_unsupported_msg;
-      unsupportedEl.hidden = false;
-    }
-  }
-
-  if (appState.lastVoiceIntent) {
-    showVoiceAnswerForIntent(appState.lastVoiceIntent, false);
-  }
+function formatInlineChatMarkdown(escapedLine) {
+  return escapedLine
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
 }
 
-function initVoiceAssistant() {
-  const micBtn = document.getElementById('voice-mic-btn');
-  const retryBtn = document.getElementById('voice-retry-btn');
-  const queryForm = document.getElementById('voice-query-form');
-  const queryInput = document.getElementById('voice-query-input');
-  const statusEl = document.getElementById('voice-status');
-  const listenBtn = document.getElementById('voice-answer-listen-btn');
+function isAdvisoryWarningLine(rawText) {
+  return /^(warning|caution|important|safety|note|ಎಚ್ಚರಿಕೆ|ಗಮನಿಸಿ|सावधानी|चेतावनी)\s*[:\-–]/i.test(rawText) ||
+    /(raitha samparka kendra|1800-180-1551|kisan call centre)/i.test(rawText);
+}
 
-  const startRecognition = () => {
-    const t = getLangPack();
-    const SpeechRecognitionCtor =
-      typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
-    if (!SpeechRecognitionCtor || !t) {
-      syncVoiceAssistantUI();
+function formatAssistantMessageHtml(rawContent) {
+  const lines = String(rawContent || '').replace(/\r\n/g, '\n').split('\n');
+  const blocks = [];
+  let listType = null;
+  let listItems = [];
+
+  const flushList = () => {
+    if (!listType || !listItems.length) {
+      listType = null;
+      listItems = [];
       return;
     }
-
-    if (activeVoiceRecognition) {
-      stopVoiceRecognition();
-      return;
-    }
-
-    stopSpeech();
-    try {
-      const recog = new SpeechRecognitionCtor();
-      recog.lang = (t.meta && t.meta.speechLang) || 'en-IN';
-      recog.interimResults = false;
-      recog.maxAlternatives = 1;
-      activeVoiceRecognition = recog;
-
-      if (micBtn) {
-        micBtn.classList.add('is-listening');
-        micBtn.setAttribute('aria-pressed', 'true');
-      }
-      const micLabel = document.getElementById('voice-mic-label');
-      if (micLabel) micLabel.textContent = t.voice_mic_listening;
-      if (statusEl) {
-        statusEl.textContent = t.voice_listening_status;
-        statusEl.hidden = false;
-      }
-
-      recog.onresult = (event) => {
-        const transcript =
-          (event && event.results && event.results[0] && event.results[0][0] && event.results[0][0].transcript) || '';
-        const pack = getLangPack() || t;
-        if (queryInput) queryInput.value = transcript;
-        if (retryBtn) retryBtn.hidden = false;
-        if (statusEl) {
-          statusEl.textContent = formatTemplate(pack.voice_heard_status, { text: transcript });
-          statusEl.hidden = false;
-        }
-        handleVoiceQuestionText(transcript, true);
-      };
-
-      recog.onerror = (event) => {
-        const pack = getLangPack() || t;
-        const err = event && event.error;
-        if (retryBtn) retryBtn.hidden = false;
-        if (statusEl) {
-          if (err === 'not-allowed' || err === 'service-not-allowed') {
-            statusEl.textContent = pack.voice_perm_denied_msg;
-          } else if (err === 'no-speech') {
-            statusEl.textContent = pack.voice_no_speech_msg;
-          } else {
-            statusEl.textContent = pack.voice_recog_error_msg;
-          }
-          statusEl.hidden = false;
-        }
-      };
-
-      recog.onend = () => {
-        activeVoiceRecognition = null;
-        const pack = getLangPack() || t;
-        if (micBtn) {
-          micBtn.classList.remove('is-listening');
-          micBtn.setAttribute('aria-pressed', 'false');
-        }
-        const label = document.getElementById('voice-mic-label');
-        if (label) label.textContent = pack.voice_mic_btn;
-      };
-
-      recog.start();
-    } catch (_) {
-      activeVoiceRecognition = null;
-      if (statusEl && t) {
-        statusEl.textContent = t.voice_recog_error_msg;
-        statusEl.hidden = false;
-      }
-    }
+    blocks.push(`<${listType} class="chat-md-list">${listItems.map((item) => `<li>${item}</li>`).join('')}</${listType}>`);
+    listType = null;
+    listItems = [];
   };
 
-  if (micBtn) micBtn.addEventListener('click', startRecognition);
-  if (retryBtn) retryBtn.addEventListener('click', startRecognition);
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      flushList();
+      continue;
+    }
 
-  if (queryForm && queryInput) {
-    queryForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      handleVoiceQuestionText(queryInput.value, true);
-    });
+    const headingMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
+    if (headingMatch) {
+      flushList();
+      blocks.push(`<h4 class="chat-md-heading">${formatInlineChatMarkdown(escapeHtml(headingMatch[1]))}</h4>`);
+      continue;
+    }
+
+    const bulletMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+    if (bulletMatch) {
+      if (listType && listType !== 'ul') flushList();
+      listType = 'ul';
+      listItems.push(formatInlineChatMarkdown(escapeHtml(bulletMatch[1])));
+      continue;
+    }
+
+    const numMatch = trimmed.match(/^\d+[.)]\s+(.+)$/);
+    if (numMatch) {
+      if (listType && listType !== 'ol') flushList();
+      listType = 'ol';
+      listItems.push(formatInlineChatMarkdown(escapeHtml(numMatch[1])));
+      continue;
+    }
+
+    flushList();
+    const formatted = formatInlineChatMarkdown(escapeHtml(trimmed));
+    if (isAdvisoryWarningLine(trimmed)) {
+      blocks.push(`<div class="chat-advisory-note">${formatted}</div>`);
+    } else {
+      blocks.push(`<p>${formatted}</p>`);
+    }
+  }
+  flushList();
+
+  return `<div class="chat-md-body">${blocks.join('') || `<p>${escapeHtml(String(rawContent || ''))}</p>`}</div>`;
+}
+
+function syncWelcomeButtonsDisabled() {
+  const disabled = Boolean(appState.chat.loading);
+  document.querySelectorAll('.chat-welcome-card[data-chat-prompt]').forEach((card) => {
+    card.disabled = disabled;
+  });
+}
+
+function resizeChatInput() {
+  const chatInput = document.getElementById('chat-input');
+  if (!chatInput || chatInput.tagName !== 'TEXTAREA') return;
+  chatInput.style.height = 'auto';
+  const nextHeight = Math.min(Math.max(chatInput.scrollHeight, 44), 120);
+  chatInput.style.height = `${nextHeight}px`;
+}
+
+function setChatNotice({ text = '', isError = false, showRetry = false } = {}) {
+  const noticeEl = document.getElementById('chat-service-notice');
+  const noticeTextEl = document.getElementById('chat-service-notice-text');
+  const retryBtn = document.getElementById('chat-retry-btn');
+  if (!noticeEl || !noticeTextEl) return;
+
+  if (!text) {
+    noticeEl.classList.remove('is-error');
+    noticeTextEl.textContent = '';
+    if (retryBtn) retryBtn.hidden = true;
+    noticeEl.hidden = true;
+    return;
   }
 
-  document.querySelectorAll('.voice-chip[data-voice-intent]').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      const intent = chip.dataset.voiceIntent;
-      if (queryInput) queryInput.value = chip.textContent.trim();
-      showVoiceAnswerForIntent(intent, true);
+  noticeTextEl.textContent = text;
+  noticeEl.classList.toggle('is-error', Boolean(isError));
+  if (retryBtn) retryBtn.hidden = !showRetry;
+  noticeEl.hidden = false;
+}
+
+function renderChatMessages() {
+  const listEl = document.getElementById('chat-messages-list');
+  const welcomeEl = document.getElementById('chat-welcome-screen');
+  const deleteBtn = document.getElementById('chat-delete-conv-btn');
+  const t = getLangPack();
+  if (!listEl || !t) return;
+
+  if (deleteBtn) deleteBtn.hidden = !(appState.authFarmer && appState.chat.activeConvId);
+
+  const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const renderedMessages = [...appState.chat.messages];
+  if (appState.chat.pendingUserMessage) {
+    renderedMessages.push(appState.chat.pendingUserMessage);
+  }
+
+  const showConversation = renderedMessages.length > 0 || appState.chat.loading;
+  if (welcomeEl) welcomeEl.hidden = showConversation;
+  listEl.hidden = !showConversation;
+  syncWelcomeButtonsDisabled();
+
+  if (!showConversation) {
+    listEl.innerHTML = '';
+    return;
+  }
+
+  const userLabel = t.chat_user_label || 'You';
+  const assistantLabel = t.chat_assistant_label || 'AgroGuide Assistant';
+  const sproutIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 20V10M12 13c-4 0-7-2.5-7-6.5 4 0 7 2.5 7 6.5ZM12 10c4 0 7-2.5 7-6.5-4 0-7 2.5-7 6.5Z" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+  const htmlParts = renderedMessages.map((m, idx) => {
+    const isUser = m.role === 'user';
+    const roleClass = isUser ? 'is-user' : 'is-assistant';
+    const ts = m.createdAt
+      ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : '';
+    const authorHtml = isUser
+      ? `<span>${escapeHtml(userLabel)}</span>`
+      : `<span class="chat-msg-avatar">${sproutIconSvg}</span><span>${escapeHtml(assistantLabel)}</span>`;
+    const bodyHtml = isUser
+      ? `<div class="chat-msg-user-text">${escapeHtml(m.content)}</div>`
+      : formatAssistantMessageHtml(m.content);
+    const footerHtml = `
+      <div class="chat-msg-footer">
+        ${ts ? `<span>${escapeHtml(ts)}</span>` : ''}
+        ${
+          !isUser && synthSupported
+            ? `<button type="button" class="listen-btn chat-speak-btn" data-msg-idx="${idx}">${escapeHtml(t.btn_listen || 'Listen')}</button>`
+            : ''
+        }
+      </div>
+    `;
+
+    return `
+      <article class="chat-msg ${roleClass}">
+        <div class="chat-msg-author">${authorHtml}</div>
+        <div class="chat-bubble">${bodyHtml}</div>
+        ${footerHtml}
+      </article>
+    `;
+  });
+
+  if (appState.chat.loading) {
+    htmlParts.push(`
+      <article class="chat-msg is-assistant" id="chat-typing-row" aria-live="polite">
+        <div class="chat-msg-author">
+          <span class="chat-msg-avatar">${sproutIconSvg}</span>
+          <span>${escapeHtml(assistantLabel)}</span>
+        </div>
+        <div class="chat-bubble chat-typing-bubble">
+          <span class="chat-typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span class="field-hint">${escapeHtml(t.chat_thinking || 'AgroGuide Assistant is preparing advice...')}</span>
+        </div>
+      </article>
+    `);
+  }
+
+  listEl.innerHTML = htmlParts.join('');
+
+  listEl.querySelectorAll('.chat-speak-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const m = appState.chat.messages[Number(btn.dataset.msgIdx)];
+      if (m && m.content) speakText(m.content, null);
     });
   });
 
-  if (listenBtn) {
-    listenBtn.addEventListener('click', () => {
-      if (appState.lastVoiceAnswerText) {
-        speakText(appState.lastVoiceAnswerText, null);
+  // Scroll strictly within the chat messages container without jumping the browser window
+  listEl.scrollTop = listEl.scrollHeight;
+}
+
+function renderChatSidebar() {
+  const listEl = document.getElementById('chat-conversation-list');
+  const t = getLangPack();
+  if (!listEl || !t) return;
+
+  if (!appState.authFarmer) {
+    listEl.innerHTML = '';
+    return;
+  }
+
+  if (!appState.chat.conversations.length) {
+    listEl.innerHTML = `<p class="chat-conv-empty">${escapeHtml(t.chat_history_empty)}</p>`;
+    return;
+  }
+
+  listEl.innerHTML = appState.chat.conversations
+    .map((c) => {
+      const active = c.id === appState.chat.activeConvId ? 'is-active' : '';
+      const dateStr = c.updatedAt ? String(c.updatedAt).slice(0, 10) : '';
+      return `
+        <button type="button" class="chat-conv-item ${active}" data-conv-id="${escapeHtml(c.id)}">
+          <div class="chat-conv-title">${escapeHtml(c.title || 'New Chat')}</div>
+          <div class="chat-conv-date">${escapeHtml(dateStr)}</div>
+        </button>
+      `;
+    })
+    .join('');
+
+  listEl.querySelectorAll('[data-conv-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setChatDrawerOpen(false);
+      openChatConversation(btn.dataset.convId);
+    });
+  });
+}
+
+function syncChatbotUI() {
+  const t = getLangPack();
+  if (!t) return;
+  stopChatVoiceRecognition();
+  syncChatbotAuthState();
+
+  const langBadge = document.getElementById('chat-lang-badge');
+  if (langBadge) {
+    const native = (t.meta && t.meta.nativeName) || appState.lang;
+    langBadge.textContent = formatTemplate(t.chat_lang_badge_tpl || 'Language: {lang}', { lang: native });
+  }
+
+  const chatInput = document.getElementById('chat-input');
+  if (chatInput && t.chat_input_placeholder) {
+    chatInput.placeholder = t.chat_input_placeholder;
+  }
+
+  const contextEl = document.getElementById('chat-farmer-context');
+  if (contextEl) {
+    const ctx = buildChatbotRequestContext();
+    contextEl.textContent = [appState.district, ctx.soil, ctx.selectedCrop].filter(Boolean).join(' · ');
+  }
+
+  if (appState.chat.statusLoaded && !appState.chat.geminiConfigured) {
+    setChatNotice({ text: t.chat_unconfigured_notice, isError: false, showRetry: false });
+  } else {
+    const noticeEl = document.getElementById('chat-service-notice');
+    if (noticeEl && !noticeEl.classList.contains('is-error')) {
+      setChatNotice();
+    }
+  }
+
+  const micBtn = document.getElementById('chat-mic-btn');
+  if (micBtn) micBtn.hidden = false;
+
+  renderChatSidebar();
+  renderChatMessages();
+  resizeChatInput();
+}
+
+async function loadChatStatus() {
+  try {
+    const resp = await fetch('/api/chat/status', { cache: 'no-cache' });
+    if (resp.ok) {
+      const data = await resp.json();
+      appState.chat.statusLoaded = true;
+      appState.chat.geminiConfigured = Boolean(data && data.geminiConfigured);
+    }
+  } catch (_) {}
+  syncChatbotUI();
+}
+
+async function openChatConversation(convId) {
+  if (!convId || !appState.authFarmer) return;
+  try {
+    const resp = await apiFetch(`/api/chat/conversations/${encodeURIComponent(convId)}`, {
+      cache: 'no-cache'
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && data.conversation) {
+        appState.chat.activeConvId = data.conversation.id;
+        appState.chat.messages = data.conversation.messages || [];
+        appState.chat.lastFailedPrompt = '';
+        setChatNotice();
+        syncChatbotUI();
+      }
+    }
+  } catch (_) {}
+}
+
+async function loadChatConversations({ autoSelectFirst = false } = {}) {
+  if (!appState.authFarmer) return;
+  try {
+    const resp = await apiFetch('/api/chat/conversations', { cache: 'no-cache' });
+    if (resp.ok) {
+      const data = await resp.json();
+      appState.chat.conversations = Array.isArray(data.conversations) ? data.conversations : [];
+      if (autoSelectFirst && appState.chat.conversations.length > 0 && !appState.chat.activeConvId) {
+        await openChatConversation(appState.chat.conversations[0].id);
+      } else {
+        syncChatbotUI();
+      }
+    }
+  } catch (_) {}
+}
+
+function formatChatApiError(httpStatus, errorCode, fallbackMessage, t, extra = {}) {
+  if (errorCode === 'MISSING_API_KEY') {
+    return (t && t.chat_unconfigured_notice) || fallbackMessage || 'AI assistant is not configured on the server.';
+  }
+  if (errorCode === 'INVALID_API_KEY') {
+    return (t && t.chat_err_invalid_key) || fallbackMessage || 'Server AI API key is invalid or unauthorized.';
+  }
+  if (errorCode === 'QUOTA_EXCEEDED' || httpStatus === 429) {
+    const waitSec = Number(extra && extra.retryAfterSeconds);
+    if (Number.isFinite(waitSec) && waitSec > 0 && t && t.chat_err_quota_wait_tpl) {
+      let waitText = `${waitSec}s`;
+      if (waitSec >= 3600) {
+        const hrs = Math.round(waitSec / 3600);
+        waitText = appState.lang === 'kn' ? `${hrs} ಗಂಟೆ` : appState.lang === 'hi' ? `${hrs} घंटे` : `${hrs}h`;
+      } else if (waitSec >= 90) {
+        const mins = Math.ceil(waitSec / 60);
+        waitText = appState.lang === 'kn' ? `${mins} ನಿಮಿಷ` : appState.lang === 'hi' ? `${mins} मिनट` : `${mins}m`;
+      }
+      return formatTemplate(t.chat_err_quota_wait_tpl, { wait: waitText });
+    }
+    return (t && t.chat_err_quota) || fallbackMessage || 'AI quota or rate limit exceeded. Please wait and retry.';
+  }
+  if (errorCode === 'MODEL_UNAVAILABLE') {
+    return (t && t.chat_err_model) || fallbackMessage || 'Configured AI model is currently unavailable.';
+  }
+  if (errorCode === 'SERVICE_BUSY') {
+    return (t && t.chat_err_busy) || fallbackMessage || 'The AI service is temporarily busy. Please try again.';
+  }
+  if (errorCode === 'NETWORK_ERROR' || httpStatus === 504) {
+    return (t && t.chat_err_network) || fallbackMessage || 'Network timeout reaching AI service. Please retry.';
+  }
+  return fallbackMessage || (t && t.chat_err_generic) || 'Unable to get an AI response right now.';
+}
+
+async function sendChatMessage(rawText, speakReply = false) {
+  const msg = String(rawText || '').trim();
+  const t = getLangPack();
+  const statusEl = document.getElementById('chat-status-line');
+  const sendBtn = document.getElementById('chat-send-btn');
+  const chatInput = document.getElementById('chat-input');
+  if (!msg || appState.chat.loading) return false;
+
+  appState.chat.loading = true;
+  appState.chat.pendingUserMessage = { role: 'user', content: msg, createdAt: new Date().toISOString() };
+  appState.chat.lastFailedPrompt = '';
+  appState.chat.lastFailedSpeak = Boolean(speakReply);
+  if (sendBtn) sendBtn.disabled = true;
+  setChatNotice();
+  if (statusEl) statusEl.hidden = true;
+  renderChatMessages();
+
+  let createdNewConvId = null;
+
+  try {
+    let resp;
+    if (appState.authFarmer) {
+      if (!appState.chat.activeConvId) {
+        const convResp = await apiFetch('/api/chat/conversations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ language: appState.lang })
+        });
+        if (convResp.ok) {
+          const convData = await convResp.json();
+          if (convData && convData.conversation) {
+            appState.chat.activeConvId = convData.conversation.id;
+            createdNewConvId = convData.conversation.id;
+          }
+        }
+      }
+
+      if (!appState.chat.activeConvId) {
+        appState.chat.pendingUserMessage = null;
+        appState.chat.lastFailedPrompt = msg;
+        setChatNotice({
+          text: (t && t.chat_err_generic) || 'Could not create conversation.',
+          isError: true,
+          showRetry: true
+        });
+        return false;
+      }
+
+      resp = await apiFetch(
+        `/api/chat/conversations/${encodeURIComponent(appState.chat.activeConvId)}/messages`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: msg,
+            language: appState.lang,
+            context: buildChatbotRequestContext()
+          })
+        }
+      );
+    } else {
+      const priorHistory = appState.chat.messages.slice(-8).map((m) => ({
+        role: m.role,
+        content: m.content
+      }));
+      resp = await apiFetch('/api/chat/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: msg,
+          language: appState.lang,
+          history: priorHistory,
+          context: buildChatbotRequestContext()
+        })
+      });
+    }
+
+    let data = null;
+    try {
+      data = await resp.json();
+    } catch (_) {
+      data = null;
+    }
+
+    if (!resp.ok || !data || !data.ok) {
+      // If a brand-new conversation had zero saved turns yet and Gemini failed, remove the empty draft shell
+      if (createdNewConvId && appState.chat.messages.length === 0) {
+        appState.chat.activeConvId = null;
+        try {
+          await apiFetch(`/api/chat/conversations/${encodeURIComponent(createdNewConvId)}`, { method: 'DELETE' });
+        } catch (_) {}
+      }
+
+      const errCode = data && data.errorCode ? String(data.errorCode) : '';
+      const isMissingKey =
+        errCode === 'MISSING_API_KEY' || (resp.status === 503 && data && data.configured === false);
+      const retryAfterHeader = Number(resp.headers && resp.headers.get && resp.headers.get('Retry-After'));
+      const retryAfterSeconds =
+        (data && Number(data.retryAfterSeconds)) || (Number.isFinite(retryAfterHeader) ? retryAfterHeader : null);
+      const errText = formatChatApiError(resp.status, errCode, data && data.message, t, { retryAfterSeconds });
+
+      if (isMissingKey) {
+        appState.chat.geminiConfigured = false;
+      }
+      appState.chat.pendingUserMessage = null;
+      appState.chat.lastFailedPrompt = isMissingKey ? '' : msg;
+      setChatNotice({
+        text: errText,
+        isError: !isMissingKey,
+        showRetry: !isMissingKey && errCode !== 'INVALID_API_KEY'
+      });
+      return false;
+    }
+
+    setChatNotice();
+    appState.chat.geminiConfigured = true;
+    appState.chat.pendingUserMessage = null;
+    appState.chat.lastFailedPrompt = '';
+
+    if (appState.authFarmer) {
+      appState.chat.messages = (data.conversation && data.conversation.messages) || [];
+      await loadChatConversations({ autoSelectFirst: false });
+    } else {
+      appState.chat.messages = [
+        ...appState.chat.messages,
+        data.userMessage,
+        data.assistantMessage
+      ].filter(Boolean);
+    }
+
+    if (speakReply && data.assistantMessage && data.assistantMessage.content) {
+      speakText(data.assistantMessage.content, null);
+    }
+    return true;
+  } catch (_) {
+    if (createdNewConvId && appState.chat.messages.length === 0) {
+      appState.chat.activeConvId = null;
+      try {
+        await apiFetch(`/api/chat/conversations/${encodeURIComponent(createdNewConvId)}`, { method: 'DELETE' });
+      } catch (_) {}
+    }
+    const netText = (t && t.chat_err_network) || 'Network error sending chat message.';
+    appState.chat.pendingUserMessage = null;
+    appState.chat.lastFailedPrompt = msg;
+    setChatNotice({ text: netText, isError: true, showRetry: true });
+    return false;
+  } finally {
+    appState.chat.loading = false;
+    appState.chat.pendingUserMessage = null;
+    if (sendBtn) sendBtn.disabled = false;
+    renderChatMessages();
+    if (chatInput) chatInput.focus();
+  }
+}
+
+function initChatbot() {
+  const newBtn = document.getElementById('chat-new-btn');
+  const deleteBtn = document.getElementById('chat-delete-conv-btn');
+  const retryBtn = document.getElementById('chat-retry-btn');
+  const mobileHistoryBtn = document.getElementById('chat-mobile-history-btn');
+  const sidebarCloseBtn = document.getElementById('chat-sidebar-close-btn');
+  const drawerBackdrop = document.getElementById('chat-drawer-backdrop');
+  const composeForm = document.getElementById('chat-compose-form');
+  const chatInput = document.getElementById('chat-input');
+  const micBtn = document.getElementById('chat-mic-btn');
+  const stopAudioBtn = document.getElementById('chat-stop-audio-btn');
+  const statusEl = document.getElementById('chat-status-line');
+
+  if (stopAudioBtn) {
+    stopAudioBtn.addEventListener('click', () => {
+      stopSpeech();
+    });
+  }
+
+  if (mobileHistoryBtn) {
+    mobileHistoryBtn.addEventListener('click', () => {
+      setChatDrawerOpen(!appState.chat.drawerOpen);
+    });
+  }
+  if (sidebarCloseBtn) {
+    sidebarCloseBtn.addEventListener('click', () => {
+      setChatDrawerOpen(false);
+    });
+  }
+  if (drawerBackdrop) {
+    drawerBackdrop.addEventListener('click', () => {
+      setChatDrawerOpen(false);
+    });
+  }
+
+  if (newBtn) {
+    newBtn.addEventListener('click', () => {
+      appState.chat.activeConvId = null;
+      appState.chat.messages = [];
+      appState.chat.pendingUserMessage = null;
+      appState.chat.lastFailedPrompt = '';
+      setChatNotice();
+      setChatDrawerOpen(false);
+      syncChatbotUI();
+      if (chatInput) chatInput.focus();
+    });
+  }
+
+  if (deleteBtn) {
+    deleteBtn.addEventListener('click', async () => {
+      if (!appState.authFarmer || !appState.chat.activeConvId) return;
+      try {
+        await apiFetch(
+          `/api/chat/conversations/${encodeURIComponent(appState.chat.activeConvId)}`,
+          { method: 'DELETE' }
+        );
+        appState.chat.activeConvId = null;
+        appState.chat.messages = [];
+        appState.chat.lastFailedPrompt = '';
+        setChatNotice();
+        await loadChatConversations({ autoSelectFirst: false });
+        syncChatbotUI();
+      } catch (_) {}
+    });
+  }
+
+  if (retryBtn) {
+    retryBtn.addEventListener('click', async () => {
+      const retryPrompt = appState.chat.lastFailedPrompt || (chatInput ? chatInput.value.trim() : '');
+      if (!retryPrompt || appState.chat.loading) return;
+      if (chatInput && chatInput.value.trim() === retryPrompt) {
+        chatInput.value = '';
+        resizeChatInput();
+      }
+      await sendChatMessage(retryPrompt, appState.chat.lastFailedSpeak);
+    });
+  }
+
+  if (chatInput) {
+    chatInput.addEventListener('input', resizeChatInput);
+    chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        if (composeForm && typeof composeForm.requestSubmit === 'function') {
+          composeForm.requestSubmit();
+        } else if (composeForm) {
+          composeForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+        }
       }
     });
   }
 
-  syncVoiceAssistantUI();
+  if (composeForm && chatInput) {
+    composeForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (appState.chat.loading) return;
+      const text = chatInput.value.trim();
+      if (!text) return;
+      chatInput.value = '';
+      resizeChatInput();
+      const ok = await sendChatMessage(text, false);
+      if (!ok && !chatInput.value) {
+        chatInput.value = text;
+        resizeChatInput();
+      }
+    });
+  }
+
+  document.querySelectorAll('.chat-welcome-card[data-chat-prompt]').forEach((card) => {
+    card.addEventListener('click', () => {
+      if (appState.chat.loading) return;
+      const titleEl = card.querySelector('.chat-welcome-card-title');
+      const promptText = titleEl ? titleEl.textContent.trim() : card.textContent.trim();
+      if (promptText) sendChatMessage(promptText, false);
+    });
+  });
+
+  if (micBtn) {
+    micBtn.addEventListener('click', () => {
+      const t = getLangPack();
+      const SpeechRec =
+        typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
+      if (!SpeechRec) {
+        if (statusEl && t) {
+          statusEl.classList.add('is-error-hint');
+          statusEl.textContent = t.voice_unsupported_msg;
+          statusEl.hidden = false;
+        }
+        return;
+      }
+      if (!t) return;
+      if (activeChatRecognition) {
+        stopChatVoiceRecognition();
+        return;
+      }
+
+      stopSpeech();
+      try {
+        const recog = new SpeechRec();
+        recog.lang = (t.meta && t.meta.speechLang) || 'en-IN';
+        recog.interimResults = false;
+        recog.maxAlternatives = 1;
+        activeChatRecognition = recog;
+        micBtn.classList.add('is-listening');
+        micBtn.setAttribute('aria-pressed', 'true');
+        const label = document.getElementById('chat-mic-label');
+        if (label) label.textContent = t.voice_mic_listening || 'Listening...';
+        if (statusEl) {
+          statusEl.classList.remove('is-error-hint');
+          statusEl.textContent = t.voice_listening_status || 'Listening...';
+          statusEl.hidden = false;
+        }
+
+        recog.onresult = (event) => {
+          const transcript =
+            (event && event.results && event.results[0] && event.results[0][0] && event.results[0][0].transcript) || '';
+          if (transcript) {
+            if (chatInput) {
+              chatInput.value = transcript;
+              resizeChatInput();
+              chatInput.focus();
+            }
+            if (statusEl && t) {
+              statusEl.classList.remove('is-error-hint');
+              statusEl.textContent = formatTemplate(t.voice_heard_status, { text: transcript });
+              statusEl.hidden = false;
+            }
+          }
+        };
+        recog.onerror = (event) => {
+          if (statusEl) {
+            const errType = event && event.error;
+            statusEl.classList.add('is-error-hint');
+            if (errType === 'not-allowed' || errType === 'service-not-allowed') {
+              statusEl.textContent = t.voice_perm_denied_msg;
+            } else if (errType === 'audio-capture') {
+              statusEl.textContent = t.voice_mic_no_device || t.voice_recog_error_msg;
+            } else if (errType === 'no-speech') {
+              statusEl.textContent = t.voice_no_speech_msg;
+            } else {
+              statusEl.textContent = t.voice_recog_error_msg;
+            }
+            statusEl.hidden = false;
+          }
+        };
+        recog.onend = () => {
+          stopChatVoiceRecognition();
+        };
+        recog.start();
+      } catch (_) {
+        stopChatVoiceRecognition();
+        if (statusEl && t) {
+          statusEl.classList.add('is-error-hint');
+          statusEl.textContent = t.voice_recog_error_msg;
+          statusEl.hidden = false;
+        }
+      }
+    });
+  }
+
+  loadChatStatus();
 }
 
 /* ==========================================================================
@@ -3173,69 +4847,18 @@ function resolveCropByQuery(query) {
   );
 }
 
-function getMandiStateKey(stateDisplayName) {
-  const low = String(stateDisplayName || '').trim().toLowerCase();
-  if (low === 'karnataka') return 'karnataka';
-  if (low === 'maharashtra') return 'maharashtra';
-  if (low === 'andhra pradesh') return 'andhra_pradesh';
-  if (low === 'telangana') return 'telangana';
-  if (low === 'tamil nadu') return 'tamil_nadu';
-  return '';
-}
-
-function getMandiDistrictsForState(stateDisplayName) {
-  const sKey = getMandiStateKey(stateDisplayName);
-  if (sKey === 'karnataka') {
-    return getKarnatakaMandiDistricts();
-  }
-  if (sKey) {
-    const raw =
-      VERIFIED_DISTRICTS[sKey] && Array.isArray(VERIFIED_DISTRICTS[sKey])
-        ? VERIFIED_DISTRICTS[sKey].map((d) => d.name)
-        : (DISTRICTS_BY_STATE[sKey] || []).filter((d) => d !== 'Other');
-    return raw;
-  }
-  const seen = new Set();
-  const all = [];
-  for (const d of getKarnatakaMandiDistricts()) {
-    if (!seen.has(d)) {
-      all.push(d);
-      seen.add(d);
-    }
-  }
-  for (const key of ['maharashtra', 'andhra_pradesh', 'telangana', 'tamil_nadu']) {
-    const raw =
-      VERIFIED_DISTRICTS[key] && Array.isArray(VERIFIED_DISTRICTS[key])
-        ? VERIFIED_DISTRICTS[key].map((d) => d.name)
-        : (DISTRICTS_BY_STATE[key] || []).filter((d) => d !== 'Other');
-    for (const d of raw) {
-      if (!seen.has(d)) {
-        all.push(d);
-        seen.add(d);
-      }
-    }
-  }
-  return all;
-}
-
 function populateMandiDistrictSelect() {
-  const stateSel = document.getElementById('mandi-state-select');
   const sel = document.getElementById('mandi-district-select');
   const t = getLangPack();
-
-  if (stateSel) {
-    stateSel.value = appState.mandiBoard.state !== undefined ? appState.mandiBoard.state : 'Karnataka';
-  }
   if (!sel) return;
 
-  const activeState = appState.mandiBoard.state !== undefined ? appState.mandiBoard.state : 'Karnataka';
-  const districts = getMandiDistrictsForState(activeState);
+  const districts = getKarnatakaMandiDistricts();
   const current = appState.mandiBoard.district;
   sel.innerHTML = '';
 
   const allOpt = document.createElement('option');
   allOpt.value = '';
-  allOpt.textContent = (t && t.mandi_all_districts) || 'All Districts';
+  allOpt.textContent = (t && t.mandi_all_districts) || 'All Karnataka Districts (Nearby Compare)';
   sel.appendChild(allOpt);
 
   districts.forEach((d) => {
@@ -3247,12 +4870,9 @@ function populateMandiDistrictSelect() {
 
   if (current === '' || districts.includes(current)) {
     sel.value = current;
-  } else if (activeState === 'Karnataka' && districts.includes('Mandya')) {
+  } else {
     sel.value = 'Mandya';
     appState.mandiBoard.district = 'Mandya';
-  } else {
-    sel.value = '';
-    appState.mandiBoard.district = '';
   }
 }
 
@@ -3262,22 +4882,23 @@ async function refreshMandiMarketOptions(records = []) {
   if (!sel) return;
 
   const apiBase = getMarketApiBase();
-  const stateName = appState.mandiBoard.state || '';
   const district = appState.mandiBoard.district;
   const commodity = appState.mandiBoard.commodity;
   const marketSet = new Set();
 
   if (apiBase !== null && (typeof navigator === 'undefined' || navigator.onLine)) {
-    const qp = new URLSearchParams();
-    if (stateName) qp.set('state', stateName);
-    if (district) qp.set('district', district);
-    if (commodity) qp.set('commodity', commodity);
-    const res = await fetchMarketJson(`${apiBase}/api/markets/apmc?${qp.toString()}`, 5000);
-    if (res.ok && res.body) {
-      (res.body.markets || []).forEach((m) => {
-        if (m) marketSet.add(String(m).trim());
-      });
-    }
+    try {
+      const qp = new URLSearchParams({ state: 'Karnataka' });
+      if (district) qp.set('district', district);
+      if (commodity) qp.set('commodity', commodity);
+      const r = await fetch(`${apiBase}/api/markets/apmc?${qp.toString()}`, { cache: 'no-cache' });
+      if (r.ok) {
+        const j = await r.json();
+        (j.markets || []).forEach((m) => {
+          if (m) marketSet.add(String(m).trim());
+        });
+      }
+    } catch (_) {}
   }
 
   (records || []).forEach((rec) => {
@@ -3361,7 +4982,6 @@ function renderMandiMspStrip(commodityQuery) {
 }
 
 function renderMandiTrendChart(historyRecords, historyMessage, t) {
-  const trendSection = document.getElementById('mandi-trend-section');
   const wrap = document.getElementById('mandi-trend-wrap');
   const noteEl = document.getElementById('mandi-trend-note');
   const badgeEl = document.getElementById('mandi-trend-badge');
@@ -3377,21 +4997,13 @@ function renderMandiTrendChart(historyRecords, historyMessage, t) {
   const minMonths =
     (MARKET_CONFIG.forecastMethod && MARKET_CONFIG.forecastMethod.minHistoryMonthsForChart) || 3;
   const summary = summarizeHistoricalPrices(historyRecords || []);
-  const hasChart = Boolean(
-    summary.hasData &&
-      summary.months.length >= minMonths &&
-      typeof window !== 'undefined' &&
-      typeof window.Chart === 'function'
-  );
 
-  if (trendSection) {
-    trendSection.hidden = !hasChart;
-  }
-
-  if (!hasChart) {
+  if (!summary.hasData || summary.months.length < minMonths || typeof window === 'undefined' || typeof window.Chart !== 'function') {
     wrap.hidden = true;
     if (badgeEl) badgeEl.hidden = true;
-    noteEl.textContent = '';
+    noteEl.textContent = formatTemplate(t.mandi_trend_note_insufficient, {
+      reason: historyMessage || ''
+    }).trim();
     return;
   }
 
@@ -3405,7 +5017,7 @@ function renderMandiTrendChart(historyRecords, historyMessage, t) {
     count: recentMonths.length
   });
   if (badgeEl) {
-    badgeEl.textContent = `${formatINR(summary.historicalAverage)}${t.unit_per_qtl || '/qtl'} ${t.mandi_avg_label || 'avg'}`;
+    badgeEl.textContent = `${formatINR(summary.historicalAverage)}/qtl avg`;
     badgeEl.className = 'status-tag is-historical';
     badgeEl.hidden = false;
   }
@@ -3449,17 +5061,12 @@ function renderMandiDashboard() {
 
   const mb = appState.mandiBoard;
   const banner = document.getElementById('mandi-status-banner');
-  const retryBtn = document.getElementById('mandi-retry-btn');
   const compareBox = document.getElementById('mandi-compare-summary');
   const pricesWrap = document.getElementById('mandi-prices-wrap');
   const tbody = document.getElementById('mandi-table-body');
   const mobileCards = document.getElementById('mandi-mobile-cards');
 
   renderMandiMspStrip(mb.commodity);
-
-  if (retryBtn) {
-    retryBtn.hidden = !(mb.dailyStatus === 'unavailable' && !mb.loading);
-  }
 
   if (banner) {
     if (mb.loading) {
@@ -3478,11 +5085,13 @@ function renderMandiDashboard() {
     } else if (mb.records.length === 0 && mb.dailyStatus !== 'unavailable') {
       banner.textContent = formatTemplate(t.mandi_no_records_banner, {
         crop: mb.commodity || '—',
-        loc: mb.district || mb.state || (t.mandi_all_states || 'India')
+        loc: mb.district || (t.states && t.states.karnataka) || 'Karnataka'
       });
       banner.hidden = false;
     } else if (mb.dailyStatus === 'unavailable') {
-      banner.textContent = mb.isOffline ? t.offline_banner : t.mandi_unavailable_banner;
+      banner.textContent = formatTemplate(t.mandi_unavailable_banner, {
+        reason: mb.message || t.market_unavailable_notice
+      });
       banner.hidden = false;
     } else {
       banner.hidden = true;
@@ -3523,7 +5132,7 @@ function renderMandiDashboard() {
         <div class="mandi-compare-stat">
           <span class="shc-mini-label">${escapeHtml(t.mandi_compare_spread)}</span>
           <strong>${formatINR(spread)}/qtl</strong>
-          <span class="field-hint">${escapeHtml(formatTemplate(t.mandi_apmc_count_tpl, { count: uniqueMarkets.length }))}</span>
+          <span class="field-hint">${uniqueMarkets.length} APMCs</span>
         </div>
       `;
       compareBox.hidden = false;
@@ -3542,9 +5151,8 @@ function renderMandiDashboard() {
     } else {
       mb.records.forEach((rec) => {
         const isDelayed = Boolean(rec.is_delayed || rec.data_status === 'delayed');
-        const normalizedStatus = rec.data_status === 'stored' ? 'historical' : rec.data_status || 'live';
-        const statusKey = isDelayed ? 'status_delayed' : `status_${normalizedStatus}`;
-        const statusClass = isDelayed ? 'is-delayed' : `is-${normalizedStatus}`;
+        const statusKey = isDelayed ? 'status_delayed' : `status_${rec.data_status || 'live'}`;
+        const statusClass = isDelayed ? 'is-delayed' : `is-${rec.data_status || 'live'}`;
         const varietyText = rec.variety || t.variety_unspecified || 'Not specified';
         const minText = rec.min_price !== null && rec.min_price !== undefined ? formatINR(rec.min_price) : '—';
         const maxText = rec.max_price !== null && rec.max_price !== undefined ? formatINR(rec.max_price) : '—';
@@ -3589,26 +5197,22 @@ function renderMandiDashboard() {
 
 async function loadMandiDashboard({ compareNearby = false } = {}) {
   const cropInput = document.getElementById('mandi-crop-input');
-  const stateSel = document.getElementById('mandi-state-select');
   const distSel = document.getElementById('mandi-district-select');
   const marketSel = document.getElementById('mandi-market-select');
 
   const commodity = (cropInput && cropInput.value.trim()) || 'Ragi';
-  const stateVal = stateSel ? stateSel.value : appState.mandiBoard.state || '';
   if (compareNearby && distSel) {
     distSel.value = '';
     if (marketSel) marketSel.value = '';
   }
 
-  const district = compareNearby ? '' : distSel ? distSel.value : appState.mandiBoard.district;
+  const district = distSel ? distSel.value : appState.mandiBoard.district;
   const market = compareNearby ? '' : marketSel ? marketSel.value : '';
 
   appState.mandiBoard.commodity = commodity;
-  appState.mandiBoard.state = stateVal;
   appState.mandiBoard.district = district;
   appState.mandiBoard.market = market;
   appState.mandiBoard.compareNearby = compareNearby;
-  appState.mandiBoard.isOffline = false;
   appState.mandiBoard.loading = true;
   renderMandiQuickChips();
   renderMandiDashboard();
@@ -3616,30 +5220,29 @@ async function loadMandiDashboard({ compareNearby = false } = {}) {
   const apiBase = getMarketApiBase();
   if (apiBase === null || (typeof navigator !== 'undefined' && !navigator.onLine)) {
     appState.mandiBoard.loading = false;
-    appState.mandiBoard.isOffline = true;
     appState.mandiBoard.records = [];
     appState.mandiBoard.historyRecords = [];
     appState.mandiBoard.dailyStatus = 'unavailable';
-    appState.mandiBoard.message = (getLangPack() && getLangPack().offline_banner) || '';
+    appState.mandiBoard.message = (getLangPack() && getLangPack().offline_banner) || 'Offline';
     renderMandiDashboard();
     return;
   }
 
-  const qp = new URLSearchParams({ commodity, limit: '50' });
-  if (stateVal) qp.set('state', stateVal);
+  const qp = new URLSearchParams({ state: 'Karnataka', commodity, limit: '50' });
   if (district) qp.set('district', district);
   if (market) qp.set('market', market);
 
-  const hp = new URLSearchParams({ commodity });
-  if (stateVal) hp.set('state', stateVal);
+  const hp = new URLSearchParams({ state: 'Karnataka', commodity });
   if (district) hp.set('district', district);
   if (market) hp.set('market', market);
-  if (appState.mandiBoard.dateFrom) hp.set('date_from', appState.mandiBoard.dateFrom);
-  if (appState.mandiBoard.dateTo) hp.set('date_to', appState.mandiBoard.dateTo);
 
   const [dailyRes, histRes] = await Promise.all([
-    fetchMarketJson(`${apiBase}/api/markets/prices?${qp.toString()}`),
-    fetchMarketJson(`${apiBase}/api/markets/prices/history?${hp.toString()}`)
+    fetch(`${apiBase}/api/markets/prices?${qp.toString()}`, { cache: 'no-cache' })
+      .then(async (r) => ({ ok: r.ok, body: await r.json().catch(() => null) }))
+      .catch(() => ({ ok: false, body: null })),
+    fetch(`${apiBase}/api/markets/prices/history?${hp.toString()}`, { cache: 'no-cache' })
+      .then(async (r) => ({ ok: r.ok, body: await r.json().catch(() => null) }))
+      .catch(() => ({ ok: false, body: null }))
   ]);
 
   appState.mandiBoard.loading = false;
@@ -3653,7 +5256,7 @@ async function loadMandiDashboard({ compareNearby = false } = {}) {
     appState.mandiBoard.records = [];
     appState.mandiBoard.dailyStatus = 'unavailable';
     appState.mandiBoard.isDelayed = false;
-    appState.mandiBoard.message = '';
+    appState.mandiBoard.message = 'Could not reach AgroGuide market backend.';
   }
 
   if (histRes.body) {
@@ -3665,69 +5268,6 @@ async function loadMandiDashboard({ compareNearby = false } = {}) {
     appState.mandiBoard.historyStatus = 'unavailable';
     appState.mandiBoard.historyMessage = '';
   }
-
-  const retrievedAt = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
-  const boardStatus = appState.mandiBoard.dailyStatus;
-  if (boardStatus === 'live' && appState.mandiBoard.records.length > 0) {
-    appState.marketMode = 'live';
-    sourceRegistry.market = {
-      statusKey: 'status_live',
-      chipKey: 'source_chip_market_live',
-      sourceName: (dailyRes.body && dailyRes.body.source) || 'Agmarknet (data.gov.in)',
-      sourceUrl: 'https://data.gov.in/',
-      reportingDate: appState.mandiBoard.reportingDate || '',
-      retrievedAt,
-      licence: 'Government Open Data License - India (GODL)'
-    };
-  } else if (
-    (boardStatus === 'delayed' || (boardStatus === 'stored' && appState.mandiBoard.isDelayed)) &&
-    appState.mandiBoard.records.length > 0
-  ) {
-    appState.marketMode = 'delayed';
-    sourceRegistry.market = {
-      statusKey: 'status_delayed',
-      chipKey: 'source_chip_delayed',
-      sourceName: (dailyRes.body && dailyRes.body.source) || 'Agmarknet / Official Market Report',
-      sourceUrl: 'https://data.gov.in/',
-      reportingDate: appState.mandiBoard.reportingDate || '',
-      retrievedAt,
-      licence: 'Government Open Data License - India (GODL)'
-    };
-  } else if (boardStatus === 'stored' && appState.mandiBoard.records.length > 0) {
-    appState.marketMode = 'historical';
-    sourceRegistry.market = {
-      statusKey: 'status_historical',
-      chipKey: 'source_chip_historical',
-      sourceName: (dailyRes.body && dailyRes.body.source) || 'Agmarknet / Official Stored CSV',
-      sourceUrl: 'https://agmarknet.gov.in/',
-      reportingDate: appState.mandiBoard.reportingDate || '',
-      retrievedAt,
-      licence: 'Government Open Data License - India (GODL)'
-    };
-  } else if (boardStatus === 'cached' && appState.mandiBoard.records.length > 0) {
-    appState.marketMode = 'cached';
-    sourceRegistry.market = {
-      statusKey: 'status_cached',
-      chipKey: 'source_chip_cached',
-      sourceName: (dailyRes.body && dailyRes.body.source) || 'Agmarknet (Server cache)',
-      sourceUrl: 'https://data.gov.in/',
-      reportingDate: appState.mandiBoard.reportingDate || '',
-      retrievedAt,
-      licence: 'Government Open Data License - India (GODL)'
-    };
-  } else {
-    appState.marketMode = 'unavailable';
-    sourceRegistry.market = {
-      statusKey: 'status_unavailable',
-      chipKey: 'source_chip_unavailable',
-      sourceName: 'Agmarknet (data.gov.in) & Official CSV',
-      sourceUrl: 'https://data.gov.in/',
-      reportingDate: '',
-      retrievedAt,
-      licence: 'Government Open Data License - India (GODL)'
-    };
-  }
-  refreshSourceChips();
 
   await refreshMandiMarketOptions(appState.mandiBoard.records);
   renderMandiDashboard();
@@ -3846,9 +5386,22 @@ function renderStage2() {
 
   populateStage2CropSelect(t);
 
+  const calCropSel = document.getElementById('cal-crop-select');
+  if (calCropSel) {
+    const stage2Sel = document.getElementById('stage2-crop-select');
+    if (stage2Sel) {
+      calCropSel.innerHTML = stage2Sel.innerHTML;
+      calCropSel.value = crop.id;
+    }
+  }
+
   const sowInput = document.getElementById('stage2-sowing-date');
   if (sowInput && sowInput.value !== appState.sowingDate) {
     sowInput.value = appState.sowingDate;
+  }
+  const calSowInput = document.getElementById('cal-sowing-date');
+  if (calSowInput && calSowInput.value !== appState.sowingDate) {
+    calSowInput.value = appState.sowingDate;
   }
 
   const cropName =
@@ -3856,6 +5409,9 @@ function renderStage2() {
     (crop.names && crop.names[appState.lang]) ||
     (crop.names && crop.names.en) ||
     crop.id;
+
+  const symCropEl = document.getElementById('symptom-active-crop-name');
+  if (symCropEl) symCropEl.textContent = cropName;
 
   const cal = computeGrowthCalendar(crop.id, appState.sowingDate, CALENDAR_DATA, getTodayISO());
   const irrig = evaluateIrrigationAdvice({
@@ -3874,33 +5430,35 @@ function renderStage2() {
     shcReport
   );
 
-  // Day Tracker summary
-  const dayBadgeEl = document.getElementById('stage2-day-badge');
-  const stageNameEl = document.getElementById('stage2-current-stage-name');
-  if (dayBadgeEl) {
-    dayBadgeEl.textContent =
-      cal.daysSinceSowing < 0
-        ? formatTemplate(t.stage2_day_before_tpl, { days: Math.abs(cal.daysSinceSowing) })
-        : formatTemplate(t.stage2_day_elapsed_tpl, { days: cal.daysSinceSowing });
+  // Day Tracker summary (both During Cultivation & Crop Calendar pages)
+  const dayText =
+    cal.daysSinceSowing < 0
+      ? formatTemplate(t.stage2_day_before_tpl, { days: Math.abs(cal.daysSinceSowing) })
+      : formatTemplate(t.stage2_day_elapsed_tpl, { days: cal.daysSinceSowing });
+  let phaseLabel = '—';
+  if (cal.currentStage) {
+    phaseLabel = formatTemplate(t.stage2_phase_current_tpl, {
+      stage: cal.currentStage.title
+    });
+  } else if (cal.phaseStatus === 'pre_sowing') {
+    phaseLabel = t.stage2_phase_pre_sowing;
+  } else if (cal.phaseStatus === 'harvest_window') {
+    phaseLabel = t.stage2_phase_harvest_ready;
+  } else if (cal.nextStage) {
+    phaseLabel = formatTemplate(t.stage2_phase_between_tpl, {
+      stage: cal.nextStage.title,
+      day: cal.nextStage.startDay
+    });
   }
-  if (stageNameEl) {
-    if (cal.currentStage) {
-      stageNameEl.textContent = formatTemplate(t.stage2_phase_current_tpl, {
-        stage: cal.currentStage.title
-      });
-    } else if (cal.phaseStatus === 'pre_sowing') {
-      stageNameEl.textContent = t.stage2_phase_pre_sowing;
-    } else if (cal.phaseStatus === 'harvest_window') {
-      stageNameEl.textContent = t.stage2_phase_harvest_ready;
-    } else if (cal.nextStage) {
-      stageNameEl.textContent = formatTemplate(t.stage2_phase_between_tpl, {
-        stage: cal.nextStage.title,
-        day: cal.nextStage.startDay
-      });
-    } else {
-      stageNameEl.textContent = '—';
-    }
-  }
+
+  ['stage2-day-badge', 'cal-day-badge'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = dayText;
+  });
+  ['stage2-current-stage-name', 'cal-current-stage-name'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = phaseLabel;
+  });
 
   // Growth Calendar Card
   const calTypeTag = document.getElementById('stage2-cal-type-tag');
@@ -3911,95 +5469,25 @@ function renderStage2() {
     calTypeTag.className = 'status-tag is-cached';
   }
 
-  const guidePack =
-    (t.calendar_stage_guides && t.calendar_stage_guides[crop.id]) ||
-    (t.calendar_stage_guides && t.calendar_stage_guides.default) ||
-    {};
-
-  const addDaysSafeISO = (iso, delta) => {
-    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
-    const [yy, mm, dd] = iso.split('-').map(Number);
-    return new Date(Date.UTC(yy, mm - 1, dd) + Math.round(delta) * 86400000).toISOString().slice(0, 10);
-  };
-
-  let displayStages = cal.stages;
-  let displayProgressPct = cal.progressPct;
-  if (cal.isFallbackSchedule && cal.stages.length > 0 && crop.durationDays && crop.durationDays.max) {
-    const avgDur = Math.round(((crop.durationDays.min || crop.durationDays.max) + crop.durationDays.max) / 2);
-    const baseMax = Math.max(1, cal.stages[cal.stages.length - 1].endDay || 110);
-    const scale = avgDur / baseMax;
-    displayStages = cal.stages.map((st, idx) => {
-      const sDay = idx === 0 ? st.startDay : Math.round(st.startDay * scale);
-      const eDay = idx === cal.stages.length - 1 ? avgDur : Math.max(sDay + 1, Math.round(st.endDay * scale));
-      let status = 'upcoming';
-      if (cal.daysSinceSowing > eDay) status = 'done';
-      else if (cal.daysSinceSowing >= sDay && cal.daysSinceSowing <= eDay) status = 'current';
-      return {
-        ...st,
-        startDay: sDay,
-        endDay: eDay,
-        startDateISO: addDaysSafeISO(cal.sowingDateISO, sDay),
-        endDateISO: addDaysSafeISO(cal.sowingDateISO, eDay),
-        status
-      };
-    });
-    displayProgressPct = Math.max(0, Math.min(100, Math.round((cal.daysSinceSowing / Math.max(1, avgDur)) * 100)));
-  }
-
-  const localizedStages = displayStages.map((st) => {
-    const loc = guidePack[st.stage] || {};
-    return {
-      ...st,
-      title: loc.title || st.title,
-      work: loc.work || '',
-      caution: loc.caution || ''
-    };
-  });
-
-  const activeLocalizedStage = localizedStages.find((s) => s.status === 'current') || null;
-  const nextLocalizedStage = localizedStages.find((s) => s.status === 'upcoming') || null;
-  if (stageNameEl) {
-    if (activeLocalizedStage) {
-      stageNameEl.textContent = formatTemplate(t.stage2_phase_current_tpl, {
-        stage: activeLocalizedStage.title
-      });
-    } else if (cal.phaseStatus === 'pre_sowing') {
-      stageNameEl.textContent = t.stage2_phase_pre_sowing;
-    } else if (cal.phaseStatus === 'harvest_window' || cal.daysSinceSowing > (displayStages[displayStages.length - 1]?.endDay || 110)) {
-      stageNameEl.textContent = t.stage2_phase_harvest_ready;
-    } else if (nextLocalizedStage) {
-      stageNameEl.textContent = formatTemplate(t.stage2_phase_between_tpl, {
-        stage: nextLocalizedStage.title,
-        day: nextLocalizedStage.startDay
-      });
-    } else {
-      stageNameEl.textContent = '—';
-    }
-  }
-
   const calProgressEl = document.getElementById('stage2-calendar-progress');
   if (calProgressEl) {
     const startLabel = formatShortLocalDate(cal.sowingDateISO, appState.lang);
-    const harvMinDays = (crop.durationDays && crop.durationDays.min) || (displayStages[displayStages.length - 1]?.endDay || 100);
-    const harvMaxDays = (crop.durationDays && crop.durationDays.max) || harvMinDays;
-    const harvStartLabel = formatShortLocalDate(addDaysSafeISO(cal.sowingDateISO, harvMinDays), appState.lang);
-    const harvEndLabel = formatShortLocalDate(addDaysSafeISO(cal.sowingDateISO, harvMaxDays), appState.lang);
-    const harvRangeText =
-      harvStartLabel === harvEndLabel ? harvStartLabel : `${harvStartLabel} – ${harvEndLabel}`;
+    const lastStage = cal.stages[cal.stages.length - 1];
+    const endLabel = lastStage ? formatShortLocalDate(lastStage.endDateISO, appState.lang) : '—';
     calProgressEl.innerHTML = `
       <div class="stage2-progress-head">
-        <span>${escapeHtml(formatTemplate(t.stage2_cal_progress_tpl, { pct: displayProgressPct }))}</span>
-        <span><strong>${escapeHtml(t.stage2_sowing_period_label)}</strong> ${escapeHtml(startLabel)} · <strong>${escapeHtml(t.stage2_harvest_period_label)}</strong> ${escapeHtml(harvRangeText)}</span>
+        <span>${escapeHtml(formatTemplate(t.stage2_cal_progress_tpl, { pct: cal.progressPct }))}</span>
+        <span>${escapeHtml(startLabel)} → ${escapeHtml(endLabel)}</span>
       </div>
-      <div class="stage2-progress-track" role="progressbar" aria-valuenow="${displayProgressPct}" aria-valuemin="0" aria-valuemax="100">
-        <div class="stage2-progress-fill" style="width: ${displayProgressPct}%;"></div>
+      <div class="stage2-progress-track" role="progressbar" aria-valuenow="${cal.progressPct}" aria-valuemin="0" aria-valuemax="100">
+        <div class="stage2-progress-fill" style="width: ${cal.progressPct}%;"></div>
       </div>
     `;
   }
 
   const calListEl = document.getElementById('stage2-calendar-stages');
   if (calListEl) {
-    calListEl.innerHTML = localizedStages
+    calListEl.innerHTML = cal.stages
       .map((st) => {
         const statusClass =
           st.status === 'current' ? 'is-current' : st.status === 'done' ? 'is-done' : '';
@@ -4022,8 +5510,6 @@ function renderStage2() {
             <div class="stage2-stage-main">
               <span class="stage2-stage-title">${escapeHtml(st.title)}</span>
               <span class="field-hint">${escapeHtml(dayRange)} · ${escapeHtml(dateRange)}</span>
-              ${st.work ? `<span class="stage2-stage-work"><strong>${escapeHtml(t.stage2_cal_activities_label)}</strong> ${escapeHtml(st.work)}</span>` : ''}
-              ${st.caution ? `<span class="field-hint"><strong>${escapeHtml(t.stage2_cal_precautions_label)}</strong> ${escapeHtml(st.caution)}</span>` : ''}
             </div>
             <div class="stage2-stage-meta">
               <span class="status-tag ${statusTagClass}">${escapeHtml(statusLabel)}</span>
@@ -4035,7 +5521,6 @@ function renderStage2() {
   }
 
   // Irrigation Advisor Card
-  const locIrrigCrop = t.irrigation_crops && t.irrigation_crops[crop.id];
   const irrigTagEl = document.getElementById('stage2-irrig-weather-tag');
   if (irrigTagEl) {
     if (irrig.weatherMode === 'live') {
@@ -4120,12 +5605,9 @@ function renderStage2() {
       ? `<span><strong>${escapeHtml(t.detail_irrigation_drip_no)}</strong></span>`
       : '';
 
-    const practiceList =
-      (locIrrigCrop && Array.isArray(locIrrigCrop.practices) && locIrrigCrop.practices) ||
-      irrig.waterSavingPractices;
-    const practices = practiceList.length
+    const practices = irrig.waterSavingPractices.length
       ? `<span><strong>${escapeHtml(t.detail_irrigation_practices_label)}</strong> ${escapeHtml(
-          practiceList.join(' · ')
+          irrig.waterSavingPractices.join(' · ')
         )}</span>`
       : '';
 
@@ -4146,9 +5628,8 @@ function renderStage2() {
   const irrigStagesEl = document.getElementById('stage2-irrig-stages');
   if (irrigStagesEl) {
     const waterLabel = (t.water_levels && t.water_levels[crop.waterNeed]) || String(crop.waterNeed);
-    const localizedIrrigStages = (locIrrigCrop && locIrrigCrop.stages) || irrig.stages;
-    if (localizedIrrigStages) {
-      irrigStagesEl.innerHTML = Object.entries(localizedIrrigStages)
+    if (irrig.stages) {
+      irrigStagesEl.innerHTML = Object.entries(irrig.stages)
         .map(([k, desc]) => {
           const sLabel = (t.detail_irrigation_stages && t.detail_irrigation_stages[k]) || k;
           const isCurrent = k === irrig.irrigationStage;
@@ -4163,11 +5644,6 @@ function renderStage2() {
   }
 
   // Safe Symptom Checklist
-  const symCropTag = document.getElementById('stage2-sym-crop-tag');
-  if (symCropTag) {
-    symCropTag.textContent = formatTemplate(t.stage2_sym_checked_for_tpl, { crop: cropName });
-  }
-
   document.querySelectorAll('#stage2-symptom-form .symptom-checkbox').forEach((cb) => {
     cb.checked = appState.stage2.selectedSymptoms.includes(cb.value);
   });
@@ -4177,7 +5653,7 @@ function renderStage2() {
     if (symReport.selectedCount === 0) {
       symResultsEl.innerHTML = `<p class="field-hint">${escapeHtml(t.stage2_sym_none_selected)}</p>`;
     } else {
-      const cardsHtml = symReport.findings
+      symResultsEl.innerHTML = symReport.findings
         .map((finding) => {
           const symPack =
             (t.stage2_sym_guides && t.stage2_sym_guides[finding.symptomId]) || {};
@@ -4196,6 +5672,7 @@ function renderStage2() {
             <div class="stage2-finding-card">
               <div class="intel-head">
                 <span class="intel-title">${escapeHtml(title)}</span>
+                <span class="status-tag">${escapeHtml(t.status_sample)}</span>
               </div>
               ${
                 causes.length
@@ -4219,19 +5696,14 @@ function renderStage2() {
           `;
         })
         .join('');
-      const uncertaintyHtml = t.stage2_sym_uncertainty_note
-        ? `<p class="field-hint">${escapeHtml(t.stage2_sym_uncertainty_note)}</p>`
-        : '';
-      symResultsEl.innerHTML = `${cardsHtml}${uncertaintyHtml}`;
     }
   }
 
   // Listen button visibility & handler
   const listenBtn = document.getElementById('stage2-listen-btn');
   if (listenBtn) {
-    const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
-    const hasVoice = Boolean(getVoiceForSpeechLang(speechLang));
-    listenBtn.hidden = !hasVoice;
+    const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+    listenBtn.hidden = !synthSupported;
     listenBtn.onclick = () => {
       speakText(getLocalizedStage2Speech(cropName, cal, irrig, t), null);
     };
@@ -4291,7 +5763,7 @@ function populateStage3CropSelect(t) {
 async function fetchStage3NearbyApmcForCrop(crop) {
   if (!crop) return;
   const apiBase = getMarketApiBase();
-  const stateName = appState.state === 'other' ? '' : getStateDisplayName(appState.state);
+  const stateName = getStateDisplayName(appState.state);
   const commodityName = (crop.names && crop.names.en) || crop.id;
 
   if (apiBase === null || (typeof navigator !== 'undefined' && !navigator.onLine)) {
@@ -4300,23 +5772,24 @@ async function fetchStage3NearbyApmcForCrop(crop) {
     return;
   }
 
-  const qp = new URLSearchParams({ commodity: commodityName, limit: '20' });
-  if (stateName) qp.set('state', stateName);
-  const res = await fetchMarketJson(`${apiBase}/api/markets/prices?${qp.toString()}`);
-  const j = res.body;
-  if (res.ok && j && Array.isArray(j.records)) {
-    const prev = appState.marketDataByCrop[crop.id] || {
-      dailyRecords: [],
-      historyRecords: [],
-      dailyStatus: 'unavailable',
-      historyStatus: 'unavailable'
-    };
-    appState.marketDataByCrop[crop.id] = {
-      ...prev,
-      dailyRecords: j.records,
-      dailyStatus: j.data_status || prev.dailyStatus
-    };
-  }
+  try {
+    const qp = new URLSearchParams({ state: stateName, commodity: commodityName, limit: '20' });
+    const r = await fetch(`${apiBase}/api/markets/prices?${qp.toString()}`, { cache: 'no-cache' });
+    const j = await r.json().catch(() => null);
+    if (r.ok && j && Array.isArray(j.records)) {
+      const prev = appState.marketDataByCrop[crop.id] || {
+        dailyRecords: [],
+        historyRecords: [],
+        dailyStatus: 'unavailable',
+        historyStatus: 'unavailable'
+      };
+      appState.marketDataByCrop[crop.id] = {
+        ...prev,
+        dailyRecords: j.records,
+        dailyStatus: j.data_status || prev.dailyStatus
+      };
+    }
+  } catch (_) {}
 
   renderStage3();
   renderStage4();
@@ -4532,9 +6005,8 @@ function renderStage3() {
 
   const listenBtn = document.getElementById('stage3-listen-btn');
   if (listenBtn) {
-    const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
-    const hasVoice = Boolean(getVoiceForSpeechLang(speechLang));
-    listenBtn.hidden = !hasVoice;
+    const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+    listenBtn.hidden = !synthSupported;
     listenBtn.onclick = () => {
       const mktSpeech = marketSummary.hasMarketRecords
         ? formatTemplate(t.stage3_best_market_tpl, {
@@ -4568,9 +6040,8 @@ function renderStage4() {
   const marketSummary = summarizeNearbyMarketOptions({ records, crop });
   const mspVal = crop.mspINR && crop.mspINR.value ? Number(crop.mspINR.value) : null;
 
-  // Optional 1-tap Govt MSP & Reported APMC Rate buttons
+  // Optional 1-tap Govt MSP button
   const useMspBtn = document.getElementById('stage4-use-msp-btn');
-  const useApmcBtn = document.getElementById('stage4-use-apmc-btn');
   const priceInput = document.getElementById('stage4-price-qtl');
   if (useMspBtn) {
     if (mspVal && mspVal > 0) {
@@ -4580,7 +6051,6 @@ function renderStage4() {
       useMspBtn.hidden = false;
       useMspBtn.onclick = () => {
         appState.stage4.priceQtl = mspVal;
-        appState.stage4.rateSource = 'entered';
         if (priceInput) priceInput.value = String(mspVal);
         saveFarmerProfile();
         renderStage4();
@@ -4590,48 +6060,29 @@ function renderStage4() {
     }
   }
 
-  const bestModal =
-    marketSummary.bestMarket && Number(marketSummary.bestMarket.modal_price) > 0
-      ? Number(marketSummary.bestMarket.modal_price)
-      : null;
-  if (useApmcBtn) {
-    if (bestModal) {
-      useApmcBtn.textContent = formatTemplate(t.stage4_use_apmc_btn_tpl, {
-        rate: formatINR(bestModal)
-      });
-      useApmcBtn.hidden = false;
-      useApmcBtn.onclick = () => {
-        appState.stage4.priceQtl = bestModal;
-        appState.stage4.rateSource = 'apmc_btn';
-        if (priceInput) priceInput.value = String(bestModal);
-        saveFarmerProfile();
-        renderStage4();
-      };
-    } else {
-      useApmcBtn.hidden = true;
-    }
-  }
-
-  // Populate placeholder from verified APMC rate or MSP without auto-filling value
+  // Populate placeholder from verified APMC rate if available
   if (priceInput) {
-    priceInput.placeholder = bestModal
-      ? String(bestModal)
-      : mspVal
-      ? String(mspVal)
-      : 'e.g. 3400';
+    priceInput.placeholder =
+      marketSummary.bestMarket && marketSummary.bestMarket.modal_price
+        ? String(marketSummary.bestMarket.modal_price)
+        : mspVal
+        ? String(mspVal)
+        : 'e.g. 3400';
   }
 
   const effectiveRate =
     appState.stage4.priceQtl !== '' && Number(appState.stage4.priceQtl) > 0
       ? Number(appState.stage4.priceQtl)
+      : marketSummary.bestMarket && marketSummary.bestMarket.modal_price
+      ? Number(marketSummary.bestMarket.modal_price)
       : 0;
 
   const netCalc = calculateNetSaleComparison({
     quantityQtl: appState.stage4.qtyQtl,
     pricePerQtl: effectiveRate,
-    transportCostINR: Number(appState.stage4.transportINR) || 0,
-    mandiFeeINR: Number(appState.stage4.feesINR) || 0,
-    storageCostINR: Number(appState.stage4.storageINR) || 0,
+    transportCostINR: appState.stage4.transportINR,
+    mandiFeeINR: appState.stage4.feesINR,
+    storageCostINR: appState.stage4.storageINR,
     markets: marketSummary.sortedMarkets
   });
 
@@ -4641,11 +6092,11 @@ function renderStage4() {
       netBox.innerHTML = `<p class="field-hint">${escapeHtml(t.stage4_enter_rate_prompt)}</p>`;
     } else {
       const rateSourceNote =
-        appState.stage4.rateSource === 'apmc_btn' && marketSummary.bestMarket
-          ? formatTemplate(t.stage4_rate_source_apmc_btn, {
-              market: marketSummary.bestMarket.market || ''
-            })
-          : t.stage4_rate_source_entered;
+        appState.stage4.priceQtl !== '' && Number(appState.stage4.priceQtl) > 0
+          ? t.stage4_rate_source_entered
+          : formatTemplate(t.stage4_rate_source_apmc_tpl, {
+              market: marketSummary.bestMarket ? marketSummary.bestMarket.market : ''
+            });
 
       netBox.innerHTML = `
         <p class="field-hint">${escapeHtml(rateSourceNote)}</p>
@@ -4734,9 +6185,8 @@ function renderStage4() {
 
   const listenBtn = document.getElementById('stage4-listen-btn');
   if (listenBtn) {
-    const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
-    const hasVoice = Boolean(getVoiceForSpeechLang(speechLang));
-    listenBtn.hidden = !hasVoice;
+    const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+    listenBtn.hidden = !synthSupported;
     listenBtn.onclick = () => {
       const calcText = netCalc.hasValidInputs
         ? formatTemplate(t.stage4_speech_net_tpl, {
@@ -4803,16 +6253,17 @@ async function initApp() {
     stateSelect.addEventListener('change', (e) => {
       appState.state = e.target.value;
       appState.customLocation = null;
+      appState.taluk = '';
+      appState.village = '';
+      appState.weatherForecast = null;
+      appState.weatherMode = 'unavailable';
       populateDistrictSelect(appState.state, appState.district);
-      appState.mandiBoard.state = appState.state === 'other' ? '' : getStateDisplayName(appState.state);
-      appState.mandiBoard.district = appState.district === 'Other' ? '' : appState.district;
-      appState.mandiBoard.market = '';
-      populateMandiDistrictSelect();
+      populateLocationDropdowns();
       saveFarmerProfile();
+      syncProfileToServerIfLoggedIn();
       updateDashboardSummary();
       runRecommendation(false, false);
       fetchWeatherForecast();
-      loadMandiDashboard({ compareNearby: false });
     });
   }
 
@@ -4820,15 +6271,22 @@ async function initApp() {
     districtSelect.addEventListener('change', (e) => {
       appState.district = e.target.value;
       appState.customLocation = null;
+      appState.taluk = '';
+      appState.village = '';
+      appState.weatherForecast = null;
+      appState.weatherMode = 'unavailable';
+      populateLocationDropdowns();
       saveFarmerProfile();
+      syncProfileToServerIfLoggedIn();
       updateDashboardSummary();
       runRecommendation(false, false);
       fetchWeatherForecast();
-      appState.mandiBoard.state = appState.state === 'other' ? '' : getStateDisplayName(appState.state);
-      appState.mandiBoard.district = appState.district === 'Other' ? '' : appState.district;
-      appState.mandiBoard.market = '';
-      populateMandiDistrictSelect();
-      loadMandiDashboard({ compareNearby: false });
+      if (appState.state === 'karnataka' && getKarnatakaMandiDistricts().includes(appState.district)) {
+        appState.mandiBoard.district = appState.district;
+        appState.mandiBoard.market = '';
+        populateMandiDistrictSelect();
+        loadMandiDashboard({ compareNearby: false });
+      }
     });
   }
 
@@ -5056,6 +6514,19 @@ async function initApp() {
   // Stage 2 Crop Selector, Sowing Date Sync & Symptom Checkboxes
   const stage2CropSelect = document.getElementById('stage2-crop-select');
   const stage3CropSelect = document.getElementById('stage3-crop-select');
+  const calCropSelect = document.getElementById('cal-crop-select');
+  const calSowInput = document.getElementById('cal-sowing-date');
+
+  if (calCropSelect) {
+    calCropSelect.addEventListener('change', (e) => {
+      appState.stage2.cropId = e.target.value;
+      saveFarmerProfile();
+      renderStage2();
+      renderStage3();
+      renderStage4();
+    });
+  }
+
   if (stage2CropSelect) {
     stage2CropSelect.addEventListener('change', (e) => {
       appState.stage2.cropId = e.target.value;
@@ -5076,17 +6547,24 @@ async function initApp() {
     });
   }
 
+  const handleSowingDateChange = (val) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+      appState.sowingDate = val;
+      if (sowingInput) sowingInput.value = val;
+      if (stage2SowInput) stage2SowInput.value = val;
+      if (calSowInput) calSowInput.value = val;
+      saveFarmerProfile();
+      runRecommendation(false, true);
+      renderStage2();
+      renderStage3();
+    }
+  };
+
   if (stage2SowInput) {
-    stage2SowInput.addEventListener('change', (e) => {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) {
-        appState.sowingDate = e.target.value;
-        if (sowingInput) sowingInput.value = e.target.value;
-        saveFarmerProfile();
-        runRecommendation(false, true);
-        renderStage2();
-        renderStage3();
-      }
-    });
+    stage2SowInput.addEventListener('change', (e) => handleSowingDateChange(e.target.value));
+  }
+  if (calSowInput) {
+    calSowInput.addEventListener('change', (e) => handleSowingDateChange(e.target.value));
   }
 
   const stage2SymptomForm = document.getElementById('stage2-symptom-form');
@@ -5120,32 +6598,50 @@ async function initApp() {
     });
   }
 
-  // Stage 4 Net Sale Calculator & Schemes Category Controls
+  // Stage 4 Net Sale Calculator & Validation Controls
+  const s4ValidMsg = document.getElementById('stage4-validation-msg');
   [
-    ['stage4-qty-qtl', 'qtyQtl'],
-    ['stage4-price-qtl', 'priceQtl'],
-    ['stage4-transport-inr', 'transportINR'],
-    ['stage4-fees-inr', 'feesINR'],
-    ['stage4-storage-inr', 'storageINR']
-  ].forEach(([elId, fieldKey]) => {
+    ['stage4-qty-qtl', 'qtyQtl', true],
+    ['stage4-price-qtl', 'priceQtl', false],
+    ['stage4-transport-inr', 'transportINR', false],
+    ['stage4-fees-inr', 'feesINR', false],
+    ['stage4-storage-inr', 'storageINR', false]
+  ].forEach(([elId, fieldKey, mustBePositive]) => {
     const el = document.getElementById(elId);
     if (el) {
       el.addEventListener('input', (e) => {
-        const raw = e.target.value;
+        const raw = String(e.target.value || '').trim();
+        const t = getLangPack();
         if (raw === '') {
           appState.stage4[fieldKey] = '';
+          if (s4ValidMsg) s4ValidMsg.hidden = true;
         } else {
-          const clean = Math.max(0, Number(raw) || 0);
-          if (/^0\d+/.test(raw)) {
-            e.target.value = String(clean);
+          const parsed = Number(raw);
+          if (!Number.isFinite(parsed) || parsed < 0 || (mustBePositive && parsed <= 0)) {
+            if (s4ValidMsg && t) {
+              s4ValidMsg.textContent = t.stage4_validation_negative || 'Enter valid non-negative numbers.';
+              s4ValidMsg.hidden = false;
+            }
+            appState.stage4[fieldKey] = mustBePositive ? 1 : 0;
+          } else {
+            if (s4ValidMsg) s4ValidMsg.hidden = true;
+            appState.stage4[fieldKey] = parsed;
           }
-          appState.stage4[fieldKey] = clean;
-        }
-        if (fieldKey === 'priceQtl') {
-          appState.stage4.rateSource = 'entered';
         }
         saveFarmerProfile();
         renderStage4();
+      });
+
+      el.addEventListener('blur', (e) => {
+        const raw = String(e.target.value || '').trim();
+        if (raw !== '' && !Number.isNaN(Number(raw))) {
+          const parsed = Math.max(mustBePositive ? 0.5 : 0, Number(raw));
+          e.target.value = String(parsed);
+          appState.stage4[fieldKey] = parsed;
+          if (s4ValidMsg) s4ValidMsg.hidden = true;
+          saveFarmerProfile();
+          renderStage4();
+        }
       });
     }
   });
@@ -5200,30 +6696,19 @@ async function initApp() {
       if (appState.recommendations.length > 0) {
         renderResults(appState.recommendations);
       }
-      syncVoiceAssistantUI();
+      syncChatbotUI();
     });
   }
 
   // Mandi Dashboard filters & nearby comparison handlers
   const mandiForm = document.getElementById('mandi-filter-form');
-  const mandiStateSel = document.getElementById('mandi-state-select');
   const mandiDistrictSel = document.getElementById('mandi-district-select');
   const mandiMarketSel = document.getElementById('mandi-market-select');
   const mandiCompareBtn = document.getElementById('mandi-compare-btn');
-  const mandiRetryBtn = document.getElementById('mandi-retry-btn');
 
   if (mandiForm) {
     mandiForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      loadMandiDashboard({ compareNearby: false });
-    });
-  }
-  if (mandiStateSel) {
-    mandiStateSel.addEventListener('change', (e) => {
-      appState.mandiBoard.state = e.target.value;
-      appState.mandiBoard.district = '';
-      appState.mandiBoard.market = '';
-      populateMandiDistrictSelect();
       loadMandiDashboard({ compareNearby: false });
     });
   }
@@ -5244,58 +6729,49 @@ async function initApp() {
       loadMandiDashboard({ compareNearby: true });
     });
   }
-  if (mandiRetryBtn) {
-    mandiRetryBtn.addEventListener('click', () => {
-      loadMandiDashboard({ compareNearby: appState.mandiBoard.compareNearby });
+
+  const guideCropSelect = document.getElementById('guide-crop-select');
+  if (guideCropSelect) {
+    guideCropSelect.addEventListener('change', (e) => {
+      const selectedId = e.target.value;
+      navigateTo('/crop-guide', { cropId: selectedId, skipScroll: true });
+    });
+  }
+  const guideStopBtn = document.getElementById('guide-stop-btn');
+  if (guideStopBtn) {
+    guideStopBtn.addEventListener('click', () => {
+      stopSpeech();
     });
   }
 
-  const mandiHistFrom = document.getElementById('mandi-hist-from');
-  const mandiHistTo = document.getElementById('mandi-hist-to');
-  const mandiHistApply = document.getElementById('mandi-hist-apply-btn');
-  const mandiHistReset = document.getElementById('mandi-hist-reset-btn');
+  initRouter();
+  initAuthHandlers();
+  initLocationControls();
+  initChatbot();
 
-  if (mandiHistFrom) {
-    mandiHistFrom.addEventListener('change', (e) => {
-      appState.mandiBoard.dateFrom = e.target.value || '';
-    });
-  }
-  if (mandiHistTo) {
-    mandiHistTo.addEventListener('change', (e) => {
-      appState.mandiBoard.dateTo = e.target.value || '';
-    });
-  }
-  if (mandiHistApply) {
-    mandiHistApply.addEventListener('click', () => {
-      appState.mandiBoard.dateFrom = mandiHistFrom ? mandiHistFrom.value || '' : '';
-      appState.mandiBoard.dateTo = mandiHistTo ? mandiHistTo.value || '' : '';
-      loadMandiDashboard({ compareNearby: appState.mandiBoard.compareNearby });
-    });
-  }
-  if (mandiHistReset) {
-    mandiHistReset.addEventListener('click', () => {
-      appState.mandiBoard.dateFrom = '';
-      appState.mandiBoard.dateTo = '';
-      if (mandiHistFrom) mandiHistFrom.value = '';
-      if (mandiHistTo) mandiHistTo.value = '';
-      loadMandiDashboard({ compareNearby: appState.mandiBoard.compareNearby });
-    });
-  }
-
-  initAdminUploadDialog();
-  initVoiceAssistant();
   await Promise.all([
     loadCropsData(),
     loadDistrictsData(),
+    loadLocationHierarchy(),
     loadMarketConfig(),
     loadCalendarData(),
     loadIrrigationData(),
     loadDiseasesData(),
-    loadSchemesData()
+    loadSchemesData(),
+    hydrateAuthSession()
   ]);
+
   populateDistrictSelect(appState.state, appState.district);
-  appState.mandiBoard.state = appState.state === 'other' ? '' : getStateDisplayName(appState.state);
-  appState.mandiBoard.district = appState.district === 'Other' ? '' : appState.district;
+  populateLocationDropdowns();
+  const regStateSel = document.getElementById('reg-state');
+  const regDistSel = document.getElementById('reg-district');
+  if (regStateSel && regDistSel) {
+    populateDistrictSelectInto(regDistSel, regStateSel.value || appState.state, '', false);
+  }
+
+  if (appState.state === 'karnataka' && getKarnatakaMandiDistricts().includes(appState.district)) {
+    appState.mandiBoard.district = appState.district;
+  }
   populateMandiDistrictSelect();
   renderMandiQuickChips();
   syncFormControlsFromState();
@@ -5307,262 +6783,13 @@ async function initApp() {
   renderStage4();
   fetchWeatherForecast();
   loadMandiDashboard({ compareNearby: false });
-}
-
-function initAdminUploadDialog() {
-  const openBtn = document.getElementById('admin-upload-open-btn');
-  const dialog = document.getElementById('admin-upload-dialog');
-  const closeX = document.getElementById('admin-close-x');
-  const summaryEl = document.getElementById('admin-storage-summary');
-  const msgEl = document.getElementById('admin-status-msg');
-  const setupForm = document.getElementById('admin-setup-form');
-  const setupPass = document.getElementById('admin-setup-pass');
-  const loginForm = document.getElementById('admin-login-form');
-  const loginPass = document.getElementById('admin-login-pass');
-  const uploadForm = document.getElementById('admin-upload-form');
-  const sourceSelect = document.getElementById('admin-source-select');
-  const csvFileInput = document.getElementById('admin-csv-file');
-  const clearBtn = document.getElementById('admin-clear-btn');
-  const clearConfirmBtn = document.getElementById('admin-clear-confirm-btn');
-  const logoutBtn = document.getElementById('admin-logout-btn');
-
-  if (!openBtn || !dialog) return;
-
-  let adminSessionToken = '';
-
-  const showAdminMsg = (text) => {
-    if (!msgEl) return;
-    if (!text) {
-      msgEl.hidden = true;
-      msgEl.textContent = '';
-    } else {
-      msgEl.textContent = text;
-      msgEl.hidden = false;
-    }
-  };
-
-  const renderStorageSummary = (storage) => {
-    const t = getLangPack();
-    if (!summaryEl || !t) return;
-    const count = Number(storage && storage.count) || 0;
-    const latest = (storage && storage.latest_reporting_date) || '—';
-    summaryEl.textContent =
-      count > 0
-        ? formatTemplate(t.admin_records_count_tpl, { count, date: latest })
-        : t.admin_no_records;
-  };
-
-  const refreshAdminStatus = async () => {
-    const apiBase = getMarketApiBase();
-    const t = getLangPack();
-    if (clearConfirmBtn) clearConfirmBtn.hidden = true;
-    if (clearBtn) clearBtn.hidden = false;
-
-    if (apiBase === null) {
-      if (setupForm) setupForm.hidden = true;
-      if (loginForm) loginForm.hidden = true;
-      if (uploadForm) uploadForm.hidden = true;
-      showAdminMsg(t ? t.offline_banner : 'Unavailable offline.');
-      return;
-    }
-
-    try {
-      const headers = adminSessionToken ? { Authorization: `Bearer ${adminSessionToken}` } : {};
-      const res = await fetch(`${apiBase}/api/admin/status`, { headers, cache: 'no-cache' });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data) {
-        showAdminMsg(t ? t.admin_upload_error : 'Unable to reach server.');
-        return;
-      }
-
-      renderStorageSummary(data.storage);
-      const needsSetup = Boolean(data.setup_required);
-      const isAuth = Boolean(data.authenticated);
-
-      if (setupForm) setupForm.hidden = !needsSetup;
-      if (loginForm) loginForm.hidden = needsSetup || isAuth;
-      if (uploadForm) uploadForm.hidden = needsSetup || !isAuth;
-
-      if (!needsSetup && !isAuth) {
-        adminSessionToken = '';
-      }
-    } catch (_) {
-      showAdminMsg(t ? t.admin_upload_error : 'Unable to reach admin status.');
-    }
-  };
-
-  window.__refreshAdminDialogStatus = refreshAdminStatus;
-
-  const openDialog = () => {
-    showAdminMsg('');
-    if (typeof dialog.showModal === 'function') {
-      if (!dialog.open) dialog.showModal();
-    } else {
-      dialog.setAttribute('open', '');
-    }
-    refreshAdminStatus();
-  };
-
-  const closeDialog = () => {
-    if (typeof dialog.close === 'function' && dialog.open) {
-      dialog.close();
-    } else {
-      dialog.removeAttribute('open');
-    }
-  };
-
-  openBtn.addEventListener('click', openDialog);
-  if (closeX) closeX.addEventListener('click', closeDialog);
-  dialog.addEventListener('click', (e) => {
-    if (e.target === dialog) closeDialog();
+  if (appState.authFarmer) {
+    loadChatConversations();
+  }
+  const initialPage = getRoutePage(typeof window !== 'undefined' ? window.location.pathname : '/');
+  renderRouteView(initialPage, {
+    cropId: getQueryCropId(typeof window !== 'undefined' ? window.location.search : '')
   });
-
-  if (setupForm && setupPass) {
-    setupForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const t = getLangPack();
-      const apiBase = getMarketApiBase();
-      if (apiBase === null) return;
-      showAdminMsg('');
-      try {
-        const res = await fetch(`${apiBase}/api/admin/setup`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ passcode: setupPass.value })
-        });
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data || !data.token) {
-          showAdminMsg((data && data.message) || (t ? t.admin_upload_error : 'Setup failed.'));
-          return;
-        }
-        adminSessionToken = data.token;
-        setupPass.value = '';
-        await refreshAdminStatus();
-      } catch (_) {
-        showAdminMsg(t ? t.admin_upload_error : 'Setup failed.');
-      }
-    });
-  }
-
-  if (loginForm && loginPass) {
-    loginForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const t = getLangPack();
-      const apiBase = getMarketApiBase();
-      if (apiBase === null) return;
-      showAdminMsg('');
-      try {
-        const res = await fetch(`${apiBase}/api/admin/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ passcode: loginPass.value })
-        });
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data || !data.token) {
-          showAdminMsg((data && data.message) || (t ? t.admin_auth_required : 'Sign-in failed.'));
-          return;
-        }
-        adminSessionToken = data.token;
-        loginPass.value = '';
-        await refreshAdminStatus();
-      } catch (_) {
-        showAdminMsg(t ? t.admin_upload_error : 'Sign-in failed.');
-      }
-    });
-  }
-
-  if (uploadForm && csvFileInput) {
-    uploadForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const t = getLangPack();
-      const apiBase = getMarketApiBase();
-      const file = csvFileInput.files && csvFileInput.files[0];
-      if (apiBase === null || !file) return;
-      showAdminMsg('');
-      try {
-        const csvText = await file.text();
-        const res = await fetch(`${apiBase}/api/admin/mandi/upload`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${adminSessionToken}`
-          },
-          body: JSON.stringify({
-            csv: csvText,
-            source_type: sourceSelect ? sourceSelect.value : 'agmarknet_csv'
-          })
-        });
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data || !data.ok) {
-          if (res.status === 401) adminSessionToken = '';
-          showAdminMsg((data && data.message) || (t ? t.admin_upload_error : 'Upload failed.'));
-          await refreshAdminStatus();
-          return;
-        }
-        csvFileInput.value = '';
-        showAdminMsg(
-          t
-            ? formatTemplate(t.admin_upload_success_tpl, {
-                accepted: data.accepted_count ?? 0,
-                date: data.latest_reporting_date || '—'
-              })
-            : `Published ${data.accepted_count ?? 0} records.`
-        );
-        renderStorageSummary(data.storage);
-        loadMandiDashboard({ compareNearby: appState.mandiBoard.compareNearby });
-        runRecommendation(false, false);
-      } catch (_) {
-        showAdminMsg(t ? t.admin_upload_error : 'Upload failed.');
-      }
-    });
-  }
-
-  if (clearBtn && clearConfirmBtn) {
-    clearBtn.addEventListener('click', () => {
-      clearBtn.hidden = true;
-      clearConfirmBtn.hidden = false;
-    });
-
-    clearConfirmBtn.addEventListener('click', async () => {
-      const t = getLangPack();
-      const apiBase = getMarketApiBase();
-      if (apiBase === null) return;
-      showAdminMsg('');
-      try {
-        const res = await fetch(`${apiBase}/api/admin/mandi/clear`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${adminSessionToken}`
-          },
-          body: JSON.stringify({})
-        });
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data || !data.ok) {
-          if (res.status === 401) adminSessionToken = '';
-          showAdminMsg((data && data.message) || (t ? t.admin_upload_error : 'Clear failed.'));
-          await refreshAdminStatus();
-          return;
-        }
-        clearConfirmBtn.hidden = true;
-        clearBtn.hidden = false;
-        showAdminMsg(t ? t.admin_cleared_msg : 'Cleared.');
-        renderStorageSummary(data.storage);
-        loadMandiDashboard({ compareNearby: appState.mandiBoard.compareNearby });
-        runRecommendation(false, false);
-      } catch (_) {
-        showAdminMsg(t ? t.admin_upload_error : 'Clear failed.');
-      }
-    });
-  }
-
-  if (logoutBtn) {
-    logoutBtn.addEventListener('click', () => {
-      adminSessionToken = '';
-      showAdminMsg('');
-      refreshAdminStatus();
-    });
-  }
 }
 
 if (typeof document !== 'undefined') {

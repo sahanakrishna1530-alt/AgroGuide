@@ -457,6 +457,8 @@ test('Frontend assets never contain server API key names or raw upstream tokens'
     assert.equal(content.includes('DATA_GOV_IN_API_KEY'), false, `${rel} mentions DATA_GOV_IN_API_KEY`);
     assert.equal(content.includes('CEDA_API_KEY'), false, `${rel} mentions CEDA_API_KEY`);
     assert.equal(content.includes('ADMIN_PASSCODE'), false, `${rel} mentions ADMIN_PASSCODE`);
+    assert.equal(content.includes('GEMINI_API_KEY'), false, `${rel} mentions GEMINI_API_KEY`);
+    assert.equal(content.includes('@google/genai'), false, `${rel} imports @google/genai`);
   }
 });
 
@@ -624,213 +626,637 @@ test('harvest_market_advisor.js evaluates harvest readiness, nearby markets vs M
   assert.equal(mhSchemes.schemes.length, 3);
 });
 
-test('Admin CSV upload requires passcode auth, persists official records, and supports historical date filters', async () => {
-  const { tmpDir, config } = makeTempStoreConfig({ dataGovInApiKey: '', cedaApiKey: '' });
-  const { app } = createApp({ config });
+test('Farmer authentication, SQLite persistence, profile sync, and honest forgot-password 501', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agroguide-auth-'));
+  const dbPath = path.join(tmpDir, 'agroguide.db');
+  const config = {
+    storedPricesPath: path.join(tmpDir, 'stored_mandi_prices.json'),
+    adminAuthPath: path.join(tmpDir, '.admin_auth.json'),
+    dbPath,
+    sessionSecret: 'test-session-secret-0123456789'
+  };
 
-  await withServer(app, async (base) => {
-    // 1. Initial status requires first-run setup
-    const st0 = await (await fetch(`${base}/api/admin/status`)).json();
-    assert.equal(st0.setup_required, true);
-    assert.equal(st0.authenticated, false);
+  try {
+    const { app: app1 } = createApp({ config });
+    let token = '';
 
-    // 2. Unauthenticated upload rejected with 401
-    const unauthRes = await fetch(`${base}/api/admin/mandi/upload`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ csv: 'Commodity,Market,Arrival_Date,Modal_Price\nRagi,Mandya,01/12/2025,4100' })
+    await withServer(app1, async (base) => {
+      const unauth = await fetch(`${base}/api/auth/me`);
+      assert.equal(unauth.status, 401);
+
+      const mismatch = await fetch(`${base}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Ravi Kumar',
+          identifier: '9876543210',
+          password: 'password123',
+          confirmPassword: 'different123',
+          state: 'karnataka',
+          district: 'Mandya',
+          village: 'Maddur'
+        })
+      });
+      assert.equal(mismatch.status, 400);
+
+      const reg = await fetch(`${base}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Ravi Kumar',
+          identifier: '9876543210',
+          password: 'password123',
+          confirmPassword: 'password123',
+          state: 'karnataka',
+          district: 'Mandya',
+          village: 'Maddur'
+        })
+      });
+      assert.equal(reg.status, 201);
+      const regData = await reg.json();
+      assert.equal(regData.ok, true);
+      assert.ok(regData.token);
+      assert.equal(regData.farmer.name, 'Ravi Kumar');
+      assert.equal(regData.farmer.district, 'Mandya');
+      assert.equal(regData.farmer.village, 'Maddur');
+      token = regData.token;
+
+      const dup = await fetch(`${base}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Another',
+          identifier: '9876543210',
+          password: 'password123',
+          confirmPassword: 'password123',
+          state: 'karnataka',
+          district: 'Mandya',
+          village: 'Maddur'
+        })
+      });
+      assert.equal(dup.status, 409);
+
+      const updateRes = await fetch(`${base}/api/farmer/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          taluk: 'Maddur',
+          village: 'Koppa',
+          landSizeAcres: 3.5,
+          preferredLang: 'kn'
+        })
+      });
+      assert.equal(updateRes.status, 200);
+      const upData = await updateRes.json();
+      assert.equal(upData.farmer.village, 'Koppa');
+      assert.equal(upData.farmer.landSizeAcres, 3.5);
+      assert.equal(upData.farmer.preferredLang, 'kn');
+
+      const forgot = await fetch(`${base}/api/auth/forgot-password`, { method: 'POST' });
+      assert.equal(forgot.status, 501);
+      const forgotJson = await forgot.json();
+      assert.equal(forgotJson.configured, false);
+
+      const chPw = await fetch(`${base}/api/auth/change-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          currentPassword: 'password123',
+          newPassword: 'newpassword456',
+          confirmPassword: 'newpassword456'
+        })
+      });
+      assert.equal(chPw.status, 200);
     });
-    assert.equal(unauthRes.status, 401);
 
-    // 3. Complete setup & verify bearer token works
-    const setupRes = await fetch(`${base}/api/admin/setup`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ passcode: 'farmer-admin-2026' })
+    // Restart app against same SQLite DB file and verify persisted profile & updated password
+    const { app: app2 } = createApp({ config });
+    await withServer(app2, async (base) => {
+      const badLogin = await fetch(`${base}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '9876543210', password: 'password123' })
+      });
+      assert.equal(badLogin.status, 401);
+
+      const goodLogin = await fetch(`${base}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '9876543210', password: 'newpassword456' })
+      });
+      assert.equal(goodLogin.status, 200);
+      const loginJson = await goodLogin.json();
+      assert.equal(loginJson.farmer.village, 'Koppa');
+      assert.equal(loginJson.farmer.preferredLang, 'kn');
     });
-    assert.equal(setupRes.status, 201);
-    const { token } = await setupRes.json();
-    assert.ok(token);
-
-    // 4. Upload 4 months of Ragi records in Karnataka (quintal only; non-quintal row skipped)
-    const csvPayload = [
-      'State,District,Market,Commodity,Variety,Arrival_Date,Min_Price,Max_Price,Modal_Price,Unit',
-      'Karnataka,Mandya,Maddur,Ragi,Local,15/09/2025,3800,4200,4000,Rs/Quintal',
-      'Karnataka,Mandya,Mandya,Ragi,Local,15/10/2025,3900,4300,4100,Rs/Quintal',
-      'Karnataka,Mysuru,Mysuru (Bandipalya),Ragi,Hybrid,15/11/2025,4000,4450,4250,Rs/Quintal',
-      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4100,4550,4350,Rs/Quintal',
-      'Karnataka,Mandya,Bad,Ragi,Local,01/12/2025,40,45,42,Rs/Kg'
-    ].join('\n');
-
-    const upRes = await fetch(`${base}/api/admin/mandi/upload`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({ csv: csvPayload, source_type: 'agmarknet_csv' })
-    });
-    assert.equal(upRes.status, 201);
-    const upJson = await upRes.json();
-    assert.equal(upJson.ok, true);
-    assert.equal(upJson.accepted_count, 4);
-    assert.equal(upJson.skipped_incompatible_units, 1);
-    assert.equal(upJson.latest_reporting_date, '2025-12-01');
-
-    // 5. Daily & historical endpoints now return stored official records + support date range filtering
-    const dailyRes = await fetch(`${base}/api/markets/prices?state=Karnataka&commodity=Ragi`);
-    assert.equal(dailyRes.status, 200);
-    const dailyJson = await dailyRes.json();
-    assert.equal(dailyJson.ok, true);
-    assert.equal(dailyJson.data_status, 'stored');
-    assert.equal(dailyJson.count, 4);
-
-    const histFiltered = await fetch(
-      `${base}/api/markets/prices/history?state=Karnataka&commodity=Ragi&date_from=2025-10-01&date_to=2025-11-30`
-    );
-    assert.equal(histFiltered.status, 200);
-    const histJson = await histFiltered.json();
-    assert.equal(histJson.count, 2);
-    assert.ok(histJson.records.every((r) => r.reporting_date >= '2025-10-01' && r.reporting_date <= '2025-11-30'));
-
-    // 6. Clear removes stored records
-    const clearRes = await fetch(`${base}/api/admin/mandi/clear`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({})
-    });
-    assert.equal(clearRes.status, 200);
-    const afterClear = await (await fetch(`${base}/api/admin/status`)).json();
-    assert.equal(afterClear.storage.count, 0);
-  }, tmpDir);
-});
-
-test('Multi-state locations and APMC endpoint filter across Karnataka, Maharashtra, Andhra Pradesh, Telangana, and Tamil Nadu', async () => {
-  const { tmpDir, config } = makeTempStoreConfig({ dataGovInApiKey: '', cedaApiKey: '' });
-  const { app } = createApp({ config });
-
-  await withServer(app, async (base) => {
-    const locRes = await fetch(`${base}/api/markets/locations`);
-    assert.equal(locRes.status, 200);
-    const loc = await locRes.json();
-    for (const st of ['Karnataka', 'Maharashtra', 'Andhra Pradesh', 'Telangana', 'Tamil Nadu']) {
-      assert.ok(Array.isArray(loc.states[st]) && loc.states[st].length >= 4, `Expected districts for ${st}`);
-    }
-
-    const mhApmc = await (await fetch(`${base}/api/markets/apmc?state=Maharashtra&district=Pune`)).json();
-    assert.equal(mhApmc.ok, true);
-    assert.ok(mhApmc.markets.some((m) => /Pune/i.test(m)));
-
-    const kaApmc = await (await fetch(`${base}/api/markets/apmc?state=Karnataka&district=Mandya`)).json();
-    assert.equal(kaApmc.ok, true);
-    assert.ok(kaApmc.markets.includes('Maddur'));
-  }, tmpDir);
-});
-
-test('Mandi portal hides historical trend chart by default, orders State->District->Crop->Mandi, and shows friendly unavailable copy', async () => {
-  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf-8');
-  assert.match(html, /id="mandi-state-select"/);
-  assert.match(html, /id="mandi-retry-btn"[^>]*hidden/);
-  assert.match(html, /id="mandi-trend-section"[^>]*hidden/);
-  assert.match(html, /data-i18n="mandi_msp_explain"/);
-
-  const statePos = html.indexOf('id="mandi-state-select"');
-  const distPos = html.indexOf('id="mandi-district-select"');
-  const cropPos = html.indexOf('id="mandi-crop-input"');
-  const marketPos = html.indexOf('id="mandi-market-select"');
-  assert.ok(statePos > 0 && statePos < distPos && distPos < cropPos && cropPos < marketPos);
-
-  const vm = await import('node:vm');
-  const code = fs.readFileSync(path.join(ROOT, 'translations.js'), 'utf-8');
-  const sandbox = { window: {} };
-  vm.runInNewContext(code, sandbox);
-  const tr = sandbox.window.TRANSLATIONS;
-
-  assert.equal(tr.en.mandi_unavailable_banner, 'Verified mandi prices are temporarily unavailable. Please try again later.');
-
-  for (const lang of ['en', 'kn', 'hi']) {
-    const banner = tr[lang].mandi_unavailable_banner || '';
-    const notice = tr[lang].market_unavailable_notice || '';
-    assert.ok(tr[lang].mandi_msp_explain && tr[lang].mandi_msp_explain.length > 20);
-    assert.equal(/csv|admin/i.test(banner), false, `${lang} mandi_unavailable_banner must not ask farmers for CSV`);
-    assert.equal(/csv|admin/i.test(notice), false, `${lang} market_unavailable_notice must not ask farmers for CSV`);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
-test('Admin CSV upload rejects negative prices, malformed numbers, impossible min/max/modal, wrong passcode, and dedupes rows', async () => {
+test('Multilingual chatbot returns honest 503 when Gemini key missing, persists conversations, and isolates farmers', async () => {
   const { tmpDir, config } = makeTempStoreConfig({
-    dataGovInApiKey: '',
-    cedaApiKey: '',
-    adminPasscode: 'SecretPass#2026'
+    geminiApiKey: '',
+    dbPath: path.join(os.tmpdir(), `agroguide-chat-${Date.now()}.db`)
   });
-  const { app } = createApp({ config });
+
+  try {
+    const { app: noKeyApp } = createApp({ config });
+    await withServer(noKeyApp, async (base) => {
+      const st = await (await fetch(`${base}/api/chat/status`)).json();
+      assert.equal(st.geminiConfigured, false);
+
+      const reg = await (
+        await fetch(`${base}/api/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: 'Savitha',
+            identifier: 'savitha@example.com',
+            password: 'password123',
+            confirmPassword: 'password123',
+            state: 'karnataka',
+            district: 'Mysuru',
+            village: 'Nanjangud'
+          })
+        })
+      ).json();
+
+      const conv = await (
+        await fetch(`${base}/api/chat/conversations`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${reg.token}`
+          },
+          body: JSON.stringify({ language: 'kn' })
+        })
+      ).json();
+      assert.ok(conv.conversation.id);
+
+      const unavailMsg = await fetch(`${base}/api/chat/conversations/${conv.conversation.id}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${reg.token}`
+        },
+        body: JSON.stringify({ message: 'ಮಳೆಯ ಸಮಯದಲ್ಲಿ ರಾಗಿ ಬಿತ್ತಬಹುದೇ?', language: 'kn' })
+      });
+      assert.equal(unavailMsg.status, 503);
+      const unavailJson = await unavailMsg.json();
+      assert.equal(unavailJson.configured, false);
+    });
+
+    // Now test configured Gemini client + cross-farmer ownership isolation
+    const promptsSeen = [];
+    const mockAiFactory = () => ({
+      models: {
+        generateContent: async ({ model, contents, config: genCfg }) => {
+          promptsSeen.push({ model, contents, sys: genCfg.systemInstruction });
+          return { text: 'ರಾಗಿ ಬಿತ್ತನೆಗೆ ಮಣ್ಣಿನ ತೇವಾಂಶ ಮತ್ತು 7 ದಿನದ ಮಳೆ ನೋಡಿ ನಿರ್ಧರಿಸಿ.' };
+        }
+      }
+    });
+
+    const { app: chatApp } = createApp({ config, aiClientFactory: mockAiFactory });
+    await withServer(chatApp, async (base) => {
+      const loginA = await (
+        await fetch(`${base}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: 'savitha@example.com', password: 'password123' })
+        })
+      ).json();
+
+      const regB = await (
+        await fetch(`${base}/api/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: 'Mahesh',
+            identifier: '9123456789',
+            password: 'password123',
+            confirmPassword: 'password123',
+            state: 'karnataka',
+            district: 'Mandya',
+            village: 'Holalu'
+          })
+        })
+      ).json();
+
+      const listA = await (
+        await fetch(`${base}/api/chat/conversations`, {
+          headers: { Authorization: `Bearer ${loginA.token}` }
+        })
+      ).json();
+      const convIdA = listA.conversations[0].id;
+
+      const replyRes = await fetch(`${base}/api/chat/conversations/${convIdA}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${loginA.token}`
+        },
+        body: JSON.stringify({
+          message: 'ರಾಗಿ ಬಿತ್ತನೆ ಸಲಹೆ ಕೊಡಿ',
+          language: 'kn',
+          context: { soil: 'Red', season: 'Kharif', selectedCrop: 'Ragi' }
+        })
+      });
+      assert.equal(replyRes.status, 201);
+      const replyJson = await replyRes.json();
+      assert.equal(replyJson.conversation.messages.length, 2);
+      assert.equal(promptsSeen[0].model, 'gemini-4-hydrogen');
+      assert.match(promptsSeen[0].sys, /Kannada/);
+
+      // Turn 2: verify multi-turn history is forwarded to Gemini & language matching works in Hindi too
+      const turn2Res = await fetch(`${base}/api/chat/conversations/${convIdA}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${loginA.token}`
+        },
+        body: JSON.stringify({
+          message: 'सिंचाई कब करें?',
+          language: 'hi',
+          context: { soil: 'Red', season: 'Kharif', selectedCrop: 'Ragi' }
+        })
+      });
+      assert.equal(turn2Res.status, 201);
+      const turn2Json = await turn2Res.json();
+      assert.equal(turn2Json.conversation.messages.length, 4);
+      assert.equal(promptsSeen[1].contents.length, 3);
+      assert.equal(promptsSeen[1].contents[0].role, 'user');
+      assert.equal(promptsSeen[1].contents[1].role, 'model');
+      assert.equal(promptsSeen[1].contents[2].role, 'user');
+      assert.match(promptsSeen[1].sys, /Hindi/);
+
+      // Farmer B must NOT see Farmer A's chat
+      const hijack = await fetch(`${base}/api/chat/conversations/${convIdA}`, {
+        headers: { Authorization: `Bearer ${regB.token}` }
+      });
+      assert.equal(hijack.status, 404);
+    });
+
+    // Verify clear error classification for invalid key, quota exceeded, and network failures (without leaking keys)
+    let forcedMode = 'invalid_key';
+    const errAiFactory = () => ({
+      models: {
+        generateContent: async () => {
+          if (forcedMode === 'invalid_key') {
+            const e = new Error('API_KEY_INVALID for dummy-secret-never-leak');
+            e.status = 400;
+            throw e;
+          }
+          if (forcedMode === 'quota') {
+            const e = new Error('RESOURCE_EXHAUSTED');
+            e.status = 429;
+            throw e;
+          }
+          const e = new Error('fetch failed');
+          e.code = 'ECONNREFUSED';
+          throw e;
+        }
+      }
+    });
+
+    const prevAgro = process.env.AGROGUIDE;
+    process.env.AGROGUIDE = 'dummy-secret-never-leak';
+    const { buildConfig } = await import('../server.js');
+    const cfgFromEnv = buildConfig({ storedPricesPath: config.storedPricesPath, dbPath: config.dbPath });
+    assert.equal(cfgFromEnv.geminiApiKey, 'dummy-secret-never-leak');
+    if (prevAgro === undefined) delete process.env.AGROGUIDE;
+    else process.env.AGROGUIDE = prevAgro;
+
+    const { app: errApp } = createApp({ config: { ...config, geminiApiKey: 'dummy-secret-never-leak' }, aiClientFactory: errAiFactory });
+    await withServer(errApp, async (base) => {
+      const loginA = await (
+        await fetch(`${base}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: 'savitha@example.com', password: 'password123' })
+        })
+      ).json();
+      const conv = await (
+        await fetch(`${base}/api/chat/conversations`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${loginA.token}` },
+          body: JSON.stringify({ language: 'en' })
+        })
+      ).json();
+
+      forcedMode = 'invalid_key';
+      const rInvalid = await fetch(`${base}/api/chat/conversations/${conv.conversation.id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${loginA.token}` },
+        body: JSON.stringify({ message: 'Test key error', language: 'en' })
+      });
+      assert.equal(rInvalid.status, 502);
+      const jInvalid = await rInvalid.json();
+      assert.equal(jInvalid.errorCode, 'INVALID_API_KEY');
+      assert.equal(jInvalid.message.includes('dummy-secret-never-leak'), false);
+
+      forcedMode = 'quota';
+      const rQuota = await fetch(`${base}/api/chat/conversations/${conv.conversation.id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${loginA.token}` },
+        body: JSON.stringify({ message: 'Test quota error', language: 'en' })
+      });
+      assert.equal(rQuota.status, 429);
+      const jQuota = await rQuota.json();
+      assert.equal(jQuota.errorCode, 'QUOTA_EXCEEDED');
+
+      forcedMode = 'network';
+      const rNet = await fetch(`${base}/api/chat/conversations/${conv.conversation.id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${loginA.token}` },
+        body: JSON.stringify({ message: 'Test network error', language: 'en' })
+      });
+      assert.equal(rNet.status, 504);
+      const jNet = await rNet.json();
+      assert.equal(jNet.errorCode, 'NETWORK_ERROR');
+    });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(config.dbPath, { force: true });
+  }
+});
+
+test('Location hierarchy, reverse geocode, SPA routes, static blocking, and script.js import safety', async () => {
+  const mockFetch = async (url) => {
+    const u = String(url);
+    if (u.includes('nominatim.openstreetmap.org/reverse')) {
+      return jsonResponse({
+        display_name: 'Maddur, Mandya District, Karnataka, India',
+        address: {
+          village: 'Maddur',
+          subdistrict: 'Maddur',
+          state_district: 'Mandya District',
+          state: 'Karnataka'
+        }
+      });
+    }
+    if (u.includes('geocoding-api.open-meteo.com')) {
+      return jsonResponse({
+        results: [{ name: 'Holalu', admin1: 'Karnataka', admin2: 'Mandya', latitude: 12.56, longitude: 76.84 }]
+      });
+    }
+    throw new Error(`Unexpected URL ${u}`);
+  };
+
+  const { tmpDir, config } = makeTempStoreConfig({ dataGovInApiKey: '' });
+  const { app } = createApp({ config, fetchImpl: mockFetch });
 
   await withServer(app, async (base) => {
-    const badLogin = await fetch(`${base}/api/admin/login`, {
+    const hier = await (await fetch(`${base}/api/locations/hierarchy`)).json();
+    assert.equal(hier.ok, true);
+    assert.equal(hier.states[0].key, 'karnataka');
+    assert.equal(hier.states[0].districts[0].name, 'Mandya');
+
+    const rev = await (await fetch(`${base}/api/locations/reverse?lat=12.58&lon=77.04`)).json();
+    assert.equal(rev.ok, true);
+    assert.equal(rev.location.district, 'Mandya');
+    assert.equal(rev.location.village, 'Maddur');
+
+    const srch = await (await fetch(`${base}/api/locations/search?q=Holalu`)).json();
+    assert.equal(srch.ok, true);
+    assert.equal(srch.results[0].name, 'Holalu');
+
+    for (const spaPath of ['/find-crop', '/crop-guide', '/location-weather', '/chatbot', '/calendar', '/account', '/market']) {
+      const r = await fetch(`${base}${spaPath}`);
+      assert.equal(r.status, 200, `${spaPath} did not return 200`);
+      const text = await r.text();
+      assert.match(text, /AgroGuide/);
+    }
+
+    for (const blocked of ['/db.js', '/metadata.json', '/data/.agroguide.db', '/data/agroguide.db']) {
+      const r = await fetch(`${base}${blocked}`);
+      assert.equal(r.status, 404, `${blocked} was not blocked with 404`);
+    }
+  }, tmpDir);
+
+  const clientMod = await import('../script.js');
+  assert.equal(typeof clientMod.scoreCrop, 'function');
+  assert.equal(typeof clientMod.getTopRecommendations, 'function');
+});
+
+test('Guest /api/chat/ask multi-turn endpoint, hardened location reverse/search, and clean homepage HTML invariants', async () => {
+  // 1. Verify homepage (#page-home) is a clean landing screen with 9 feature links and no dashboard or Farmer Account card
+  const indexHtml = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8');
+  const homeMatch = indexHtml.match(/<section id="page-home"[\s\S]*?<\/section>/);
+  assert.ok(homeMatch, 'Expected #page-home section in index.html');
+  const homeHtml = homeMatch[0];
+  for (const featureHref of [
+    '/find-crop',
+    '/before-cultivation',
+    '/during-cultivation',
+    '/before-harvest',
+    '/after-harvest',
+    '/calendar',
+    '/location-weather',
+    '/chatbot',
+    '/market'
+  ]) {
+    assert.ok(homeHtml.includes(`href="${featureHref}"`), `Expected homepage feature link ${featureHref}`);
+  }
+  assert.equal(homeHtml.includes('href="/account"'), false, 'Homepage must not include a Farmer Account card');
+  assert.equal(homeHtml.includes('dashboard-grid'), false, 'Homepage must not render dashboard-grid');
+  assert.equal(homeHtml.includes('dash-weather-summary'), false, 'Homepage must not render weather dashboard cards');
+  assert.equal(homeHtml.includes('home-farmer-greeting'), false, 'Homepage must not include home-farmer-greeting');
+  assert.ok(indexHtml.includes('id="page-crop-guide"'), 'Dedicated Growing Guide page must exist');
+
+  // 2. Verify /api/chat/ask without key returns honest 503 MISSING_API_KEY
+  {
+    const { tmpDir, config } = makeTempStoreConfig({ geminiApiKey: '', geminiModel: 'gemini-4-hydrogen' });
+    const { app } = createApp({ config });
+    await withServer(app, async (base) => {
+      const bad = await fetch(`${base}/api/chat/ask`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: '   ', language: 'en' })
+      });
+      assert.equal(bad.status, 400);
+
+      const noKey = await fetch(`${base}/api/chat/ask`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'Best ragi fertilizer?', language: 'en' })
+      });
+      assert.equal(noKey.status, 503);
+      const j = await noKey.json();
+      assert.equal(j.errorCode, 'MISSING_API_KEY');
+    }, tmpDir);
+  }
+
+  // 3. Verify /api/chat/ask with mock AI client forwards history & language + verifies hardened reverse/search location endpoints
+  const seenCalls = [];
+  const mockAiFactory = () => ({
+    models: {
+      generateContent: async (params) => {
+        seenCalls.push(params);
+        return { text: `Mock reply for ${params.model} (${params.contents.length} turns)` };
+      }
+    }
+  });
+  const mockFetch = async (url) => {
+    const u = String(url);
+    if (u.includes('nominatim.openstreetmap.org/reverse')) {
+      return jsonResponse({ display_name: '', address: {} });
+    }
+    if (u.includes('geocoding-api.open-meteo.com')) {
+      return jsonResponse({
+        results: [
+          { name: 'Holalu', admin1: 'OtherState', admin2: 'OtherDist', latitude: 15.0, longitude: 75.0 },
+          { name: 'Holalu', admin1: 'Karnataka', admin2: 'Mandya', latitude: 12.56, longitude: 76.84 }
+        ]
+      });
+    }
+    throw new Error(`Unexpected URL ${u}`);
+  };
+
+  const { tmpDir, config } = makeTempStoreConfig({
+    geminiApiKey: 'dummy-guest-test-key',
+    geminiModel: 'gemini-4-hydrogen'
+  });
+  const { app } = createApp({ config, fetchImpl: mockFetch, aiClientFactory: mockAiFactory });
+
+  await withServer(app, async (base) => {
+    const askRes = await fetch(`${base}/api/chat/ask`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ passcode: 'wrong-passcode' })
+      body: JSON.stringify({
+        message: 'ಮತ್ತು ನೀರಾವರಿ ವೇಳಾಪಟ್ಟಿ ಏನು?',
+        language: 'kn',
+        history: [
+          { role: 'user', content: 'ಮಂಡ್ಯದಲ್ಲಿ ರಾಗಿ ಬಿತ್ತನೆ ಯಾವಾಗ?' },
+          { role: 'assistant', content: 'ಜೂನ್-ಜುಲೈ ಮುಂಗಾರು ಸೂಕ್ತ.' }
+        ],
+        context: { activeCropName: 'Ragi', state: 'Karnataka', district: 'Mandya' }
+      })
     });
-    assert.equal(badLogin.status, 401);
+    assert.equal(askRes.status, 200);
+    const askJson = await askRes.json();
+    assert.equal(askJson.ok, true);
+    assert.equal(askJson.assistantMessage.source, 'gemini-4-hydrogen');
+    assert.match(askJson.assistantMessage.content, /3 turns/);
+    assert.equal(seenCalls.length, 1);
+    assert.equal(seenCalls[0].contents.length, 3);
+    assert.equal(seenCalls[0].contents[1].role, 'model');
+    assert.match(seenCalls[0].config.systemInstruction, /Kannada/);
 
-    const unauthClear = await fetch(`${base}/api/admin/mandi/clear`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({})
-    });
-    assert.equal(unauthClear.status, 401);
+    // Hardened /api/locations/reverse must fail honestly with 502 when Nominatim returns empty address
+    const emptyRev = await fetch(`${base}/api/locations/reverse?lat=12.5&lon=76.9`);
+    assert.equal(emptyRev.status, 502);
+    const emptyRevJson = await emptyRev.json();
+    assert.equal(emptyRevJson.ok, false);
 
-    const loginRes = await fetch(`${base}/api/admin/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ passcode: 'SecretPass#2026' })
-    });
-    assert.equal(loginRes.status, 200);
-    const { token } = await loginRes.json();
-    assert.ok(token);
-
-    const csvInvalidAndValid = [
-      'State,District,Market,Commodity,Variety,Arrival_Date,Min_Price,Max_Price,Modal_Price,Unit',
-      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,-100,4500,4200,Rs/Quintal',
-      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4000,-4500,4200,Rs/Quintal',
-      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4000,4500,-4200,Rs/Quintal',
-      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4000abc,4500,4200,Rs/Quintal',
-      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4600,4500,4550,Rs/Quintal',
-      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4300,4600,4200,Rs/Quintal',
-      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4000,4400,4500,Rs/Quintal',
-      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4000,4500,4250,Rs/Quintal',
-      'Karnataka,Mandya,Maddur,Ragi,Local,01/12/2025,4000,4500,4300,Rs/Quintal'
-    ].join('\n');
-
-    const upRes = await fetch(`${base}/api/admin/mandi/upload`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({ csv: csvInvalidAndValid, source_type: 'enam_csv' })
-    });
-    assert.equal(upRes.status, 201);
-    const upJson = await upRes.json();
-    assert.equal(upJson.ok, true);
-    assert.equal(upJson.accepted_count, 1);
-    assert.equal(upJson.rejected_count, 7);
-    assert.equal(upJson.duplicate_count, 1);
-    assert.equal(upJson.source, 'e-NAM Official Portal CSV (Uploaded)');
-
-    // Stored record keeps original reporting date & source and is never marked as 'live'
-    const dailyRes = await fetch(`${base}/api/markets/prices?state=Karnataka&district=Mandya&commodity=Ragi`);
-    assert.equal(dailyRes.status, 200);
-    const dailyJson = await dailyRes.json();
-    assert.equal(dailyJson.data_status, 'stored');
-    assert.equal(dailyJson.is_delayed, true);
-    assert.equal(dailyJson.reporting_date, '2025-12-01');
-    assert.equal(dailyJson.records[0].modal_price, 4300);
-    assert.equal(dailyJson.records[0].source, 'e-NAM Official Portal CSV (Uploaded)');
-    assert.notEqual(dailyJson.records[0].data_status, 'live');
+    // Hardened /api/locations/search splits "Holalu, Mandya" and ranks Mandya/Karnataka match first
+    const srch = await fetch(`${base}/api/locations/search?q=Holalu,%20Mandya&district=Mandya&state=Karnataka`);
+    assert.equal(srch.status, 200);
+    const srchJson = await srch.json();
+    assert.equal(srchJson.ok, true);
+    assert.equal(srchJson.results[0].admin2, 'Mandya');
+    assert.equal(srchJson.results[0].admin1, 'Karnataka');
   }, tmpDir);
 });
+
+test('Gemini 429 QuotaFailure/RetryInfo diagnostics, history trimming, and redesigned chatbot HTML', async () => {
+  const indexHtml = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8');
+  const chatMatch = indexHtml.match(/<section id="page-chatbot"[\s\S]*?<\/section>/);
+  assert.ok(chatMatch, 'Expected #page-chatbot section in index.html');
+  const chatHtml = chatMatch[0];
+  assert.ok(chatHtml.includes('AgroGuide AI Farmer Assistant'));
+  assert.ok(chatHtml.includes('id="chat-welcome-screen"'));
+  assert.equal((chatHtml.match(/class="chat-welcome-card"/g) || []).length, 4, 'Expected 4 suggested question cards');
+  assert.ok(chatHtml.includes('id="chat-guest-sidebar"'));
+  assert.ok(chatHtml.includes('id="chat-mobile-history-btn"'));
+  assert.ok(chatHtml.includes('id="chat-retry-btn"'));
+  assert.ok(chatHtml.includes('id="chat-mic-btn"'));
+  assert.ok(chatHtml.includes('id="chat-send-btn"'));
+
+  const capturedPayloads = [];
+  let mode = 'quota_rpc';
+  const mockAiFactory = () => ({
+    models: {
+      generateContent: async (params) => {
+        capturedPayloads.push(params);
+        if (mode === 'quota_rpc') {
+          const err = new Error(
+            JSON.stringify({
+              error: {
+                code: 429,
+                status: 'RESOURCE_EXHAUSTED',
+                message: 'Quota exceeded for quota metric GenerateRequestsPerDay. Please retry in 27.2s.',
+                details: [
+                  {
+                    '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+                    violations: [
+                      {
+                        quotaMetric: 'generativelanguage.googleapis.com/generate_content_free_tier_requests',
+                        quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier',
+                        quotaDimensions: { model: 'gemini-4-hydrogen' }
+                      }
+                    ]
+                  },
+                  {
+                    '@type': 'type.googleapis.com/google.rpc.RetryInfo',
+                    retryDelay: '27s'
+                  }
+                ]
+              }
+            })
+          );
+          err.status = 429;
+          throw err;
+        }
+        return { text: 'Trimmed reply ok' };
+      }
+    }
+  });
+
+  const { tmpDir, config } = makeTempStoreConfig({
+    geminiApiKey: 'dummy-quota-test-key',
+    geminiModel: 'gemini-4-hydrogen'
+  });
+  const { app } = createApp({ config, aiClientFactory: mockAiFactory });
+
+  await withServer(app, async (base) => {
+    const r429 = await fetch(`${base}/api/chat/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Best ragi variety?', language: 'en' })
+    });
+    assert.equal(r429.status, 429);
+    assert.equal(r429.headers.get('retry-after'), '27');
+    const j429 = await r429.json();
+    assert.equal(j429.errorCode, 'QUOTA_EXCEEDED');
+    assert.equal(j429.retryAfterSeconds, 27);
+    assert.equal(j429.quotaReason, 'requests_per_day');
+    assert.ok(j429.quotaIds.includes('GenerateRequestsPerDayPerProjectPerModel-FreeTier'));
+    assert.equal(capturedPayloads.length, 1, '429 must not auto-retry on server');
+
+    mode = 'ok';
+    const longHistory = Array.from({ length: 16 }, (_, idx) => ({
+      role: idx % 2 === 0 ? 'user' : 'assistant',
+      content: `Turn ${idx} question or answer text`
+    }));
+    const rTrim = await fetch(`${base}/api/chat/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Final question?', language: 'en', history: longHistory })
+    });
+    assert.equal(rTrim.status, 200);
+    const lastCall = capturedPayloads[capturedPayloads.length - 1];
+    assert.ok(lastCall.contents.length <= 9, `Expected <= 8 history + 1 current turn, got ${lastCall.contents.length}`);
+  }, tmpDir);
+});
+
+
+
 

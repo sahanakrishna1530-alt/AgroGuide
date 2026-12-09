@@ -1,0 +1,282 @@
+{
+  "note": "Structured Karnataka priority State -> District -> Taluk -> Village/Town reference plus major regional hubs. For villages outside this list, use Search Village or GPS Auto-Detect.",
+  "states": [
+    {
+      "key": "karnataka",
+      "name": "Karnataka",
+      "districts": [
+        {
+          "name": "Mandya",
+          "lat": 12.5223,
+          "lon": 76.89746,
+          "taluks": [
+            { "name": "Mandya", "villages": ["Mandya", "Holalu", "Dudda", "Basaralu", "Keragodu"] },
+            { "name": "Maddur", "villages": ["Maddur", "Besagarahalli", "Koppa", "Chikkarasinakere", "Shivapura"] },
+            { "name": "Malavalli", "villages": ["Malavalli", "Halaguru", "Kirugavalu", "B.G. Pura"] },
+            { "name": "Pandavapura", "villages": ["Pandavapura", "Melukote", "Chinkurali", "Kyathanahalli"] },
+            { "name": "Srirangapatna", "villages": ["Srirangapatna", "Arakere", "K. Shettihalli", "Belagola"] },
+            { "name": "Nagamangala", "villages": ["Nagamangala", "Belluru", "Bindiganavile", "Devalapura"] },
+            { "name": "K.R. Pet", "villages": ["Krishnarajapet", "Kikkeri", "Bookanakere", "Santhebachahalli"] }
+          ]
+        },
+        {
+          "name": "Mysuru",
+          "lat": 12.29791,
+          "lon": 76.63925,
+          "taluks": [
+            { "name": "Mysuru", "villages": ["Mysuru", "Yelwal", "Jayapura", "Varuna"] },
+            { "name": "Nanjangud", "villages": ["Nanjangud", "Hullahalli", "Chikkayyana Chatra", "Kavalande"] },
+            { "name": "Hunsur", "villages": ["Hunsur", "Bilikere", "Gavadagere", "Hanagodu"] },
+            { "name": "T. Narasipura", "villages": ["T. Narasipura", "Bannur", "Sosale", "Talakadu"] },
+            { "name": "K.R. Nagar", "villages": ["Krishnarajanagara", "Mirle", "Saligrama", "Hebbalu"] },
+            { "name": "Periyapatna", "villages": ["Periyapatna", "Bettadapura", "Ravandur", "Bylakuppe"] }
+          ]
+        },
+        {
+          "name": "Hassan",
+          "lat": 13.00715,
+          "lon": 76.0962,
+          "taluks": [
+            { "name": "Hassan", "villages": ["Hassan", "Dudda", "Salagame", "Kattaya"] },
+            { "name": "Arsikere", "villages": ["Arsikere", "Banavara", "Javagal", "Gandasi"] },
+            { "name": "Channarayapatna", "villages": ["Channarayapatna", "Nuggehalli", "Hirisave", "Shravanabelagola"] },
+            { "name": "Belur", "villages": ["Belur", "Halebeedu", "Arehalli", "Bikkodu"] },
+            { "name": "Holenarasipura", "villages": ["Holenarasipura", "Halekote", "Hallimysore"] }
+          ]
+        },
+        {
+          "name": "Tumakuru",
+          "lat": 13.34136,
+          "lon": 77.1022,
+          "taluks": [
+            { "name": "Tumakuru", "villages": ["Tumakuru", "Kyathsandra", "Hebbur", "Urdigere"] },
+            { "name": "Tiptur", "villages": ["Tiptur", "Nonavinakere", "Kibbanahalli", "Honnavalli"] },
+            { "name": "Gubbi", "villages": ["Gubbi", "Nittur", "Chelur", "Kadaba"] },
+            { "name": "Sira", "villages": ["Sira", "Kallambella", "Bukkapatna", "Pattanaikanahalli"] },
+            { "name": "Kunigal", "villages": ["Kunigal", "Huliyurdurga", "Yediyur", "Amruthur"] }
+          ]
+        },
+        {
+          "name": "Bengaluru Rural",
+          "lat": 12.97194,
+          "lon": 77.59369,
+          "taluks": [
+            { "name": "Doddaballapura", "villages": ["Doddaballapura", "Sasalu", "Madhure", "Tubagere"] },
+            { "name": "Devanahalli", "villages": ["Devanahalli", "Vijayapura", "Channarayapatna", "Kundana"] },
+            { "name": "Hoskote", "villages": ["Hoskote", "Nandagudi", "Jadigenahalli", "Sulibele"] },
+            { "name": "Nelamangala", "villages": ["Nelamangala", "Tyamagondlu", "Sompura", "Dabaspet"] }
+          ]
+        },
+        {
+          "name": "Chikkamagaluru",
+          "lat": 13.32231,
+          "lon": 75.774,
+          "taluks": [
+            { "name": "Chikkamagaluru", "villages": ["Chikkamagaluru", "Aldur", "Vastare", "Sakharayapatna"] },
+            { "name": "Kadur", "villages": ["Kadur", "Birur", "Yagati", "Panchanahalli"] },
+            { "name": "Tarikere", "villages": ["Tarikere", "Ajjampura", "Lakkavalli", "Shivani"] }
+          ]
+        },
+        {
+          "name": "Kolar",
+          "lat": 13.13768,
+          "lon": 78.12999,
+          "taluks": [
+            { "name": "Kolar", "villages": ["Kolar", "Vemagal", "Narasapura", "Sugatur"] },
+            { "name": "Bangarpet", "villages": ["Bangarpet", "Bethamangala", "Budikote"] },
+            { "name": "Malur", "villages": ["Malur", "Masti", "Tekal", "Lakkur"] },
+            { "name": "Mulbagal", "villages": ["Mulbagal", "Nangali", "Byrakur", "Avani"] },
+            { "name": "Srinivaspur", "villages": ["Srinivaspur", "Yeldur", "Rayalpad"] }
+          ]
+        },
+        {
+          "name": "Belagavi",
+          "lat": 15.85212,
+          "lon": 74.50447,
+          "taluks": [
+            { "name": "Belagavi", "villages": ["Belagavi", "Sambra", "Kakati", "Hire Bagewadi"] },
+            { "name": "Gokak", "villages": ["Gokak", "Mudalagi", "Koujalagi", "Arabavi"] },
+            { "name": "Athani", "villages": ["Athani", "Kagwad", "Aigali", "Telsang"] },
+            { "name": "Bailhongal", "villages": ["Bailhongal", "Kittur", "Nesargi", "Neginahal"] }
+          ]
+        },
+        {
+          "name": "Dharwad",
+          "lat": 15.46005,
+          "lon": 75.00778,
+          "taluks": [
+            { "name": "Dharwad", "villages": ["Dharwad", "Garag", "Alnavar", "Uppin Betageri"] },
+            { "name": "Hubballi", "villages": ["Hubballi", "Byahatti", "Hebballi"] },
+            { "name": "Kalghatgi", "villages": ["Kalghatgi", "Dummavad", "Tabakadhonnihalli"] }
+          ]
+        },
+        {
+          "name": "Kalaburagi",
+          "lat": 17.33583,
+          "lon": 76.83757,
+          "taluks": [
+            { "name": "Kalaburagi", "villages": ["Kalaburagi", "Kamalapur", "Mahagaon", "Ferozabad"] },
+            { "name": "Aland", "villages": ["Aland", "Khajuri", "Narona"] },
+            { "name": "Sedam", "villages": ["Sedam", "Kurkunta", "Malkhed"] }
+          ]
+        },
+        {
+          "name": "Raichur",
+          "lat": 16.20546,
+          "lon": 77.35567,
+          "taluks": [
+            { "name": "Raichur", "villages": ["Raichur", "Yergera", "Gillesugur"] },
+            { "name": "Sindhanur", "villages": ["Sindhanur", "Turvihal", "Jawalgera"] },
+            { "name": "Manvi", "villages": ["Manvi", "Sirwar", "Kallur"] }
+          ]
+        },
+        {
+          "name": "Shivamogga",
+          "lat": 13.93157,
+          "lon": 75.56791,
+          "taluks": [
+            { "name": "Shivamogga", "villages": ["Shivamogga", "Kumsi", "Ayanur", "Holehonnur"] },
+            { "name": "Bhadravathi", "villages": ["Bhadravathi", "Holehonnur", "Kudligere"] },
+            { "name": "Sagar", "villages": ["Sagar", "Anandapura", "Talaguppa"] },
+            { "name": "Shikaripura", "villages": ["Shikaripura", "Shiralakoppa", "Issur"] }
+          ]
+        },
+        {
+          "name": "Ballari",
+          "lat": 15.14205,
+          "lon": 76.92398,
+          "taluks": [
+            { "name": "Ballari", "villages": ["Ballari", "Kudithini", "Kurugodu"] },
+            { "name": "Siruguppa", "villages": ["Siruguppa", "Tekkalakote", "Karur"] },
+            { "name": "Sandur", "villages": ["Sandur", "Tornagallu", "Choranuru"] }
+          ]
+        },
+        {
+          "name": "Dakshina Kannada",
+          "lat": 12.91723,
+          "lon": 74.85603,
+          "taluks": [
+            { "name": "Mangaluru", "villages": ["Mangaluru", "Mulki", "Moodbidri", "Ullal"] },
+            { "name": "Bantwal", "villages": ["Bantwal", "B.C. Road", "Vittal"] },
+            { "name": "Puttur", "villages": ["Puttur", "Uppinangady", "Kadaba"] }
+          ]
+        },
+        {
+          "name": "Udupi",
+          "lat": 13.33467,
+          "lon": 74.74617,
+          "taluks": [
+            { "name": "Udupi", "villages": ["Udupi", "Brahmavar", "Kaup", "Manipal"] },
+            { "name": "Kundapura", "villages": ["Kundapura", "Byndoor", "Kota"] },
+            { "name": "Karkala", "villages": ["Karkala", "Hebri", "Bailoor"] }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "maharashtra",
+      "name": "Maharashtra",
+      "districts": [
+        {
+          "name": "Pune",
+          "lat": 18.5204,
+          "lon": 73.8567,
+          "taluks": [
+            { "name": "Baramati", "villages": ["Baramati", "Malegaon", "Supe"] },
+            { "name": "Junnar", "villages": ["Junnar", "Narayangaon", "Alephata"] }
+          ]
+        },
+        {
+          "name": "Nashik",
+          "lat": 19.9975,
+          "lon": 73.7898,
+          "taluks": [
+            { "name": "Niphad", "villages": ["Niphad", "Lasalgaon", "Pimpalgaon Baswant"] },
+            { "name": "Sinnar", "villages": ["Sinnar", "Wavi", "Musalgaon"] }
+          ]
+        },
+        {
+          "name": "Nagpur",
+          "lat": 21.1458,
+          "lon": 79.0882,
+          "taluks": [
+            { "name": "Katol", "villages": ["Katol", "Kondhali"] },
+            { "name": "Kamptee", "villages": ["Kamptee", "Mauda"] }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "andhra_pradesh",
+      "name": "Andhra Pradesh",
+      "districts": [
+        {
+          "name": "Guntur",
+          "lat": 16.3067,
+          "lon": 80.4365,
+          "taluks": [
+            { "name": "Tenali", "villages": ["Tenali", "Kollipara", "Vemuru"] },
+            { "name": "Mangalagiri", "villages": ["Mangalagiri", "Tadepalle"] }
+          ]
+        },
+        {
+          "name": "Kurnool",
+          "lat": 15.8281,
+          "lon": 78.0373,
+          "taluks": [
+            { "name": "Adoni", "villages": ["Adoni", "Yemmiganur"] },
+            { "name": "Nandyal", "villages": ["Nandyal", "Allagadda"] }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "telangana",
+      "name": "Telangana",
+      "districts": [
+        {
+          "name": "Nizamabad",
+          "lat": 18.6725,
+          "lon": 78.0941,
+          "taluks": [
+            { "name": "Bodhan", "villages": ["Bodhan", "Kotagiri"] },
+            { "name": "Armoor", "villages": ["Armoor", "Balkonda"] }
+          ]
+        },
+        {
+          "name": "Warangal",
+          "lat": 17.9689,
+          "lon": 79.5941,
+          "taluks": [
+            { "name": "Narsampet", "villages": ["Narsampet", "Duggondi"] },
+            { "name": "Wardhannapet", "villages": ["Wardhannapet", "Rayaparthy"] }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "tamil_nadu",
+      "name": "Tamil Nadu",
+      "districts": [
+        {
+          "name": "Thanjavur",
+          "lat": 10.787,
+          "lon": 79.1378,
+          "taluks": [
+            { "name": "Kumbakonam", "villages": ["Kumbakonam", "Aduthurai", "Swamimalai"] },
+            { "name": "Pattukkottai", "villages": ["Pattukkottai", "Peravurani"] }
+          ]
+        },
+        {
+          "name": "Coimbatore",
+          "lat": 11.0168,
+          "lon": 76.9558,
+          "taluks": [
+            { "name": "Pollachi", "villages": ["Pollachi", "Kinathukadavu", "Anaimalai"] },
+            { "name": "Mettupalayam", "villages": ["Mettupalayam", "Karamadai"] }
+          ]
+        }
+      ]
+    }
+  ]
+}
