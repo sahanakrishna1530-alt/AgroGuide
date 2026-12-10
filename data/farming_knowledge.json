@@ -1,0 +1,728 @@
+{
+  "version": "1.0.0",
+  "sourceLabel": "AgroGuide Farming Knowledge – Offline Answer",
+  "helpline": "1800-180-1551",
+  "topics": [
+    {
+      "id": "crop_selection_by_soil",
+      "category": "crop_selection_land_prep",
+      "asksForContext": true,
+      "keywords": [
+        "soil type", "suitable crop", "which crop", "red soil", "black soil", "clay soil", "loamy soil", "sandy soil", "alluvial soil",
+        "recommend crop", "crop selection", "best crop", "grow in my", "land type", "season crop", "kharif", "rabi",
+        "ಮಣ್ಣಿಗೆ ಯಾವ ಬೆಳೆ", "ಯಾವ ಬೆಳೆ", "ಕೆಂಪು ಮಣ್ಣು", "ಕಪ್ಪು ಮಣ್ಣು", "ಸೂಕ್ತ ಬೆಳೆ", "ಬೆಳೆ ಆಯ್ಕೆ",
+        "मिट्टी के लिए", "कौन सी फसल", "लाल मिट्टी", "काली मिट्टी", "उपयुक्त फसल", "फसल चयन"
+      ],
+      "en": {
+        "title": "Choosing Suitable Crops by Soil Type & Water",
+        "bullets": [
+          "**Red / Sandy Loam Soil:** Drains fast and warms quickly — best for Ragi (Finger Millet), Groundnut, Maize, Red Gram (Tur), and short-duration Pulses.",
+          "**Black Cotton Soil (Deep Clay):** Holds moisture for months — ideal for Cotton, Chickpea (Bengal Gram), Soybean, Jowar, Wheat (Rabi), and Sugarcane where assured irrigation exists.",
+          "**Alluvial / Fertile Loamy Soil:** Versatile for Rice (with abundant water), Maize, Vegetables, Sugarcane, and Pulses.",
+          "**Low-Water / Rainfed Lands:** Prefer drought-hardy crops like Ragi, Groundnut, Bajra, Chickpea, or Green Gram rather than water-intensive paddy."
+        ],
+        "precaution": "Match your sowing window to the 7-day rain forecast on the Weather page and check the AgroGuide Find Crop tool for a ranked match for your soil, season, and water."
+      },
+      "kn": {
+        "title": "ಮಣ್ಣು ಮತ್ತು ನೀರಿನ ಲಭ್ಯತೆಗೆ ತಕ್ಕ ಬೆಳೆ ಆಯ್ಕೆ",
+        "bullets": [
+          "**ಕೆಂಪು / ಮರಳು ಮಿಶ್ರಿತ ಮಣ್ಣು:** ಬೇಗ ನೀರು ಬಸಿದು ಹೋಗುತ್ತದೆ — ರಾಗಿ, ಶೇಂಗಾ (ನೆಲಗಡಲೆ), ಮೆಕ್ಕೆಜೋಳ, ತೊಗರಿ ಮತ್ತು ಅಲ್ಪಾವಧಿ ಬೇಳೆಕಾಳುಗಳು ಉತ್ತಮ.",
+          "**ಕಪ್ಪು ಮಣ್ಣು (ಆಳವಾದ ಜೇಡಿ ಮಣ್ಣು):** ದೀರ್ಘಕಾಲ ತೇವಾಂಶ ಹಿಡಿದಿಟ್ಟುಕೊಳ್ಳುತ್ತದೆ — ಹತ್ತಿ, ಕಡಲೆ, ಸೋಯಾಬೀನ್, ಜೋಳ ಮತ್ತು ನೀರಾವರಿ ಇದ್ದರೆ ಕಬ್ಬು ಸೂಕ್ತ.",
+          "**ಫಲವತ್ತಾದ ಮೆಕ್ಕಲು / ದೋಮಟ್ ಮಣ್ಣು:** ಸಾಕಷ್ಟು ನೀರಿದ್ದರೆ ಭತ್ತ, ಮೆಕ್ಕೆಜೋಳ, ತರಕಾರಿ ಮತ್ತು ಕಬ್ಬು ಬೆಳೆಯಬಹುದು.",
+          "**ಕಡಿಮೆ ನೀರು / ಮಳೆಯಾಶ್ರಿತ ಭೂಮಿ:** ನೀರು ಹೆಚ್ಚು ಬೇಡುವ ಭತ್ತದ ಬದಲು ರಾಗಿ, ಶೇಂಗಾ, ಹೆಸರು ಅಥವಾ ಕಡಲೆ ಆಯ್ಕೆ ಮಾಡುವುದು ಸುರಕ್ಷಿತ."
+        ],
+        "precaution": "ಬಿತ್ತನೆಗೆ ಮುನ್ನ AgroGuide 'ಬೆಳೆ ಹುಡುಕಿ' ವಿಭಾಗದಲ್ಲಿ ನಿಮ್ಮ ಮಣ್ಣು, ಹಂಗಾಮು ಮತ್ತು ನೀರಿನ ಪ್ರಮಾಣವನ್ನು ಆಯ್ಕೆ ಮಾಡಿ ಸೂಕ್ತ ಬೆಳೆ ಪರಿಶೀಲಿಸಿ."
+      },
+      "hi": {
+        "title": "मिट्टी और पानी के अनुसार सही फसल का चुनाव",
+        "bullets": [
+          "**लाल या बलुई दोमट मिट्टी:** पानी जल्दी निकलता है — रागी (मडुआ), मूँगफली, मक्का, अरहर (तूर) और दलहन फसलें बेहतर चलती हैं।",
+          "**काली मिट्टी (गहरी चिकनी मिट्टी):** लंबे समय तक नमी रखती है — कपास, चना, सोयाबीन, ज्वार, रबी गेहूँ और सिंचाई होने पर गन्ना उपयुक्त है।",
+          "**जलोढ़ / उपजाऊ दोमट मिट्टी:** भरपूर पानी में धान, मक्का, सब्ज़ियाँ और गन्ना अच्छी उपज देते हैं।",
+          "**कम पानी / वर्षा आधारित खेत:** धान की जगह कम पानी वाली रागी, मूँगफली, बाजरा या चना बोना सुरक्षित रहता है।"
+        ],
+        "precaution": "बुवाई से पहले AgroGuide के 'फसल खोजें' पेज पर अपनी मिट्टी, मौसम और सिंचाई के अनुसार स्कोर जरूर जांचें।"
+      }
+    },
+    {
+      "id": "land_preparation",
+      "category": "crop_selection_land_prep",
+      "asksForContext": true,
+      "keywords": [
+        "land preparation", "prepare land", "prepare my land", "plough", "ploughing", "tillage", "field prep", "seedbed", "furrow", "levelling",
+        "ಭೂಮಿ ಸಿದ್ಧತೆ", "ಭೂಮಿಯನ್ನು ಹೇಗೆ ಸಿದ್ಧಪಡಿಸಬೇಕು", "ಉಳುಮೆ", "ಹೊಲ", "ಮಡಿ",
+        "भूमि तैयारी", "भूमि कैसे तैयार", "जुताई", "खेत तैयार", "समतल", "क्यारी"
+      ],
+      "en": {
+        "title": "Practical Land Preparation Before Sowing",
+        "bullets": [
+          "**Deep Summer Ploughing:** Give 1 deep ploughing before rains to expose soil-borne pests/pupae to sunlight and improve rainwater absorption.",
+          "**Fine Tilth & Levelling:** Follow with 2 shallow harrowings and level the field so irrigation water or rain spreads evenly without low-spot ponding.",
+          "**Organic Basal Incorporation:** Mix 4–5 tonnes/acre of well-decomposed Farmyard Manure (FYM) or compost into the soil 2–3 weeks before sowing.",
+          "**Drainage Channels:** Make raised beds or ridge-and-furrow channels for maize, cotton, vegetables, and groundnut to prevent root rot during heavy rain."
+        ],
+        "precaution": "Do not plough wet clay soil while muddy — it forms hard clods that block root growth."
+      },
+      "kn": {
+        "title": "ಬಿತ್ತನೆಗೆ ಮುನ್ನ ಭೂಮಿ ಸಿದ್ಧತೆ ಕ್ರಮಗಳು",
+        "bullets": [
+          "**ಬೇಸಿಗೆಯ ಆಳವಾದ ಉಳುಮೆ:** ಮಳೆಗೆ ಮುನ್ನ ಒಂದು ಬಾರಿ ಆಳವಾಗಿ ಉಳುಮೆ ಮಾಡುವುದರಿಂದ ಮಣ್ಣಿನಲ್ಲಿರುವ ಕೀಟಗಳ ಕೋಶಗಳು ಬಿಸಿಲಿಗೆ ನಾಶವಾಗಿ ಮಳೆ ನೀರು ಚೆನ್ನಾಗಿ ಇಂಗುತ್ತದೆ.",
+          "**ಹದವಾದ ಮಣ್ಣು ಮತ್ತು ಸಮತಟ್ಟು:** 2 ಬಾರಿ ಕುಂಟೆ ಹೊಡೆದು ಭೂಮಿಯನ್ನು ಸಮತಟ್ಟು ಮಾಡಿ; ಇದರಿಂದ ನೀರು ಒಂದೇ ಕಡೆ ನಿಲ್ಲುವುದಿಲ್ಲ.",
+          "**ಸಾವಯವ ಗೊಬ್ಬರ ಬೆರೆಸುವುದು:** ಬಿತ್ತನೆಗೆ 2–3 ವಾರ ಮೊದಲು ಎಕರೆಗೆ 4–5 ಟನ್ ಚೆನ್ನಾಗಿ ಕಳಿತ ಕೊಟ್ಟಿಗೆ ಗೊಬ್ಬರ ಅಥವಾ ಕಾಂಪೋಸ್ಟ್ ಮಿಶ್ರಣ ಮಾಡಿ.",
+          "**ಬಸಿಗಾಲುವೆ / ಏರುಮಡಿ:** ಮೆಕ್ಕೆಜೋಳ, ಹತ್ತಿ, ಶೇಂಗಾ ಮತ್ತು ತರಕಾರಿಗಳಿಗೆ ಏರುಮಡಿ ಅಥವಾ ಸಾಲುಗಳನ್ನು ಮಾಡಿದರೆ ಹೆಚ್ಚುವರಿ ಮಳೆ ನೀರು ಹರಿದುಹೋಗುತ್ತದೆ."
+        ],
+        "precaution": "ಮಣ್ಣು ಅತಿಯಾಗಿ ಒದ್ದೆಯಾಗಿರುವಾಗ ಉಳುಮೆ ಮಾಡಬೇಡಿ; ಇದರಿಂದ ಮಣ್ಣು ಗಟ್ಟಿಯಾದ ಹೆಂಟೆಗಳಾಗುತ್ತದೆ."
+      },
+      "hi": {
+        "title": "बुवाई से पहले खेत की सही तैयारी",
+        "bullets": [
+          "**गर्मी की गहरी जुताई:** बारिश से पहले एक गहरी जुताई करने से मिट्टी में छिपे कीट और खरपतवार नष्ट होते हैं तथा वर्षा जल सोखने की क्षमता बढ़ती है।",
+          "**समतल खेत और भुरभुरी मिट्टी:** 2 बार हैरो/कल्टीवेटर चलाकर पाटा लगाएं ताकि खेत समतल रहे और पानी एक जगह न भरे।",
+          "**गोबर की खाद मिलाना:** बुवाई से 2–3 सप्ताह पहले प्रति एकड़ 4–5 टन अच्छी तरह सड़ी गोबर की खाद या कम्पोस्ट मिट्टी में मिलाएं।",
+          "**मेड़ और जल निकासी:** मक्का, कपास, मूँगफली और सब्ज़ियों के लिए मेड़-नाली बनाएं ताकि भारी बारिश में जड़ सड़न न हो।"
+        ],
+        "precaution": "चिकनी मिट्टी के बहुत गीले होने पर जुताई न करें, वरना बड़े ढेले बनते हैं।"
+      }
+    },
+    {
+      "id": "seed_treatment_selection",
+      "category": "crop_selection_land_prep",
+      "asksForContext": false,
+      "keywords": [
+        "seed", "seed treatment", "seed selection", "germination", "trichoderma", "rhizobium", "certified seed", "sowing seed",
+        "ಬೀಜ", "ಬೀಜೋಪಚಾರ", "ಮೊಳಕೆ", "ಪ್ರಮಾಣೀಕೃತ ಬೀಜ",
+        "बीज", "बीज उपचार", "अंकुरण", "प्रमाणित बीज"
+      ],
+      "en": {
+        "title": "Seed Selection, Germination Check & Safe Seed Treatment",
+        "bullets": [
+          "**Choose Certified Seeds:** Always buy truthful/certified seed bags with a valid lot tag and test date from a Raitha Samparka Kendra (RSK) or authorized dealer.",
+          "**Quick Home Germination Test:** Wrap 100 seeds in a damp clean cloth for 4–6 days; if fewer than 75 sprout, replace the seed lot or adjust seed rate with RSK advice.",
+          "**Bio-Seed Treatment:** Coat pulse/groundnut seeds with crop-specific *Rhizobium* + PSB culture, and treat cereal/vegetable seeds with *Trichoderma viride* as recommended by your RSK.",
+          "**Dry in Shade:** After wet bio-treatment, spread treated seeds in shade for 20–30 minutes before sowing (never under hot sun)."
+        ],
+        "precaution": "Keep the seed purchase bill and bag tag safely until harvest in case of quality disputes."
+      },
+      "kn": {
+        "title": "ಬೀಜ ಆಯ್ಕೆ, ಮೊಳಕೆ ಪರೀಕ್ಷೆ ಮತ್ತು ಬೀಜೋಪಚಾರ",
+        "bullets": [
+          "**ಪ್ರಮಾಣೀಕೃತ ಬೀಜ ಬಳಸಿ:** ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ (RSK) ಅಥವಾ ಅಧಿಕೃತ ಕೇಂದ್ರದಿಂದ ದಿನಾಂಕ ಮತ್ತು ಲೇಬಲ್ ಇರುವ ಪ್ರಮಾಣೀಕೃತ ಬೀಜ ಖರೀದಿಸಿ.",
+          "**ಸರಳ ಮೊಳಕೆ ಪರೀಕ್ಷೆ:** 100 ಬೀಜಗಳನ್ನು ಒದ್ದೆ ಬಟ್ಟೆಯಲ್ಲಿ 4–6 ದಿನ ಕಟ್ಟಿ ನೋಡಿ; 75ಕ್ಕಿಂತ ಕಡಿಮೆ ಮೊಳಕೆಯಾದರೆ ಆ ಬೀಜ ಬಿತ್ತಬೇಡಿ.",
+          "**ಜೈವಿಕ ಬೀಜೋಪಚಾರ:** ಬೇಳೆಕಾಳು/ಶೇಂಗಾ ಬೀಜಗಳಿಗೆ *ರೈಜೋಬಿಯಂ* ಮತ್ತು PSB, ಹಾಗೂ ಇತರ ಬೆಳೆಗಳಿಗೆ RSK ಸಲಹೆಯಂತೆ *ಟ್ರೈಕೋಡರ್ಮಾ* ಲೇಪನ ಮಾಡಿ.",
+          "**ನೆರಳಿನಲ್ಲಿ ಒಣಗಿಸಿ:** ಬೀಜೋಪಚಾರ ಮಾಡಿದ ಬೀಜಗಳನ್ನು ಬಿಸಿಲಿನಲ್ಲಿ ಒಣಗಿಸದೆ 20–30 ನಿಮಿಷ ನೆರಳಿನಲ್ಲಿ ಆರೆಸಿ ಬಿತ್ತನೆ ಮಾಡಿ."
+        ],
+        "precaution": "ಬೀಜ ಖರೀದಿಸಿದ ರಶೀದಿ ಮತ್ತು ಚೀಲದ ಟ್ಯಾಗ್ ಅನ್ನು ಕೊಯ್ಲಿನವರೆಗೆ ಸುರಕ್ಷಿತವಾಗಿ ಇರಿಸಿ."
+      },
+      "hi": {
+        "title": "बीज चयन, अंकुरण जांच और सुरक्षित बीज उपचार",
+        "bullets": [
+          "**प्रमाणित बीज चुनें:** हमेशा सरकारी केंद्र या अधिकृत विक्रेता से वैध लॉट टैग और टेस्ट तिथि वाले प्रमाणित बीज लें।",
+          "**घरेलू अंकुरण परीक्षण:** 100 बीजों को गीले सूती कपड़े में 4–6 दिन रखकर जांचें; 75 से कम अंकुरण होने पर वह बीज न बोएं।",
+          "**जैविक बीज उपचार:** दलहन और मूँगफली में *राइज़ोबियम* + PSB तथा अन्य फसलों में कृषि केंद्र की सलाह से *ट्राइकोडर्मा* से बीज उपचार करें।",
+          "**छाया में सुखाना:** उपचार के बाद बीजों को तेज धूप की बजाय 20–30 मिनट छाया में सुखाकर बुवाई करें।"
+        ],
+        "precaution": "बीज का पक्का बिल और टैग कटाई तक संभाल कर रखें।"
+      }
+    },
+    {
+      "id": "sowing_methods",
+      "category": "sowing_watering_cultivation",
+      "asksForContext": true,
+      "keywords": [
+        "sowing method", "how to sow", "line sowing", "broadcasting", "transplanting", "dibbling", "sowing depth", "sow",
+        "ಬಿತ್ತನೆ ವಿಧಾನ", "ಸಾಲು ಬಿತ್ತನೆ", "ನಾಟಿ", "ಎರಚುವಿಕೆ",
+        "बुवाई विधि", "कतार बुवाई", "रोपाई", "छिटकवाँ"
+      ],
+      "en": {
+        "title": "Recommended Sowing Methods for Better Stand",
+        "bullets": [
+          "**Line Sowing / Seed Drill:** Prefer line sowing over random broadcasting — it maintains uniform depth (2–5 cm), saves 15–20% seed, and makes inter-cultivation weeding easy.",
+          "**Transplanting (Rice / Ragi / Vegetables):** Transplant healthy 21–25 day seedlings at 2–3 seedlings per hill when moisture is adequate.",
+          "**Dibbling (Maize / Cotton / Groundnut):** Place 1–2 seeds per hill along marked rows to eliminate thinning costs later.",
+          "**Moisture Check:** Sow only when topsoil moisture reaches at least 10–12 cm depth after good pre-monsoon or monsoon showers."
+        ],
+        "precaution": "Avoid sowing too deep (beyond 5–6 cm for small seeds like ragi or sesame), as weak seedlings cannot emerge."
+      },
+      "kn": {
+        "title": "ಉತ್ತಮ ಬೆಳೆ ಬೆಳವಣಿಗೆಗೆ ಬಿತ್ತನೆ ವಿಧಾನಗಳು",
+        "bullets": [
+          "**ಸಾಲು ಬಿತ್ತನೆ (ಕೂರಿಗೆ):** ಕೈಯಿಂದ ಎರಚುವುದಕ್ಕಿಂತ ಸಾಲುಗಳಲ್ಲಿ 2–5 ಸೆಂ.ಮೀ. ಆಳದಲ್ಲಿ ಬಿತ್ತನೆ ಮಾಡುವುದರಿಂದ ಬೀಜ ಉಳಿತಾಯವಾಗುತ್ತದೆ ಮತ್ತು ಕಳೆ ತೆಗೆಯುವುದು ಸುಲಭ.",
+          "**ನಾಟಿ ವಿಧಾನ (ಭತ್ತ / ರಾಗಿ / ತರಕಾರಿ):** 21–25 ದಿನದ ಆರೋಗ್ಯಕರ ಸಸಿಗಳನ್ನು ಸರಿಯಾದ ತೇವಾಂಶವಿರುವಾಗ ಸಮಾನ ಅಂತರದಲ್ಲಿ ನಾಟಿ ಮಾಡಿ.",
+          "**ಹೂಳು / ಚುಚ್ಚು ಬಿತ್ತನೆ:** ಮೆಕ್ಕೆಜೋಳ, ಹತ್ತಿ ಮತ್ತು ಶೇಂಗಾವನ್ನು ಗುರುತಿಸಿದ ಸಾಲುಗಳಲ್ಲಿ 1–2 ಬೀಜದಂತೆ ನೆಟ್ಟರೆ ಗಿಡಗಳ ಸಂಖ್ಯೆ ಸಮವಾಗಿರುತ್ತದೆ.",
+          "**ತೇವಾಂಶ ಪರಿಶೀಲನೆ:** ಮಣ್ಣಿನಲ್ಲಿ ಕನಿಷ್ಠ 10–12 ಸೆಂ.ಮೀ. ಆಳದವರೆಗೆ ತೇವಾಂಶ ಇಳಿದ ನಂತರವೇ ಬಿತ್ತನೆ ಪ್ರಾರಂಭಿಸಿ."
+        ],
+        "precaution": "ರಾಗಿ, ಎಳ್ಳಿನಂತಹ ಸಣ್ಣ ಬೀಜಗಳನ್ನು ಅತಿಯಾದ ಆಳದಲ್ಲಿ ಬಿತ್ತಬೇಡಿ; ಮೊಳಕೆ ಮೇಲೆ ಬರಲು ಕಷ್ಟವಾಗುತ್ತದೆ."
+      },
+      "hi": {
+        "title": "अच्छे जमाव के लिए सही बुवाई विधियाँ",
+        "bullets": [
+          "**कतार में बुवाई (सीड ड्रिल):** छिटकवाँ विधि की तुलना में कतार बुवाई से 15–20% बीज बचता है, गहराई समान (2–5 सेमी) रहती है और निराई आसान होती है।",
+          "**रोपाई (धान / रागी / सब्ज़ियाँ):** 21–25 दिन की स्वस्थ पौध को पर्याप्त नमी होने पर कतारों में रोपें।",
+          "**डिबलिंग (मक्का / कपास / मूँगफली):** चिन्हित कतारों में 1–2 बीज प्रति स्थान लगाने से पौधों की संख्या संतुलित रहती है।",
+          "**मिट्टी की नमी जांच:** अच्छी बारिश या सिंचाई के बाद 10–12 सेमी गहराई तक नमी होने पर ही बुवाई करें।"
+        ],
+        "precaution": "रागी या तिल जैसे छोटे बीजों को 5 सेमी से अधिक गहरा न बोएं।"
+      }
+    },
+    {
+      "id": "plant_spacing",
+      "category": "sowing_watering_cultivation",
+      "asksForContext": true,
+      "keywords": [
+        "spacing", "distance", "row spacing", "plant spacing", "gap", "thinning", "dense",
+        "ಅಂತರ", "ಸಾಲು ಅಂತರ", "ಗಿಡಗಳ ಅಂತರ",
+        "दूरी", "कतार दूरी", "पौधों के बीच", "छँटाई"
+      ],
+      "en": {
+        "title": "Why Proper Plant & Row Spacing Matters",
+        "bullets": [
+          "**Typical Reference Ranges:** Maize ~60×20 cm; Groundnut ~30×10 cm; Ragi line sowing ~22.5×10 cm; Chickpea ~30×10 cm; Rice transplanting ~20×15 cm.",
+          "**Airflow & Sun Exposure:** Good spacing reduces humidity trapped between leaves, cutting fungal blight and powdery mildew risk.",
+          "**Stronger Stems & Root Spread:** Overcrowded plants grow tall and thin, lodge in wind, and compete fiercely for soil moisture.",
+          "**Timely Gap Filling & Thinning:** Fill missing spots within 7–10 days of germination and thin extra seedlings at 15–20 days."
+        ],
+        "precaution": "Confirm the exact spacing for your hybrid or local variety from the seed packet tag or your local RSK."
+      },
+      "kn": {
+        "title": "ಸರಿಯಾದ ಗಿಡ ಮತ್ತು ಸಾಲು ಅಂತರದ ಮಹತ್ವ",
+        "bullets": [
+          "**ಸಾಮಾನ್ಯ ಅಂತರ ಉದಾಹರಣೆ:** ಮೆಕ್ಕೆಜೋಳ ~60×20 ಸೆಂ.ಮೀ., ಶೇಂಗಾ ~30×10 ಸೆಂ.ಮೀ., ರಾಗಿ ಸಾಲು ~22.5×10 ಸೆಂ.ಮೀ., ಕಡಲೆ ~30×10 ಸೆಂ.ಮೀ., ಭತ್ತ ~20×15 ಸೆಂ.ಮೀ.",
+          "**ಗಾಳಿ ಮತ್ತು ಬಿಸಿಲು:** ಸರಿಯಾದ ಅಂತರವಿದ್ದರೆ ಎಲೆಗಳ ನಡುವೆ ತೇವ ಕಡಿಮೆಯಾಗಿ ಶಿಲೀಂಧ್ರ ರೋಗಗಳು ಕಡಿಮೆಯಾಗುತ್ತವೆ.",
+          "**ಬಲವಾದ ಕಾಂಡ:** ಗಿಡಗಳು ಬಹಳ ಹತ್ತಿರವಿದ್ದರೆ ಬೆಳವಣಿಗೆ ತೆಳುವಾಗಿ ಗಾಳಿಗೆ ನೆಲಕ್ಕುರುಳುತ್ತವೆ ಹಾಗೂ ಪೋಷಕಾಂಶಕ್ಕೆ ಪೈಪೋಟಿ ಉಂಟಾಗುತ್ತದೆ.",
+          "**ಖಾಲಿ ತುಂಬುವಿಕೆ:** ಮೊಳಕೆ ಬಂದ 7–10 ದಿನದೊಳಗೆ ಖಾಲಿ ಇರುವ ಜಾಗದಲ್ಲಿ ಬೀಜ/ಸಸಿ ನೆಡಿ."
+        ],
+        "precaution": "ನಿಮ್ಮ ತಳಿಗೆ ತಕ್ಕ ನಿಖರ ಅಂತರವನ್ನು ಬೀಜದ ಪ್ಯಾಕೆಟ್ ಅಥವಾ RSK ಅಧಿಕಾರಿಗಳಿಂದ ದೃಢೀಕರಿಸಿ."
+      },
+      "hi": {
+        "title": "सही कतार और पौध दूरी का महत्व",
+        "bullets": [
+          "**सामान्य मानक दूरी:** मक्का ~60×20 सेमी, मूँगफली ~30×10 सेमी, रागी कतार ~22.5×10 सेमी, चना ~30×10 सेमी, धान रोपाई ~20×15 सेमी।",
+          "**धूप और हवा का संचार:** उचित दूरी से पत्तियों के बीच नमी कम टिकती है, जिससे फफूँद रोग घटते हैं।",
+          "**मज़बूत तना व जड़ें:** बहुत घनी फसल में पौधे पतले होकर हवा में गिर जाते हैं और पानी के लिए आपस में स्पर्धा करते हैं।",
+          "**खाली स्थान भरना:** उगने के 7–10 दिन में खाली जगह पर पुनः बुवाई और 15–20 दिन पर घने पौधों की छँटाई करें।"
+        ],
+        "precaution": "संकर या देशी किस्म के अनुसार सटीक दूरी बीज पैकेट या कृषि केंद्र से जांचें।"
+      }
+    },
+    {
+      "id": "water_requirements_stages",
+      "category": "sowing_watering_cultivation",
+      "asksForContext": true,
+      "keywords": [
+        "water requirement", "critical stage", "crop water", "how much water", "when to water", "watering stage", "flowering water",
+        "ನೀರಿನ ಅಗತ್ಯ", "ನೀರು ಕೊಡುವ ಹಂತ", "ಹೂ ಬಿಡುವ ಹಂತ",
+        "पानी की आवश्यकता", "सिंचाई अवस्था", "कितना पानी", "कब सिंचाई"
+      ],
+      "en": {
+        "title": "Crop Water Needs Across Growth Stages",
+        "bullets": [
+          "**Stage 1 – Germination / Establishment:** Light, even moisture is vital for sprouting; standing water rots seeds.",
+          "**Stage 2 – Crown Root / Tillering (20–35 days):** First critical stage (e.g., wheat CRI at ~21 days, rice tillering) builds productive branches.",
+          "**Stage 3 – Flowering & Pod/Cob Initiation:** The most sensitive stage — water stress during flowering drops grain/pod count sharply.",
+          "**Stage 4 – Grain Filling & Maturity:** Keep mild moisture while grains fill, then stop irrigation 10–15 days before harvest for uniform ripening."
+        ],
+        "precaution": "Always prioritize irrigation at flowering/silking and pod filling if water supply is limited."
+      },
+      "kn": {
+        "title": "ಬೆಳೆಯ ವಿವಿಧ ಹಂತಗಳಲ್ಲಿ ನೀರಿನ ಅಗತ್ಯತೆ",
+        "bullets": [
+          "**ಹಂತ 1 – ಮೊಳಕೆ:** ಬೀಜ ಮೊಳಕೆಯೊಡೆಯಲು ಹಗುರ ತೇವಾಂಶ ಸಾಕು; ನೀರು ನಿಂತರೆ ಬೀಜ ಕೊಳೆಯುತ್ತದೆ.",
+          "**ಹಂತ 2 – ಕವಲೊಡೆಯುವಿಕೆ (20–35 ದಿನ):** ಮೊದಲ ಪ್ರಮುಖ ಹಂತ — ಗೋಧಿಯಲ್ಲಿ ~21 ದಿನಕ್ಕೆ, ಭತ್ತದಲ್ಲಿ ಕವಲೊಡೆಯುವಾಗ ನೀರು ಕೊಡುವುದರಿಂದ ಹೆಚ್ಚು ತೆನೆ ಬರುತ್ತದೆ.",
+          "**ಹಂತ 3 – ಹೂ ಮತ್ತು ಕಾಯಿ ಕಟ್ಟುವ ಹಂತ:** ಅತ್ಯಂತ ನಿರ್ಣಾಯಕ ಹಂತ; ಈ ಸಮಯದಲ್ಲಿ ನೀರಿನ ಕೊರತೆಯಾದರೆ ಇಳುವರಿ ಭಾರಿ ಕಡಿಮೆಯಾಗುತ್ತದೆ.",
+          "**ಹಂತ 4 – ಕಾಳು ತುಂಬುವಿಕೆ ಮತ್ತು ಬಲಿಯುವಿಕೆ:** ಕಾಳು ತುಂಬುವಾಗ ತೇವಾಂಶ ಕಾಪಾಡಿ, ಕಟಾವಿಗೆ 10–15 ದಿನ ಮುನ್ನ ನೀರು ನಿಲ್ಲಿಸಿ."
+        ],
+        "precaution": "ನೀರು ಸೀಮಿತವಾಗಿದ್ದರೆ ಹೂ ಬಿಡುವ ಮತ್ತು ಕಾಯಿ ತುಂಬುವ ಹಂತಕ್ಕೆ ಮೊದಲ ಆದ್ಯತೆ ನೀಡಿ."
+      },
+      "hi": {
+        "title": "फसल की वृद्धि अवस्थाओं में पानी की जरूरत",
+        "bullets": [
+          "**अवस्था 1 – अंकुरण:** जमाव के लिए हल्की नमी जरूरी है; खड़ा पानी बीजों को सड़ा देता है।",
+          "**अवस्था 2 – जड़ व कल्ले बनना (20–35 दिन):** पहली नाजुक अवस्था (जैसे गेहूँ में 21 दिन पर CRI सिंचाई) अधिक कल्ले बनाती है।",
+          "**अवस्था 3 – फूल और फली/भुट्टा बनना:** सबसे संवेदनशील समय — इस चरण में पानी की कमी से दाने कम बनते हैं।",
+          "**अवस्था 4 – दाना भराव व पकना:** दाना भरते समय हल्की नमी रखें और कटाई से 10–15 दिन पहले सिंचाई बंद कर दें।"
+        ],
+        "precaution": "यदि पानी सीमित हो तो फूल आने और दाना भरने की अवस्था में सिंचाई को प्राथमिकता दें।"
+      }
+    },
+    {
+      "id": "irrigation_management",
+      "category": "sowing_watering_cultivation",
+      "asksForContext": true,
+      "keywords": [
+        "irrigation", "drip", "sprinkler", "furrow", "waterlogged", "drainage", "borewell", "watering schedule", "irrigate",
+        "ನೀರಾವರಿ", "ಹನಿ ನೀರಾವರಿ", "ತುಂತುರು", "ನೀರು ನಿರ್ವಹಣೆ", "ಬಸಿಗಾಲುವೆ",
+        "सिंचाई", "ड्रिप", "टपक सिंचाई", "फव्वारा", "जल निकासी"
+      ],
+      "en": {
+        "title": "Smart Irrigation & Water Saving Management",
+        "bullets": [
+          "**Check Rain Before Irrigating:** If 20 mm+ rain is forecast over the next few days, hold irrigation to save pumping power and avoid root suffocation.",
+          "**Drip & Micro-Sprinkler:** Drip irrigation directly feeds the root zone, saves 35–50% water, cuts weed growth between rows, and lowers leaf diseases.",
+          "**Alternate Furrow Irrigation:** Where flood/furrow is used in black or loamy soils, irrigating alternate furrows stretches limited borewell water further.",
+          "**Best Time to Water:** Irrigate in early morning or late evening to minimize afternoon evaporation losses."
+        ],
+        "precaution": "Drain stagnant rainwater promptly from pulses, maize, groundnut, and vegetables — waterlogging kills feeder roots quickly."
+      },
+      "kn": {
+        "title": "ನೀರಾವರಿ ಮತ್ತು ನೀರು ಉಳಿತಾಯ ನಿರ್ವಹಣೆ",
+        "bullets": [
+          "**ಮಳೆ ಮುನ್ಸೂಚನೆ ನೋಡಿ:** ಮುಂದಿನ 3–7 ದಿನಗಳಲ್ಲಿ ಉತ್ತಮ ಮಳೆ (20 ಮಿ.ಮೀ.+) ನಿರೀಕ್ಷೆಯಿದ್ದರೆ ನೀರು ಹಾಯಿಸುವುದನ್ನು ಮುಂದೂಡಿ.",
+          "**ಹನಿ ಮತ್ತು ತುಂತುರು ನೀರಾವರಿ:** ಹನಿ ನೀರಾವರಿ ನೇರವಾಗಿ ಬೇರಿಗೆ ನೀರು ಕೊಡುವುದರಿಂದ 35–50% ನೀರು ಉಳಿಯುತ್ತದೆ ಮತ್ತು ಕಳೆ ಕಡಿಮೆಯಾಗುತ್ತದೆ.",
+          "**ಒಂದು ಬಿಟ್ಟು ಒಂದು ಸಾಲು:** ಬೋರ್‌ವೆಲ್ ನೀರು ಕಡಿಮೆಯಿದ್ದಾಗ ಒಂದು ಸಾಲು ಬಿಟ್ಟು ಇನ್ನೊಂದು ಸಾಲಿಗೆ ನೀರು ಕೊಡುವ ವಿಧಾನ ಅನುಸರಿಸಿ.",
+          "**ಸರಿಯಾದ ಸಮಯ:** ಬಿಸಿಲಿನಲ್ಲಿ ನೀರು ಆವಿಯಾಗುವುದನ್ನು ತಪ್ಪಿಸಲು ಬೆಳಿಗ್ಗೆ ಅಥವಾ ಸಂಜೆ ನೀರು ಹಾಯಿಸಿ."
+        ],
+        "precaution": "ಬೇಳೆಕಾಳು, ಮೆಕ್ಕೆಜೋಳ ಮತ್ತು ಶೇಂಗಾ ಹೊಲದಲ್ಲಿ ಮಳೆ ನೀರು ನಿಲ್ಲದಂತೆ ತಕ್ಷಣ ಬಸಿಗಾಲುವೆ ಮೂಲಕ ಹೊರಹಾಕಿ."
+      },
+      "hi": {
+        "title": "कुशल सिंचाई एवं जल बचत प्रबंधन",
+        "bullets": [
+          "**बारिश देखकर सिंचाई करें:** अगले कुछ दिनों में अच्छी बारिश की संभावना हो तो सिंचाई रोकें ताकि बिजली और पानी दोनों बचें।",
+          "**ड्रिप और स्प्रिंकलर:** टपक सिंचाई से पानी सीधे जड़ों तक पहुँचता है, 35–50% जल बचत होती है और खरपतवार कम उगते हैं।",
+          "**एकान्तर नाली सिंचाई:** कम बोरवेल पानी में एक नाली छोड़कर दूसरी नाली में सिंचाई करने से कम पानी में अधिक क्षेत्र सींचा जा सकता है।",
+          "**सही समय:** वाष्पीकरण घटाने के लिए सुबह जल्दी या शाम के समय सिंचाई करें।"
+        ],
+        "precaution": "दलहन, मक्का, मूँगफली और सब्ज़ियों में खड़ा पानी तुरंत निकालें; जलभराव से जड़ें सड़ती हैं।"
+      }
+    },
+    {
+      "id": "crop_rotation_benefits",
+      "category": "sowing_watering_cultivation",
+      "asksForContext": false,
+      "keywords": [
+        "crop rotation", "intercrop", "mixed crop", "rotate crop", "pulse rotation", "monocropping",
+        "ಬೆಳೆ ಪರಿವರ್ತನೆ", "ಅಂತರ ಬೆಳೆ", "ಮಿಶ್ರ ಬೆಳೆ",
+        "फसल चक्र", "अंतरफसल", "मिश्रित खेती"
+      ],
+      "en": {
+        "title": "Benefits of Crop Rotation & Intercropping",
+        "bullets": [
+          "**Break Pest & Disease Cycles:** Growing the same crop every season builds up soil pests, nematodes, and wilt fungi; rotating families starves them naturally.",
+          "**Natural Nitrogen Fixation:** Rotating cereals/millets (Maize, Rice, Ragi, Wheat) with legumes (Chickpea, Soybean, Groundnut, Tur) enriches soil nitrogen for the next crop.",
+          "**Different Root Depths:** Shallow-rooted cereals followed by deep-rooted pulses tap nutrients from separate soil layers and break hardpan.",
+          "**Income Risk Buffer:** Intercropping strips (e.g., Ragi + Red Gram or Cotton + Soybean) protects farmer income if one crop faces dry spells."
+        ],
+        "precaution": "Avoid planting two crops from the same family back-to-back (such as tomato immediately after brinjal or chilli)."
+      },
+      "kn": {
+        "title": "ಬೆಳೆ ಪರಿವರ್ತನೆ ಮತ್ತು ಅಂತರ ಬೆಳೆಯ ಲಾಭಗಳು",
+        "bullets": [
+          "**ಕೀಟ ಮತ್ತು ರೋಗ ಚಕ್ರ ತಡೆಯುತ್ತದೆ:** ಪ್ರತಿ ಹಂಗಾಮಿನಲ್ಲಿ ಒಂದೇ ಬೆಳೆ ಬೆಳೆಯುವುದರಿಂದ ಮಣ್ಣಿನ ರೋಗ ಮತ್ತು ಕೀಟಗಳು ಹೆಚ್ಚುತ್ತವೆ; ಬೆಳೆ ಬದಲಾಯಿಸುವುದರಿಂದ ಇವು ನಿಯಂತ್ರಣಕ್ಕೆ ಬರುತ್ತವೆ.",
+          "**ನೈಸರ್ಗಿಕ ಸಾರಜನಕ ಲಭ್ಯತೆ:** ರಾಗಿ/ಮೆಕ್ಕೆಜೋಳ/ಭತ್ತದ ನಂತರ ಕಡಲೆ, ಸೋಯಾಬೀನ್, ಶೇಂಗಾ ಅಥವಾ ತೊಗರಿ ಬೆಳೆಯುವುದರಿಂದ ಮಣ್ಣಿನಲ್ಲಿ ಸಾರಜನಕ ಹೆಚ್ಚುತ್ತದೆ.",
+          "**ಬೇರುಗಳ ಆಳದ ಸಮತೋಲನ:** ಮೇಲ್ಪದರದ ಬೇರಿನ ಬೆಳೆಗಳ ನಂತರ ಆಳ ಬೇರಿನ ಬೇಳೆಕಾಳು ಬೆಳೆಯುವುದರಿಂದ ಮಣ್ಣಿನ ಫಲವತ್ತತೆ ಉಳಿಯುತ್ತದೆ.",
+          "**ಆದಾಯ ಭದ್ರತೆ:** ರಾಗಿ+ತೊಗರಿ ಅಥವಾ ಹತ್ತಿ+ಸೋಯಾಬೀನ್ ಅಂತರ ಬೆಳೆ ಮಳೆ ಕೈಕೊಟ್ಟಾಗ ನಷ್ಟ ತಪ್ಪಿಸುತ್ತದೆ."
+        ],
+        "precaution": "ಒಂದೇ ಕುಟುಂಬದ ಬೆಳೆಗಳನ್ನು (ಉದಾ: ಟೊಮ್ಯಾಟೊ ನಂತರ ಬದನೆ ಅಥವಾ ಮೆಣಸಿನಕಾಯಿ) ಸತತವಾಗಿ ಬೆಳೆಯಬೇಡಿ."
+      },
+      "hi": {
+        "title": "फसल चक्र और अंतरफसल के लाभ",
+        "bullets": [
+          "**कीट व रोग चक्र टूटना:** एक ही फसल लगातार बोने से मिट्टी जनित कीट और उकठा रोग बढ़ते हैं; फसल बदलने से उनका प्रकोप घटता है।",
+          "**प्राकृतिक नाइट्रोजन:** मक्का, धान, रागी या गेहूँ के बाद चना, सोयाबीन, मूँगफली या अरहर बोने से मिट्टी की उर्वरता अपने आप बढ़ती है।",
+          "**जड़ों का संतुलन:** उथली जड़ वाली अनाज फसलों के बाद गहरी जड़ वाली दलहन फसलें मिट्टी की निचली परतों से पोषण लेती हैं।",
+          "**आय सुरक्षा:** रागी+अरहर या कपास+सोयाबीन जैसी अंतरफसल मौसम के जोखिम से सुरक्षा देती है।"
+        ],
+        "precaution": "एक ही कुल की फसलें लगातार न लगाएं (जैसे टमाटर के तुरंत बाद बैंगन या मिर्च)।"
+      }
+    },
+    {
+      "id": "mulching_benefits",
+      "category": "sowing_watering_cultivation",
+      "asksForContext": false,
+      "keywords": [
+        "mulch", "mulching", "straw cover", "soil moisture retain", "weed suppress",
+        "ಹೊದಿಕೆ", "ಮಲ್ಚಿಂಗ್", "ಒಣ ಹುಲ್ಲು",
+        "मल्चिंग", "पलवार", "पुआल बिछाना", "नमी बचाना"
+      ],
+      "en": {
+        "title": "Why Mulching Helps Crops & Soil Moisture",
+        "bullets": [
+          "**Locks in Soil Moisture:** Covering bare soil between crop rows with dry straw, crop residue, or dried leaves cuts surface evaporation dramatically during dry spells.",
+          "**Suppresses Weeds Naturally:** Shading the soil surface blocks sunlight from weed seeds, reducing hand-weeding labour.",
+          "**Cools Root Zones & Prevents Fruit Rot:** Keeps root temperature steady in summer heat and keeps melons/vegetables off damp soil.",
+          "**Adds Organic Matter:** Straw mulch slowly decomposes into humus, feeding beneficial earthworms and soil microbes."
+        ],
+        "precaution": "Use dry, disease-free straw rather than rotting crop stalks that carried fungal blight."
+      },
+      "kn": {
+        "title": "ಮಲ್ಚಿಂಗ್ (ಹೊದಿಕೆ) ಮಾಡುವುದರಿಂದಾಗುವ ಲಾಭಗಳು",
+        "bullets": [
+          "**ಮಣ್ಣಿನ ತೇವಾಂಶ ಉಳಿಕೆ:** ಬೆಳೆ ಸಾಲುಗಳ ನಡುವೆ ಒಣ ಹುಲ್ಲು ಅಥವಾ ಒಣ ಎಲೆಗಳನ್ನು ಹಾಸುವುದರಿಂದ ಬಿಸಿಲಿಗೆ ನೀರು ಆವಿಯಾಗುವುದು ತಡೆಯುತ್ತದೆ.",
+          "**ಕಳೆ ನಿಯಂತ್ರಣ:** ನೆಲದ ಮೇಲೆ ಬಿಸಿಲು ಬೀಳದಂತೆ ತಡೆಯುವುದರಿಂದ ಕಳೆ ಗಿಡಗಳು ಹುಟ್ಟುವುದು ಕಡಿಮೆಯಾಗಿ ಕೂಲಿ ವೆಚ್ಚ ಉಳಿಯುತ್ತದೆ.",
+          "**ಬೇರುಗಳಿಗೆ ತಂಪು:** ಬೇಸಿಗೆಯಲ್ಲಿ ಮಣ್ಣಿನ ಉಷ್ಣತೆ ಕಡಿಮೆ ಮಾಡಿ, ಕಲ್ಲಂಗಡಿ ಹಾಗೂ ತರಕಾರಿ ಕಾಯಿಗಳು ಕೊಳೆಯದಂತೆ ರಕ್ಷಿಸುತ್ತದೆ.",
+          "**ಹ್ಯೂಮಸ್ ಹೆಚ್ಚಳ:** ಒಣ ಹೊದಿಕೆ ನಿಧಾನವಾಗಿ ಕೊಳೆತು ಮಣ್ಣಿನ ಸಾವಯವ ಅಂಶ ಮತ್ತು ಎರೆಹುಳುಗಳನ್ನು ಹೆಚ್ಚಿಸುತ್ತದೆ."
+        ],
+        "precaution": "ಹಿಂದಿನ ಬೆಳೆಯಲ್ಲಿ ರೋಗವಿದ್ದ ಕೊಳೆತ ಕಡ್ಡಿಗಳ ಬದಲು ಸ್ವಚ್ಛ, ರೋಗರಹಿತ ಒಣ ಹುಲ್ಲನ್ನು ಮಾತ್ರ ಬಳಸಿ."
+      },
+      "hi": {
+        "title": "मल्चिंग (पलवार) के फायदे",
+        "bullets": [
+          "**नमी संरक्षण:** कतारों के बीच सूखी पुआल, भूसा या पत्ते बिछाने से धूप में मिट्टी की नमी जल्दी नहीं उड़ती।",
+          "**खरपतवार पर रोक:** मिट्टी ढँकी रहने से खरपतवार के बीजों को धूप नहीं मिलती और निराई का खर्च बचता है।",
+          "**जड़ों को ठंडक व फल सुरक्षा:** गर्मी में जड़ क्षेत्र ठंडा रहता है और तरबूज़ या सब्ज़ियाँ गीली मिट्टी से सड़ने से बचती हैं।",
+          "**जीवांश वृद्धि:** जैविक पलवार धीरे-धीरे सड़कर मिट्टी में कार्बनिक पदार्थ और केंचुए बढ़ाती है।"
+        ],
+        "precaution": "मल्चिंग के लिए रोगग्रसित फसल अवशेष की जगह साफ और सूखी पुआल का उपयोग करें।"
+      }
+    },
+    {
+      "id": "pest_attack_signs",
+      "category": "pest_disease_precautions",
+      "asksForContext": true,
+      "keywords": [
+        "pest", "insect", "caterpillar", "borer", "aphid", "whitefly", "thrips", "chewed leaf", "holes", "bug", "worm",
+        "ಕೀಟ", "ಹುಳು", "ರಸ ಹೀರುವ", "ಎಲೆ ತಿಂದ",
+        "कीट", "कीड़ा", "सुंडी", "माहू", "सफेद मक्खी", "छेद"
+      ],
+      "en": {
+        "title": "Common Pest Attack Signs & Safe First Steps",
+        "bullets": [
+          "**Chewing Pests (Caterpillars / Borers):** Ragged or skeletonized leaves, shot holes in whorls, boreholes in pods/stems, or fine sawdust-like frass.",
+          "**Sucking Pests (Aphids / Whiteflies / Thrips):** Curled or cupped young leaves, sticky honeydew, black sooty mould, or clouds of tiny insects when plants are shaken.",
+          "**Safe Cultural Action:** Hand-pick and destroy visible egg masses/caterpillars early, remove heavily infested shoots, install yellow sticky traps (for whiteflies/aphids) or pheromone traps, and maintain clean field bunds.",
+          "**Note on Sprays:** AgroGuide does not prescribe chemical pesticide dosages. Take photos or affected shoots to your local Raitha Samparka Kendra (RSK) or call Kisan Call Centre (1800-180-1551) before spraying."
+        ],
+        "precaution": "Avoid unnecessary broad-spectrum sprays early in the season — they kill helpful ladybird beetles and spiders."
+      },
+      "kn": {
+        "title": "ಕೀಟ ಬಾಧೆಯ ಸಾಮಾನ್ಯ ಲಕ್ಷಣಗಳು ಮತ್ತು ಸುರಕ್ಷಿತ ಕ್ರಮಗಳು",
+        "bullets": [
+          "**ಎಲೆ ತಿನ್ನುವ / ಕೊರೆಯುವ ಹುಳುಗಳು:** ಎಲೆಗಳಲ್ಲಿ ರಂಧ್ರಗಳು, ಸುಳಿ ಕತ್ತರಿಸಿದ ಚಿಹ್ನೆ, ಕಾಯಿ ಅಥವಾ ಕಾಂಡದಲ್ಲಿ ಸಣ್ಣ ರಂಧ್ರ ಮತ್ತು ಹುಳದ ಹಿಕ್ಕೆ.",
+          "**ರಸ ಹೀರುವ ಕೀಟಗಳು (ಸಸ್ಯಹೇನು / ಬಿಳಿನೊಣ / ಥ್ರಿಪ್ಸ್):** ಚಿಗುರು ಎಲೆ ಮುದುರುವಿಕೆ, ಎಲೆ ಮೇಲೆ ಅಂಟು ದ್ರವ, ಕಪ್ಪು ಬೂಷ್ಟ್ ಅಥವಾ ಗಿಡ ಅಲ್ಲಾಡಿಸಿದಾಗ ಸಣ್ಣ ನೊಣಗಳು ಹಾರುವುದು.",
+          "**ಸುರಕ್ಷಿತ ಪ್ರಾಥಮಿಕ ಕ್ರಮ:** ಆರಂಭದಲ್ಲೇ ಮೊಟ್ಟೆ ಗುಂಪು ಮತ್ತು ಹುಳುಗಳನ್ನು ಕೈಯಿಂದ ಆರಿಸಿ ನಾಶಪಡಿಸಿ, ಹಳದಿ ಅಂಟು ಬಲೆ ಅಥವಾ ಫೆರೋಮೋನ್ ಬಲೆ ಬಳಸಿ.",
+          "**ಔಷಧಿ ಸಲಹೆ ಎಚ್ಚರಿಕೆ:** AgroGuide ರಾಸಾಯನಿಕ ಕೀಟನಾಶಕ ಪ್ರಮಾಣವನ್ನು ಸೂಚಿಸುವುದಿಲ್ಲ. ಸಿಂಪಡಣೆಗೆ ಮುನ್ನ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ (RSK) ಅಥವಾ ಕಿಸಾನ್ ಕಾಲ್ ಸೆಂಟರ್ (1800-180-1551) ಸಂಪರ್ಕಿಸಿ."
+        ],
+        "precaution": "ಅನಗತ್ಯವಾಗಿ ತೀಕ್ಷ್ಣ ರಾಸಾಯನಿಕ ಸಿಂಪಡಿಸಬೇಡಿ; ಇದು ಬೆಳೆಗೆ ಉಪಕಾರಿಯಾದ ಮಿತ್ರ ಕೀಟಗಳನ್ನು ನಾಶಮಾಡುತ್ತದೆ."
+      },
+      "hi": {
+        "title": "कीट प्रकोप के लक्षण और सुरक्षित प्राथमिक कदम",
+        "bullets": [
+          "**पत्ती व तना खाने वाले कीट (सुंडी / छेदक):** पत्तियों में कटाव या छेद, गोभ सूखना, या फली/तने में छेद और बुरादा दिखना।",
+          "**रस चूसने वाले कीट (माहू / सफेद मक्खी / थ्रिप्स):** नई पत्तियों का मुड़ना, चिपचिपा पदार्थ, काला फफूँद या पौधा हिलाने पर छोटे कीट उड़ना।",
+          "**सुरक्षित प्रारंभिक उपाय:** शुरुआती अवस्था में अंडे और सुंडियों को हाथ से चुनकर नष्ट करें, पीले चिपचिपे जाल या फेरोमोन ट्रैप लगाएं तथा मेड़ें साफ रखें।",
+          "**दवा संबंधी चेतावनी:** AgroGuide रासायनिक कीटनाशक की मात्रा नहीं बताता। किसी भी छिड़काव से पहले नजदीकी कृषि केंद्र (RSK/KVK) या किसान कॉल सेंटर (1800-180-1551) से सलाह लें।"
+        ],
+        "precaution": "बिना जांच के तेज कीटनाशक न छिड़कें, इससे मित्र कीट (लेडीबर्ड बीटल आदि) भी मर जाते हैं।"
+      }
+    },
+    {
+      "id": "plant_disease_symptoms",
+      "category": "pest_disease_precautions",
+      "asksForContext": true,
+      "keywords": [
+        "disease", "diseases", "crop disease", "plant disease", "fungus", "fungal", "blight", "rust", "mildew", "leaf spot", "yellowing", "wilt", "rot", "mosaic", "symptom",
+        "ರೋಗ", "ಬೆಳೆ ರೋಗ", "ಎಲೆ ಚುಕ್ಕೆ", "ಹಳದಿ", "ಕೊಳೆ ರೋಗ", "ಬೂದು ರೋಗ", "ತುಕ್ಕು ರೋಗ", "ಬಾಡುವುದು",
+        "रोग", "फसल रोग", "पत्ती धब्बा", "पीलापन", "झुलसा", "मुरझाना", "सड़न", "चूर्णिल आसिता"
+      ],
+      "en": {
+        "title": "How to Spot Common Crop Diseases vs Nutrient Yellowing",
+        "bullets": [
+          "**Leaf Spot / Blight:** Brown or black spots (sometimes with concentric rings or yellow halos) spreading from older leaves upward during humid weather.",
+          "**Powdery Mildew & Rust:** White flour-like powder on upper leaf surfaces (mildew) or orange-brown raised dust on undersides (rust).",
+          "**Wilt & Root Rot:** Sudden daytime drooping even when soil is moist, often linked to poor drainage or soil fungi.",
+          "**Nutrient Yellowing Check:** Uniform pale yellowing on lower leaves without spots may signal low Nitrogen — compare with your Soil Health Card on My Farm."
+        ],
+        "precaution": "Uproot and destroy severely virus-infected plants early, avoid overhead watering in wet weather, and confirm diagnosis at your RSK before applying any fungicide."
+      },
+      "kn": {
+        "title": "ಬೆಳೆ ರೋಗಗಳ ಲಕ್ಷಣ ಗುರುತಿಸುವಿಕೆ",
+        "bullets": [
+          "**ಎಲೆ ಚುಕ್ಕೆ / ಅಂಗಮಾರಿ:** ತೇವಾಂಶ ಹೆಚ್ಚಿದ್ದಾಗ ಕೆಳಗಿನ ಎಲೆಗಳಲ್ಲಿ ಕಂದು ಅಥವಾ ಕಪ್ಪು ಚುಕ್ಕೆಗಳು ಕಾಣಿಸಿಕೊಂಡು ಮೇಲಕ್ಕೆ ಹರಡುವುದು.",
+          "**ಬೂದು ಮತ್ತು ತುಕ್ಕು ರೋಗ:** ಎಲೆ ಮೇಲ್ಭಾಗದಲ್ಲಿ ಬಿಳಿ ಹಿಟ್ಟಿನಂತಹ ಪುಡಿ (ಬೂದು ರೋಗ) ಅಥವಾ ಹಿಂಭಾಗದಲ್ಲಿ ಕೆಂಪು-ಕಂದು ತುಕ್ಕು ಪುಡಿ.",
+          "**ಬಾಡು / ಬೇರು ಕೊಳೆ ರೋಗ:** ಮಣ್ಣಿನಲ್ಲಿ ತೇವವಿದ್ದರೂ ಹಗಲಿನಲ್ಲಿ ಗಿಡ ಹಠಾತ್ತಾಗಿ ಬಾಡುವುದು — ಸಾಮಾನ್ಯವಾಗಿ ನೀರು ನಿಲ್ಲುವಿಕೆಯಿಂದ ಬರುತ್ತದೆ.",
+          "**ಪೋಷಕಾಂಶ ಕೊರತೆ ವ್ಯತ್ಯಾಸ:** ಚುಕ್ಕೆಗಳಿಲ್ಲದೆ ಕೆಳಗಿನ ಎಲೆಗಳು ಸಮವಾಗಿ ಹಳದಿಯಾದರೆ ಸಾರಜನಕದ ಕೊರತೆಯಿರಬಹುದು (Soil Health Card ಪರಿಶೀಲಿಸಿ)."
+        ],
+        "precaution": "ನಂಜು (ವೈರಸ್) ಪೀಡಿತ ಗಿಡಗಳನ್ನು ಆರಂಭದಲ್ಲೇ ಕಿತ್ತು ನಾಶಪಡಿಸಿ ಮತ್ತು ಯಾವುದೇ ಔಷಧಿಗೂ ಮುನ್ನ RSK ಅಧಿಕಾರಿಗಳಿಗೆ ಸಸ್ಯ ತೋರಿಸಿ."
+      },
+      "hi": {
+        "title": "फसल रोगों के लक्षण और पोषक तत्वों की कमी में अंतर",
+        "bullets": [
+          "**पत्ती धब्बा / झुलसा:** नमी वाले मौसम में निचली पत्तियों पर भूरे-काले धब्बे दिखना और धीरे-धीरे ऊपर फैलना।",
+          "**चूर्णिल आसिता व गेरुआ:** पत्तियों की ऊपरी सतह पर सफेद पाउडर जैसा जमाव या निचली सतह पर नारंगी-भूरा जंग जैसा चूर्ण।",
+          "**उकठा व जड़ सड़न:** मिट्टी में नमी होने के बावजूद दिन में पौधे का अचानक मुरझाना, जो अक्सर खराब जल निकासी से जुड़ा होता है।",
+          "**पीलेपन की जांच:** बिना धब्बों के निचली पत्तियों का एक समान पीला पड़ना नाइट्रोजन की कमी का संकेत हो सकता है — अपने मृदा स्वास्थ्य कार्ड से मिलान करें।"
+        ],
+        "precaution": "वायरस से गंभीर रूप से ग्रस्त पौधों को उखाड़कर दूर नष्ट करें और किसी भी फफूँदनाशी से पहले RSK/KVK विशेषज्ञ को दिखाएं।"
+      }
+    },
+    {
+      "id": "preventive_cultivation",
+      "category": "pest_disease_precautions",
+      "asksForContext": false,
+      "keywords": [
+        "prevent", "prevention", "healthy crop", "avoid pest", "avoid disease", "resistant variety", "clean bund", "excess urea",
+        "ತಡೆಗಟ್ಟುವಿಕೆ", "ರೋಗ ಬಾರದಂತೆ", "ನಿರೋಧಕ ತಳಿ",
+        "रोकथाम", "रोग बचाव", "प्रतिरोधी किस्म", "स्वस्थ फसल"
+      ],
+      "en": {
+        "title": "Preventive Practices That Keep Crops Naturally Healthy",
+        "bullets": [
+          "**Choose Resistant Varieties:** Select locally recommended disease-tolerant varieties listed by your State Agricultural University / RSK.",
+          "**Avoid Excess Urea:** Over-applying urea makes leaves overly lush and soft, attracting sucking pests, stem borers, and leaf blast.",
+          "**Field Sanitation:** Remove weeds on field bunds that harbour aphids/whiteflies and collect diseased crop debris after harvest.",
+          "**Trap & Border Crops:** A border of maize/jowar or trap crops like marigold helps slow pest entry into the main plot."
+        ],
+        "precaution": "Scout your field twice a week walking in a gentle zig-zag pattern so problems are caught at <5% spread."
+      },
+      "kn": {
+        "title": "ಬೆಳೆ ರೋಗ ಮತ್ತು ಕೀಟ ತಡೆಗಟ್ಟುವ ಸುರಕ್ಷಿತ ಅಭ್ಯಾಸಗಳು",
+        "bullets": [
+          "**ರೋಗ ನಿರೋಧಕ ತಳಿಗಳು:** ಕೃಷಿ ವಿಶ್ವವಿದ್ಯಾಲಯ / RSK ಶಿಫಾರಸು ಮಾಡಿದ ಸ್ಥಳೀಯ ರೋಗ ನಿರೋಧಕ ತಳಿಗಳನ್ನು ಆಯ್ಕೆ ಮಾಡಿ.",
+          "**ಹೆಚ್ಚುವರಿ ಯೂರಿಯಾ ತಪ್ಪಿಸಿ:** ಅತಿಯಾದ ಯೂರಿಯಾ ಹಾಕಿದರೆ ಎಲೆಗಳು ಅತಿ ಮೃದುವಾಗಿ ರಸ ಹೀರುವ ಕೀಟಗಳು ಮತ್ತು ಬೆಂಕಿ ರೋಗಕ್ಕೆ ತುತ್ತಾಗುತ್ತವೆ.",
+          "**ಬದುಗಳ ಸ್ವಚ್ಛತೆ:** ಹೊಲದ ಬದುಗಳಲ್ಲಿರುವ ಕಳೆ ಮತ್ತು ರೋಗಪೀಡಿತ ಗಿಡದ ಅವಶೇಷಗಳನ್ನು ಸ್ವಚ್ಛವಾಗಿಡಿ.",
+          "**ಗಡಿ ಮತ್ತು ಬಲೆ ಬೆಳೆಗಳು:** ಮುಖ್ಯ ಬೆಳೆಯ ಸುತ್ತ ಮೆಕ್ಕೆಜೋಳ/ಜೋಳ ಅಥವಾ ಚೆಂಡು ಹೂವು ನೆಡುವುದರಿಂದ ಕೀಟ ಹಾವಳಿ ತಡೆಯಬಹುದು."
+        ],
+        "precaution": "ವಾರಕ್ಕೆ ಎರಡು ಬಾರಿ ಹೊಲದಲ್ಲಿ ಸುತ್ತಾಡಿ ಎಲೆಗಳ ಕೆಳಭಾಗವನ್ನು ಪರಿಶೀಲಿಸುವ ಅಭ್ಯಾಸ ಬೆಳೆಸಿಕೊಳ್ಳಿ."
+      },
+      "hi": {
+        "title": "फसल को रोग और कीट से बचाने के निवारक उपाय",
+        "bullets": [
+          "**रोग-रोधी किस्में चुनें:** राज्य कृषि विश्वविद्यालय या कृषि केंद्र द्वारा अनुशंसित सहनशील किस्में ही लगाएं।",
+          "**अतिरिक्त यूरिया से बचें:** अधिक यूरिया डालने से पौधे नरम और रसीले हो जाते हैं, जिससे माहू, सफेद मक्खी और झुलसा रोग तेजी से लगता है।",
+          "**खेत की सफाई:** मेड़ों के खरपतवार हटाएं और कटाई के बाद रोगग्रसित डंठल साफ करें।",
+          "**मेड़ व ट्रैप फसलें:** खेत के चारों ओर मक्का/ज्वार या गेंदा लगाने से मुख्य फसल पर कीट आक्रमण धीमा होता है।"
+        ],
+        "precaution": "सप्ताह में दो बार खेत का निरीक्षण करें ताकि समस्या शुरुआती स्तर पर ही पकड़ी जा सके।"
+      }
+    },
+    {
+      "id": "consult_rsk_kvk",
+      "category": "pest_disease_precautions",
+      "asksForContext": false,
+      "keywords": [
+        "rsk", "kvk", "officer", "helpline", "kisan call centre", "1800", "sample", "whom to ask", "agriculture office",
+        "ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ", "ಕೃಷಿ ಅಧಿಕಾರಿ", "ಸಹಾಯವಾಣಿ", "ಕೆವಿಕೆ",
+        "कृषि अधिकारी", "किसान कॉल सेंटर", "केवीके", "सलाह केंद्र"
+      ],
+      "en": {
+        "title": "How to Get Accurate Help from RSK, KVK & Kisan Call Centre",
+        "bullets": [
+          "**Kisan Call Centre (Toll-Free):** Dial **1800-180-1551** from any mobile/landline (6 AM to 10 PM daily) for agriculture expert guidance in your local language.",
+          "**What to Take to RSK / KVK:** Bring a fresh uprooted sample (soil + roots + leaves wrapped in damp paper/newspaper, NOT sealed tight plastic) or clear close-up daylight photos.",
+          "**Share Key Details:** Note crop name, days since sowing, recent rain or irrigation, and fertilizers already applied.",
+          "**Safe Input Use:** Always ask for exact label dose, waiting period before harvest, and protective gear before buying any plant protection product."
+        ],
+        "precaution": "Never mix unknown chemicals together in one tank without written confirmation from an agriculture officer."
+      },
+      "kn": {
+        "title": "RSK, KVK ಮತ್ತು ಕಿಸಾನ್ ಕಾಲ್ ಸೆಂಟರ್ ಸಹಾಯ ಪಡೆಯುವ ವಿಧಾನ",
+        "bullets": [
+          "**ಕಿಸಾನ್ ಕಾಲ್ ಸೆಂಟರ್ (ಉಚಿತ ಸಹಾಯವಾಣಿ):** ನಿಮ್ಮ ಭಾಷೆಯಲ್ಲಿ ತಜ್ಞರ ಸಲಹೆಗಾಗಿ ಪ್ರತಿದಿನ ಬೆಳಿಗ್ಗೆ 6 ರಿಂದ ರಾತ್ರಿ 10 ರವರೆಗೆ **1800-180-1551** ಗೆ ಕರೆ ಮಾಡಿ.",
+          "**RSK / KVK ಗೆ ಏನು ತೆಗೆದುಕೊಂಡು ಹೋಗಬೇಕು:** ರೋಗಪೀಡಿತ ಗಿಡದ ತಾಜಾ ಮಾದರಿಯನ್ನು (ಪ್ಲಾಸ್ಟಿಕ್ ಬದಲು ಒದ್ದೆ ಕಾಗದದಲ್ಲಿ ಸುತ್ತಿ) ಅಥವಾ ಹಗಲು ಬೆಳಕಿನಲ್ಲಿ ತೆಗೆದ ಸ್ಪಷ್ಟ ಫೋಟೋಗಳನ್ನು ಕೊಂಡೊಯ್ಯಿರಿ.",
+          "**ಅಗತ್ಯ ವಿವರ ನೀಡಿ:** ಬೆಳೆಯ ಹೆಸರು, ಬಿತ್ತಿದ ದಿನಗಳ ಸಂಖ್ಯೆ, ಇತ್ತೀಚಿನ ಮಳೆ ಮತ್ತು ಹಾಕಿದ ಗೊಬ್ಬರದ ವಿವರ ತಿಳಿಸಿ.",
+          "**ಸುರಕ್ಷಿತ ಬಳಕೆ:** ಯಾವುದೇ ಔಷಧಿ ಖರೀದಿಸುವ ಮುನ್ನ ನಿಖರ ಪ್ರಮಾಣ, ಕಟಾವಿಗೆ ಮುನ್ನ ಕಾಯಬೇಕಾದ ಅವಧಿ ಮತ್ತು ಸುರಕ್ಷತಾ ಕ್ರಮ ಕೇಳಿ ತಿಳಿಯಿರಿ."
+        ],
+        "precaution": "ಕೃಷಿ ಅಧಿಕಾರಿಯ ಸ್ಪಷ್ಟ ಸಲಹೆಯಿಲ್ಲದೆ ಎರಡು ಮೂರು ಔಷಧಿಗಳನ್ನು ಒಟ್ಟಿಗೆ ಮಿಶ್ರಣ ಮಾಡಬೇಡಿ."
+      },
+      "hi": {
+        "title": "कृषि केंद्र (RSK/KVK) और किसान कॉल सेंटर से सही मदद कैसे लें",
+        "bullets": [
+          "**किसान कॉल सेंटर (टोल-फ्री):** अपनी भाषा में विशेषज्ञ सलाह के लिए सुबह 6 से रात 10 बजे तक **1800-180-1551** पर कॉल करें।",
+          "**केंद्र पर क्या ले जाएं:** रोगग्रसित पौधे का ताज़ा नमूना (प्लास्टिक की बजाय हल्के गीले अखबार में लपेटकर) या दिन के उजाले में खींची गई साफ फोटो ले जाएं।",
+          "**जरूरी जानकारी दें:** फसल का नाम, बुवाई के दिन, हालिया सिंचाई/बारिश और डाली गई खाद की जानकारी साथ रखें।",
+          "**सुरक्षित उपयोग:** कोई भी दवा लेने से पहले सटीक मात्रा, कटाई से पहले प्रतीक्षा अवधि और सुरक्षा उपकरण पूछें।"
+        ],
+        "precaution": "कृषि अधिकारी की पुष्टि के बिना अलग-अलग दवाओं को आपस में मिलाकर छिड़काव न करें।"
+      }
+    },
+    {
+      "id": "crop_maturity_signs",
+      "category": "harvesting_storage",
+      "asksForContext": true,
+      "keywords": [
+        "maturity", "ready to harvest", "when to harvest", "harvest time", "ripe", "ripening",
+        "ಬಲಿಯುವಿಕೆ", "ಕಟಾವಿಗೆ ಸಿದ್ಧ", "ಕೊಯ್ಲು ಸಮಯ",
+        "पकने के संकेत", "कटाई कब करें", "कटाई का समय", "पकना"
+      ],
+      "en": {
+        "title": "Identifying Right Crop Maturity Before Harvesting",
+        "bullets": [
+          "**Cereals & Millets (Rice, Ragi, Wheat, Maize):** Check when 80–85% of earheads/cobs turn golden-straw, lower leaves dry, and grains feel firm/hard under fingernail press.",
+          "**Pulses (Chickpea, Soybean, Red Gram):** Harvest when 80%+ pods turn brown/tan and seeds rattle inside dry pods (wait too long and pods shatter).",
+          "**Groundnut:** Dig a few sample plants; mature pods show dark inner shell mottling and pink/tan plump kernels.",
+          "**Cotton:** Pick fully burst, fluffy dry bolls cleanly without dry leaf trash or wet morning dew."
+        ],
+        "precaution": "Harvesting too early causes shrivelled lightweight grain; waiting too long invites shattering, bird loss, and lodging."
+      },
+      "kn": {
+        "title": "ಕೊಯ್ಲಿಗೆ ಮುನ್ನ ಬೆಳೆ ಬಲಿತ ಲಕ್ಷಣಗಳ ಗುರುತಿಸುವಿಕೆ",
+        "bullets": [
+          "**ಧಾನ್ಯ ಮತ್ತು ಸಿರಿಧಾನ್ಯ (ಭತ್ತ, ರಾಗಿ, ಗೋಧಿ, ಮೆಕ್ಕೆಜೋಳ):** 80–85% ತೆನೆಗಳು ಹೊಂಬಣ್ಣಕ್ಕೆ ತಿರುಗಿ, ಕೆಳಗಿನ ಎಲೆಗಳು ಒಣಗಿದಾಗ ಮತ್ತು ಕಾಳು ಉಗುರಿನಿಂದ ಒತ್ತಿದಾಗ ಗಟ್ಟಿಯಾಗಿದ್ದರೆ ಕೊಯ್ಲಿಗೆ ಸಿದ್ಧ.",
+          "**ಬೇಳೆಕಾಳು (ಕಡಲೆ, ಸೋಯಾಬೀನ್, ತೊಗರಿ):** 80% ಕಾಯಿಗಳು ಕಂದು ಬಣ್ಣಕ್ಕೆ ತಿರುಗಿ ಅಲ್ಲಾಡಿಸಿದಾಗ ಕಾಳು ಶಬ್ದ ಮಾಡಿದಾಗ ಕಟಾವು ಮಾಡಿ (ತಡವಾದರೆ ಕಾಯಿ ಸಿಡಿಯುತ್ತದೆ).",
+          "**ಶೇಂಗಾ (ನೆಲಗಡಲೆ):** ಕೆಲವು ಗಿಡಗಳನ್ನು ಕಿತ್ತು ನೋಡಿ; ಕಾಯಿಯ ಒಳಭಾಗ ಕಪ್ಪು ಗುರುತು ಮತ್ತು ಬೀಜ ಪೂರ್ತಿ ತುಂಬಿದ್ದರೆ ಕೊಯ್ಲು ಮಾಡಿ.",
+          "**ಹತ್ತಿ:** ಬೆಳಗಿನ ಇಬ್ಬನಿ ಆರಿ, ಕಾಯಿ ಪೂರ್ತಿ ಒಡೆದು ಒಣಗಿದಾಗ ಕಸವಿಲ್ಲದೆ ಸ್ವಚ್ಛವಾಗಿ ಬಿಡಿಸಿ."
+        ],
+        "precaution": "ಅವಧಿಗೆ ಮುನ್ನ ಕೊಯ್ಲು ಮಾಡಿದರೆ ಕಾಳು ಸಪ್ಪೆಯಾಗಿ ತೂಕ ಕಡಿಮೆಯಾಗುತ್ತದೆ; ಬಹಳ ತಡವಾದರೆ ಕಾಳು ಉದುರುತ್ತದೆ."
+      },
+      "hi": {
+        "title": "कटाई से पहले फसल पकने के सही संकेत",
+        "bullets": [
+          "**अनाज व मोटे अनाज (धान, रागी, गेहूँ, मक्का):** जब 80–85% बालियाँ सुनहरी हो जाएं, निचली पत्तियाँ सूखें और नाखून से दबाने पर दाना सख्त लगे।",
+          "**दलहन (चना, सोयाबीन, अरहर):** 80% से अधिक फलियां भूरी होने और सूखने पर हिलाने से दाने बजने लगें (देरी होने पर फलियां चटक सकती हैं)।",
+          "**मूँगफली:** कुछ पौधे उखाड़कर जांचें; छिलके के अंदर हल्की काली धारियाँ और पूरे भरे दाने पकने की निशानी हैं।",
+          "**कपास:** ओस सूखने के बाद पूरी तरह खिले और सूखे टिंडों से साफ कपास चुनें।"
+        ],
+        "precaution": "कच्ची कटाई से दाना सिकुड़ा रहता है और अधिक देरी करने पर दाने झड़ने व पक्षियों से नुकसान का खतरा रहता है।"
+      }
+    },
+    {
+      "id": "harvesting_precautions",
+      "category": "harvesting_storage",
+      "asksForContext": true,
+      "keywords": [
+        "harvesting precaution", "harvesting", "harvest", "threshing", "drying", "reap", "cut crop",
+        "ಕೊಯ್ಲು", "ಕಟಾವು ಮುನ್ನೆಚ್ಚರಿಕೆ", "ಒಕ್ಕಣೆ", "ಒಣಗಿಸುವಿಕೆ",
+        "कटाई", "कटाई सावधानी", "मड़ाई", "थ्रेसिंग", "सुखाना"
+      ],
+      "en": {
+        "title": "Harvesting & Threshing Precautions",
+        "bullets": [
+          "**Check Dry Window:** Consult a reliable 5–7 day weather forecast before cutting — avoid leaving cut stalks on open ground when rain is expected.",
+          "**Avoid Wet Morning Dew:** Start harvesting after morning dew dries so moisture does not trigger fungus or discolour grain.",
+          "**Gentle Threshing:** Adjust combine/thresher drum speed to prevent cracked or broken kernels, which lose market grade quickly.",
+          "**Clean Yard Drying:** Spread harvested grain thinly on clean tarpaulins or drying yards rather than bare dusty soil, turning every few hours."
+        ],
+        "precaution": "Use AgroGuide's Before Harvest page to view your crop's harvest window alongside the live 7-day forecast."
+      },
+      "kn": {
+        "title": "ಕಟಾವು ಮತ್ತು ಒಕ್ಕಣೆ ಸಮಯದ ಮುನ್ನೆಚ್ಚರಿಕೆಗಳು",
+        "bullets": [
+          "**ಒಣ ಹವಾಮಾನ ಪರಿಶೀಲಿಸಿ:** ಕಟಾವು ಮಾಡುವ ಮುನ್ನ 5–7 ದಿನಗಳ ಹವಾಮಾನ ನೋಡಿ; ಮಳೆ ನಿರೀಕ್ಷೆಯಿದ್ದರೆ ಕತ್ತರಿಸಿದ ಬೆಳೆಯನ್ನು ಹೊಲದಲ್ಲಿ ಬಿಡಬೇಡಿ.",
+          "**ಇಬ್ಬನಿ ಆರಿದ ನಂತರ ಕಟಾವು:** ಬೆಳಗಿನ ಇಬ್ಬನಿ ಆರಿದ ನಂತರ ಕಟಾವು ಆರಂಭಿಸುವುದರಿಂದ ಧಾನ್ಯ ಕಪ್ಪಾಗುವುದಿಲ್ಲ ಮತ್ತು ಬೂಷ್ಟ್ ಬರುವುದಿಲ್ಲ.",
+          "**ಸರಿಯಾದ ಒಕ್ಕಣೆ:** ಯಂತ್ರದ ವೇಗವನ್ನು ಸರಿಯಾಗಿ ಇರಿಸಿ ಕಾಳು ಒಡೆಯದಂತೆ ನೋಡಿಕೊಳ್ಳಿ; ಒಡೆದ ಕಾಳಿಗೆ ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಕಡಿಮೆ ದರ ಸಿಗುತ್ತದೆ.",
+          "**ಸ್ವಚ್ಛ ಒಣಗಿಸುವಿಕೆ:** ಮಣ್ಣಿನ ಬದಲು ಟಾರ್ಪಾಲಿನ್ ಅಥವಾ ಸ್ವಚ್ಛ ಕಣದಲ್ಲಿ ತೆಳುವಾಗಿ ಹರಡಿ ಆಗಾಗ ತಿರುಗಿಸಿ ಒಣಗಿಸಿ."
+        ],
+        "precaution": "ಲೈವ್ 7-ದಿನದ ಮಳೆ ಮುನ್ಸೂಚನೆಗಾಗಿ AgroGuide 'ಕಟಾವಿಗೆ ಮುನ್ನ' ಪುಟವನ್ನು ಪರಿಶೀಲಿಸಿ."
+      },
+      "hi": {
+        "title": "कटाई और मड़ाई के दौरान जरूरी सावधानियाँ",
+        "bullets": [
+          "**सूखा मौसम चुनें:** कटाई से पहले 5–7 दिन का मौसम पूर्वानुमान देखें; बारिश की संभावना में कटी फसल खेत में न छोड़ें।",
+          "**ओस सूखने का इंतज़ार:** सुबह ओस सूखने के बाद ही कटाई करें ताकि दानों में नमी और फफूँद न लगे।",
+          "**सही मड़ाई (थ्रेसिंग):** थ्रेशर या कंबाइन की गति सही रखें ताकि दाने टूटें नहीं; टूटे दानों का मंडी भाव कम मिलता है।",
+          "**साफ जगह सुखाना:** मिट्टी की बजाय साफ तिरपाल या पक्के खलिहान में पतली परत में फैलाकर उलट-पलट कर सुखाएं।"
+        ],
+        "precaution": "कटाई विंडो और 7-दिन के मौसम के लिए AgroGuide का 'कटाई से पहले' पेज देखें।"
+      }
+    },
+    {
+      "id": "grain_produce_storage",
+      "category": "harvesting_storage",
+      "asksForContext": false,
+      "keywords": [
+        "storage", "store grain", "weevil", "warehouse", "gunny bag", "moisture", "post harvest", "keep grain", "hermetic", "pics bag",
+        "ಸಂಗ್ರಹಣೆ", "ದಾಸ್ತಾನು", "ಹುಳು ಬಾರದಂತೆ", "ಚೀಲ",
+        "भंडारण", "अनाज भंडारण", "घुन", "बोरा", "नमी भंडारण"
+      ],
+      "en": {
+        "title": "Safe Grain & Produce Storage Without Spoilage",
+        "bullets": [
+          "**Dry to Safe Moisture (~10–12%):** Bite-test seeds cleanly — well-dried grain snaps crisp rather than denting softly. Let sun-dried grain cool before bagging.",
+          "**Clean Bags & Store:** Sun-dry old gunny bags or use clean hermetic/triple-layer PICS bags; sweep and lime-wash storage walls beforehand.",
+          "**Off Floor & Walls:** Stack sacks on wooden pallets/dunnage at least 15 cm above the floor and 30 cm away from damp walls.",
+          "**Prevent Storage Pests:** For home seed/pulse stocks, dried neem leaves or airtight metal/PICS containers prevent weevil buildup."
+        ],
+        "precaution": "Check stored sacks every 15–20 days for heat spots, musty smell, or insects so you can sun-dry early."
+      },
+      "kn": {
+        "title": "ಧಾನ್ಯ ಮತ್ತು ಬೆಳೆ ಉತ್ಪನ್ನಗಳ ಸುರಕ್ಷಿತ ಸಂಗ್ರಹಣೆ",
+        "bullets": [
+          "**ಸರಿಯಾದ ಒಣಗುವಿಕೆ (~10–12% ತೇವಾಂಶ):** ಕಾಳು ಹಲ್ಲಿನಿಂದ ಕಡಿದಾಗ 'ಕಟಕ್' ಎಂದು ಮುರಿಯುವಷ್ಟು ಒಣಗಿರಬೇಕು; ಬಿಸಿಲಿನಲ್ಲಿ ಒಣಗಿಸಿದ ನಂತರ ತಣ್ಣಗಾಗಿಸಿ ಚೀಲಕ್ಕೆ ತುಂಬಿ.",
+          "**ಸ್ವಚ್ಛ ಚೀಲ ಮತ್ತು ಗೋದಾಮು:** ಹಳೆಯ ಗೋಣಿ ಚೀಲಗಳನ್ನು ಬಿಸಿಲಿನಲ್ಲಿ ಒಣಗಿಸಿ ಅಥವಾ ಗಾಳಿಯಾಡದ PICS ಚೀಲ ಬಳಸಿ; ಸಂಗ್ರಹಣೆ ಕೊಠಡಿ ಸ್ವಚ್ಛವಾಗಿರಲಿ.",
+          "**ನೆಲ ಮತ್ತು ಗೋಡೆಯಿಂದ ದೂರ:** ಚೀಲಗಳನ್ನು ನೆಲದಿಂದ 15 ಸೆಂ.ಮೀ. ಎತ್ತರದ ಮರದ ಹಲಗೆಗಳ ಮೇಲೆ ಮತ್ತು ಗೋಡೆಯಿಂದ 30 ಸೆಂ.ಮೀ. ಅಂತರದಲ್ಲಿ ಜೋಡಿಸಿ.",
+          "**ಕೀಟ ತಡೆ:** ಮನೆ ಬಳಕೆ ಅಥವಾ ಬಿತ್ತನೆ ಬೀಜದೊಂದಿಗೆ ಒಣ ಬೇವಿನ ಎಲೆ ಹಾಕಿ ಗಾಳಿಯಾಡದ ಡಬ್ಬಿ/ಚೀಲದಲ್ಲಿ ಇಡಿ."
+        ],
+        "precaution": "ಪ್ರತಿ 15–20 ದಿನಕ್ಕೊಮ್ಮೆ ಚೀಲಗಳನ್ನು ಪರೀಕ್ಷಿಸಿ ವಾಸನೆ ಅಥವಾ ಬಿಸಿ ಕಂಡರೆ ತಕ್ಷಣ ಬಿಸಿಲಿನಲ್ಲಿ ಹರಡಿ."
+      },
+      "hi": {
+        "title": "अनाज व उपज का सुरक्षित भंडारण",
+        "bullets": [
+          "**सही नमी तक सुखाएं (~10–12%):** दाना दाँत से काटने पर कट से टूटना चाहिए; धूप में सुखाने के बाद अनाज को ठंडा करके ही बोरों में भरें।",
+          "**साफ बोरे और भंडार:** पुराने बोरों को धूप दिखाएं या एयरटाइट PICS बैग का उपयोग करें; भंडारण से पहले दीवारों व फर्श की अच्छी सफाई करें।",
+          "**फर्श और दीवार से दूरी:** बोरों को फर्श से 15 सेमी ऊँचे लकड़ी के पटरों पर तथा दीवारों से 30 सेमी दूर रखकर लगाएं।",
+          "**भंडारण कीट से बचाव:** बीज व दालों के सुरक्षित भंडारण के लिए सूखी नीम की पत्तियाँ या एयरटाइट ड्रम/बैग उपयोगी होते हैं।"
+        ],
+        "precaution": "हर 15–20 दिन में बोरों की जांच करें; गर्माहट या सीलन की गंध आने पर तुरंत धूप में सुखाएं।"
+      }
+    },
+    {
+      "id": "organic_composting_farming",
+      "category": "sustainable_soil_health",
+      "asksForContext": false,
+      "keywords": [
+        "organic", "compost", "vermicompost", "fym", "manure", "jeevamrutha", "green manure", "biofertilizer", "humus", "soil fertility", "improve soil", "fertility", "fertile",
+        "ಸಾವಯವ", "ಕಾಂಪೋಸ್ಟ್", "ಎರೆಹುಳು ಗೊಬ್ಬರ", "ಕೊಟ್ಟಿಗೆ ಗೊಬ್ಬರ", "ಜೀವಾಮೃತ", "ಹಸಿರೆಲೆ ಗೊಬ್ಬರ", "ಮಣ್ಣಿನ ಫಲವತ್ತತೆ", "ಫಲವತ್ತತೆ",
+        "जैविक खेती", "कम्पोस्ट", "वर्मीकम्पोस्ट", "गोबर खाद", "जीवामृत", "हरी खाद", "मिट्टी की उर्वरता", "उर्वरता", "उपजाऊ"
+      ],
+      "en": {
+        "title": "Organic Farming, Composting & Building Living Soil",
+        "bullets": [
+          "**Well-Decomposed Compost / FYM:** Raw fresh dung heats roots and brings weeds; compost farm waste with cow dung in shaded pits for 60–90 days until dark, earthy, and crumbly.",
+          "**Vermicompost:** Earthworms convert farm residue and dung into nutrient-rich vermicompost within ~45–60 days.",
+          "**Green Manuring:** Sow sunhemp, dhaincha, or cowpea before main monsoon crops and plough them in at flowering (40–45 days) to add organic carbon and nitrogen.",
+          "**Microbial Inputs:** Applying *Jeevamrutha* or bio-fertilizers (*Rhizobium*, *Azotobacter*, PSB) boosts root nutrient uptake alongside balanced basal manure."
+        ],
+        "precaution": "Keep compost pits moist like a squeezed sponge (never soggy) and turn every 3 weeks for fast decomposition."
+      },
+      "kn": {
+        "title": "ಸಾವಯವ ಕೃಷಿ, ಕಾಂಪೋಸ್ಟ್ ಮತ್ತು ಮಣ್ಣಿನ ಜೀವಂತಿಕೆ",
+        "bullets": [
+          "**ಚೆನ್ನಾಗಿ ಕಳಿತ ಕೊಟ್ಟಿಗೆ ಗೊಬ್ಬರ:** ಹಸಿ ಸಗಣಿಯನ್ನು ನೇರವಾಗಿ ಹಾಕಬೇಡಿ; 60–90 ದಿನ ನೆರಳಿನ ಗುಂಡಿಯಲ್ಲಿ ಕಳಿಸಿ ಕಪ್ಪು ಮತ್ತು ಮಣ್ಣಿನ ವಾಸನೆ ಬಂದ ನಂತರ ಬಳಸಿ.",
+          "**ಎರೆಹುಳು ಗೊಬ್ಬರ (Vermicompost):** ಕೃಷಿ ತ್ಯಾಜ್ಯ ಮತ್ತು ಸಗಣಿಯಿಂದ 45–60 ದಿನಗಳಲ್ಲಿ ಅತ್ಯುತ್ತಮ ಪೋಷಕಾಂಶಯುಕ್ತ ಎರೆಹುಳು ಗೊಬ್ಬರ ತಯಾರಿಸಬಹುದು.",
+          "**ಹಸಿರೆಲೆ ಗೊಬ್ಬರ:** ಮುಖ್ಯ ಬೆಳೆಗೆ ಮುನ್ನ ಸೆಣಬು, ಡಯಾಂಚಾ ಅಥವಾ ಅಲಸಂದೆ ಬೆಳೆದು 40–45 ದಿನಕ್ಕೆ ಹೂ ಬಿಡುವಾಗ ಮಣ್ಣಿನಲ್ಲಿ ಉಳುಮೆ ಮಾಡಿ.",
+          "**ಸೂಕ್ಷ್ಮಜೀವಿ ಪೋಷಣೆ:** ಜೀವಾಮೃತ ಹಾಗೂ *ರೈಜೋಬಿಯಂ/ಅಜೋಟೋಬ್ಯಾಕ್ಟರ್/PSB* ಬಳಕೆಯಿಂದ ಬೇರುಗಳಿಗೆ ಪೋಷಕಾಂಶ ಚೆನ್ನಾಗಿ ಸಿಗುತ್ತದೆ."
+        ],
+        "precaution": "ಕಾಂಪೋಸ್ಟ್ ಗುಂಡಿಯಲ್ಲಿ ತೇವಾಂಶ ಹದವಾಗಿರಲಿ (ನೀರು ನಿಲ್ಲದಂತೆ) ಮತ್ತು ಪ್ರತಿ 3 ವಾರಕ್ಕೊಮ್ಮೆ ತಿರುವಿ ಹಾಕಿ."
+      },
+      "hi": {
+        "title": "जैविक खेती, कम्पोस्ट खाद और स्वस्थ जीवित मिट्टी",
+        "bullets": [
+          "**पूरी तरह सड़ी गोबर खाद:** कच्चा गोबर जड़ों को नुकसान व खरपतवार बढ़ाता है; 60–90 दिन छायादार गड्ढे में सड़ाकर भुरभुरी खाद तैयार करें।",
+          "**वर्मीकम्पोस्ट:** केंचुओं की मदद से फसल अवशेष और गोबर को 45–60 दिन में उच्च गुणवत्ता की केंचुआ खाद में बदलें।",
+          "**हरी खाद:** मुख्य फसल से पहले ढैंचा, सनई या लोबिया बोकर फूल आने पर (40–45 दिन) मिट्टी में पलट दें।",
+          "**जीवामृत और जैव-उर्वरक:** जीवामृत और *राइज़ोबियम / पीएसबी* के उपयोग से मिट्टी में लाभकारी सूक्ष्मजीव बढ़ते हैं।"
+        ],
+        "precaution": "कम्पोस्ट गड्ढे में हल्की नमी रखें और हर 3 सप्ताह में खाद को पलटते रहें।"
+      }
+    },
+    {
+      "id": "soil_testing_water_conservation",
+      "category": "sustainable_soil_health",
+      "asksForContext": true,
+      "keywords": [
+        "soil test", "soil health card", "ph", "ec", "npk", "water conservation", "farm pond", "rainwater", "bund", "trench", "erosion",
+        "ಮಣ್ಣು ಪರೀಕ್ಷೆ", "ಮಣ್ಣು ಆರೋಗ್ಯ ಕಾರ್ಡ್", "ನೀರು ಸಂರಕ್ಷಣೆ", "ಕೃಷಿ ಹೊಂಡ", "ಬದು",
+        "मिट्टी जांच", "मृदा स्वास्थ्य कार्ड", "जल संरक्षण", "खेत तालाब", "वर्षा जल"
+      ],
+      "en": {
+        "title": "Soil Testing (SHC) & On-Farm Water Conservation",
+        "bullets": [
+          "**Test Soil Every 2–3 Years:** Collect 8–10 V-shaped topsoil slices (15 cm depth) across your field, mix cleanly, dry in shade, and test a 500 g sample at your nearest Soil Testing Lab / RSK.",
+          "**Enter SHC Values in AgroGuide:** Enter your Soil Health Card pH, EC, Organic Carbon, and NPK values on the My Farm page to get plain-language deficiency alerts and crop suitability adjustments.",
+          "**Rainwater Harvesting:** Build contour bunds, deep summer trenches, or a Krishi Honda (farm pond) lined safely to capture monsoon runoff for life-saving dry-spell irrigation.",
+          "**Stop Topsoil Erosion:** Maintain vegetated field bunds so fertile topsoil is never washed away in heavy rain."
+        ],
+        "precaution": "Never take soil samples right after applying fertilizers, or close to bunds, trees, and compost heaps."
+      },
+      "kn": {
+        "title": "ಮಣ್ಣು ಪರೀಕ್ಷೆ (SHC) ಮತ್ತು ಜಮೀನಿನಲ್ಲಿ ನೀರು ಸಂರಕ್ಷಣೆ",
+        "bullets": [
+          "**2–3 ವರ್ಷಕ್ಕೊಮ್ಮೆ ಮಣ್ಣು ಪರೀಕ್ಷೆ:** ಹೊಲದ 8–10 ಕಡೆ 15 ಸೆಂ.ಮೀ. ಆಳದಿಂದ 'V' ಆಕಾರದಲ್ಲಿ ಮಣ್ಣು ಸಂಗ್ರಹಿಸಿ, ನೆರಳಿನಲ್ಲಿ ಒಣಗಿಸಿ 500 ಗ್ರಾಂ ಮಾದರಿಯನ್ನು RSK / ಮಣ್ಣು ಪರೀಕ್ಷಾ ಕೇಂದ್ರಕ್ಕೆ ಕೊಡಿ.",
+          "**AgroGuide ನಲ್ಲಿ ಕಾರ್ಡ್ ವಿವರ ನಮೂದಿಸಿ:** ನಿಮ್ಮ ಮಣ್ಣು ಆರೋಗ್ಯ ಕಾರ್ಡ್ (pH, EC, ಸಾವಯವ ಇಂಗಾಲ, NPK) ಮೌಲ್ಯಗಳನ್ನು 'ನನ್ನ ಜಮೀನು' ಪುಟದಲ್ಲಿ ಹಾಕಿ ಸುಲಭ ಸಲಹೆ ಪಡೆಯಿರಿ.",
+          "**ಮಳೆ ನೀರು ಸಂಗ್ರಹಣೆ:** ಸಮತಟ್ಟು ಬದುಗಳು, ಇಂಗು ಗುಂಡಿಗಳು ಅಥವಾ ಕೃಷಿ ಹೊಂಡ ನಿರ್ಮಿಸಿ ಒಣ ಹವಾಮಾನದಲ್ಲಿ ರಕ್ಷಣಾತ್ಮಕ ನೀರಾವರಿಗೆ ಬಳಸಿ.",
+          "**ಮಣ್ಣಿನ ಸವಕಳಿ ತಡೆಯಿರಿ:** ಬದುಗಳ ಮೇಲೆ ಹುಲ್ಲು ಬೆಳೆಸುವುದರಿಂದ ಜೋರು ಮಳೆಯಲ್ಲಿ ಫಲವತ್ತಾದ ಮಣ್ಣು ಕೊಚ್ಚಿಹೋಗುವುದಿಲ್ಲ."
+        ],
+        "precaution": "ರಾಸಾಯನಿಕ ಗೊಬ್ಬರ ಹಾಕಿದ ತಕ್ಷಣ ಅಥವಾ ಬದು, ಮರ ಮತ್ತು ಗೊಬ್ಬರದ ಗುಂಡಿಗಳ ಹತ್ತಿರದಿಂದ ಮಣ್ಣಿನ ಮಾದರಿ ತೆಗೆಯಬೇಡಿ."
+      },
+      "hi": {
+        "title": "मिट्टी जांच (मृदा स्वास्थ्य कार्ड) और खेत में जल संरक्षण",
+        "bullets": [
+          "**हर 2–3 साल में मिट्टी जांच:** खेत में 8–10 जगहों से 15 सेमी गहराई तक 'V' आकार में मिट्टी लें, छाया में सुखाकर 500 ग्राम नमूना कृषि विज्ञान केंद्र या प्रयोगशाला में जांच कराएं।",
+          "**AgroGuide में रिपोर्ट भरें:** अपने मृदा स्वास्थ्य कार्ड के pH, EC, कार्बन और NPK मान 'मेरा खेत' पेज पर दर्ज करके फसल उपयुक्तता देखें।",
+          "**वर्षा जल संचयन:** खेत में मेड़बंदी, कंटूर ट्रेंच और खेत तालाब (फार्म पॉन्ड) बनाकर सूखे के समय जीवन रक्षक सिंचाई के लिए पानी बचाएं।",
+          "**मिट्टी कटाव रोकें:** मेड़ों पर घास या पेड़ लगाकर भारी बारिश में उपजाऊ ऊपरी मिट्टी को बहने से बचाएं।"
+        ],
+        "precaution": "खाद डालने के तुरंत बाद या मेड़, पेड़ व खाद के ढेर के पास से मिट्टी का नमूना न लें।"
+      }
+    }
+  ]
+}

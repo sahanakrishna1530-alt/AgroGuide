@@ -1,10 +1,13 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
+import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { AgroGuideDatabase } from './db.js';
+import { searchFarmingKnowledge, formatOfflineUnavailableReply } from './knowledge_base.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -55,6 +58,9 @@ export function buildConfig(overrides = {}) {
     sessionSecret: process.env.SESSION_SECRET || EPHEMERAL_SESSION_SECRET,
     storedPricesPath: path.join(PROJECT_ROOT, 'data', 'stored_mandi_prices.json'),
     adminAuthPath: path.join(PROJECT_ROOT, 'data', '.admin_auth.json'),
+    cedaMetaCachePath: overrides.storedPricesPath
+      ? path.join(path.dirname(overrides.storedPricesPath), '.ceda_meta_cache.json')
+      : path.join(PROJECT_ROOT, 'data', '.ceda_meta_cache.json'),
     dbPath: overrides.storedPricesPath
       ? path.join(path.dirname(overrides.storedPricesPath), '.agroguide.db')
       : path.join(PROJECT_ROOT, 'data', '.agroguide.db'),
@@ -66,6 +72,18 @@ export function buildConfig(overrides = {}) {
     historicalCacheTtlSeconds:
       Number.parseInt(process.env.HISTORICAL_CACHE_TTL_SECONDS || '604800', 10) || 604800,
     allowedOrigins: process.env.ALLOWED_ORIGINS || '*',
+    resendApiKey: process.env.RESEND_API_KEY || '',
+    otpFromEmail: process.env.OTP_FROM_EMAIL || '',
+    smtpHost: process.env.SMTP_HOST || '',
+    smtpPort: Number.parseInt(process.env.SMTP_PORT || '587', 10) || 587,
+    smtpSecure: String(process.env.SMTP_SECURE || '').toLowerCase() === 'true',
+    smtpUser: process.env.SMTP_USER || '',
+    smtpPass: process.env.SMTP_PASS || '',
+    twilioAccountSid: process.env.TWILIO_ACCOUNT_SID || '',
+    twilioAuthToken: process.env.TWILIO_AUTH_TOKEN || '',
+    twilioFromNumber: process.env.TWILIO_FROM_NUMBER || '',
+    otpWebhookUrl: process.env.OTP_WEBHOOK_URL || '',
+    otpWebhookSecret: process.env.OTP_WEBHOOK_SECRET || '',
     ...overrides
   };
   merged.dataGovInApiKey = String(merged.dataGovInApiKey || '').trim();
@@ -81,6 +99,16 @@ export function buildConfig(overrides = {}) {
     .replace(/\/+$/, '');
   merged.adminPasscode = String(merged.adminPasscode || '').trim();
   merged.geminiApiKey = String(merged.geminiApiKey || '').trim();
+  merged.resendApiKey = String(merged.resendApiKey || '').trim();
+  merged.otpFromEmail = String(merged.otpFromEmail || '').trim();
+  merged.smtpHost = String(merged.smtpHost || '').trim();
+  merged.smtpUser = String(merged.smtpUser || '').trim();
+  merged.smtpPass = String(merged.smtpPass || '').trim();
+  merged.twilioAccountSid = String(merged.twilioAccountSid || '').trim();
+  merged.twilioAuthToken = String(merged.twilioAuthToken || '').trim();
+  merged.twilioFromNumber = String(merged.twilioFromNumber || '').trim();
+  merged.otpWebhookUrl = String(merged.otpWebhookUrl || '').trim();
+  merged.otpWebhookSecret = String(merged.otpWebhookSecret || '').trim();
   return merged;
 }
 
@@ -239,7 +267,7 @@ const AGMARKNET_LICENCE = 'Government Open Data License - India (GODL)';
 const AGMARKNET_URL =
   'https://data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi';
 
-const CEDA_SOURCE = 'CEDA Agri Market Data API (Optional)';
+const CEDA_SOURCE = 'CEDA Ashoka Agri Market Data API (Agmarknet)';
 const CEDA_PORTAL_URL = 'https://api.ceda.ashoka.edu.in/';
 
 const MONTH_ABBR = new Map([
@@ -1094,7 +1122,7 @@ function agmarknetUnavailable(reason, diagnostics = null) {
   return payload;
 }
 
-function cedaUnavailable(reason) {
+function cedaUnavailable(reason, { httpStatus = null, errorCode = 'ceda_unavailable' } = {}) {
   return {
     ok: false,
     data_status: 'unavailable',
@@ -1106,14 +1134,132 @@ function cedaUnavailable(reason) {
     unit: 'INR/quintal',
     count: 0,
     records: [],
+    http_status: httpStatus,
+    error_code: errorCode,
     message: reason
   };
+}
+
+async function sendSmtpEmail({ host, port = 587, secure = false, user = '', pass = '', from, to, subject, text, timeoutMs = 10000 }) {
+  const safePort = Number(port) || (secure ? 465 : 587);
+  const useImplicitTls = Boolean(secure || safePort === 465);
+
+  return new Promise((resolve, reject) => {
+    let socket = useImplicitTls
+      ? tls.connect({ host, port: safePort, servername: host })
+      : net.connect({ host, port: safePort });
+    let buffer = '';
+    let settled = false;
+    let waitQueue = [];
+
+    const cleanup = () => {
+      try {
+        socket.removeAllListeners();
+        socket.destroy();
+      } catch {
+        // ignore cleanup error
+      }
+    };
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      const pending = waitQueue;
+      waitQueue = [];
+      for (const p of pending) p.reject(err);
+      reject(err);
+    };
+
+    const attachSocket = (sock) => {
+      sock.setEncoding('utf8');
+      sock.setTimeout(timeoutMs, () => fail(new Error('SMTP connection timed out')));
+      sock.on('error', (err) => fail(err));
+      sock.on('data', (chunk) => {
+        buffer += chunk;
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          if (/^\d{3}\s/.test(line)) {
+            const code = Number.parseInt(line.slice(0, 3), 10);
+            const current = waitQueue.shift();
+            if (current) current.resolve({ code, line });
+          }
+        }
+      });
+    };
+
+    const nextReply = () =>
+      new Promise((resReply, rejReply) => {
+        waitQueue.push({ resolve: resReply, reject: rejReply });
+      });
+
+    const cmd = async (line, expectedCodes = [250]) => {
+      const replyPromise = nextReply();
+      socket.write(`${line}\r\n`);
+      const reply = await replyPromise;
+      if (!expectedCodes.includes(reply.code)) {
+        throw new Error(`SMTP error (${reply.code}): ${reply.line}`);
+      }
+      return reply;
+    };
+
+    attachSocket(socket);
+
+    (async () => {
+      const greeting = await nextReply();
+      if (greeting.code !== 220) {
+        throw new Error(`Unexpected SMTP greeting (${greeting.code})`);
+      }
+
+      const ehlo = await cmd('EHLO agroguide.local', [250]);
+      if (!useImplicitTls && (safePort === 587 || /STARTTLS/i.test(ehlo.line))) {
+        await cmd('STARTTLS', [220]);
+        socket = await new Promise((resTls, rejTls) => {
+          const tlsSock = tls.connect({ socket, servername: host }, () => resTls(tlsSock));
+          tlsSock.once('error', rejTls);
+        });
+        buffer = '';
+        attachSocket(socket);
+        await cmd('EHLO agroguide.local', [250]);
+      }
+
+      if (user && pass) {
+        await cmd('AUTH LOGIN', [334]);
+        await cmd(Buffer.from(user, 'utf8').toString('base64'), [334]);
+        await cmd(Buffer.from(pass, 'utf8').toString('base64'), [235]);
+      }
+
+      await cmd(`MAIL FROM:<${from}>`, [250]);
+      await cmd(`RCPT TO:<${to}>`, [250, 251]);
+      await cmd('DATA', [354]);
+      const msgLines = [
+        `From: AgroGuide <${from}>`,
+        `To: <${to}>`,
+        `Subject: ${subject}`,
+        'MIME-Version: 1.0',
+        'Content-Type: text/plain; charset=UTF-8',
+        '',
+        text,
+        '.'
+      ]
+        .join('\r\n');
+      await cmd(msgLines, [250]);
+      await cmd('QUIT', [221]).catch(() => {});
+      if (!settled) {
+        settled = true;
+        cleanup();
+        resolve({ ok: true });
+      }
+    })().catch(fail);
+  });
 }
 
 export function createApp({
   config: configOverrides = {},
   fetchImpl = globalThis.fetch,
-  aiClientFactory = null
+  aiClientFactory = null,
+  otpSender = null
 } = {}) {
   const config = buildConfig(configOverrides);
   const marketCache = new InMemoryMarketCache();
@@ -1137,68 +1283,187 @@ export function createApp({
     return '';
   }
 
+  const cedaInFlight = new Map();
+  let cedaRateLimitUntilMs = 0;
+
+  function checkCedaRateLimitCooldown() {
+    const remainingSec = Math.ceil((cedaRateLimitUntilMs - Date.now()) / 1000);
+    if (remainingSec > 0) {
+      return cedaUnavailable(
+        `CEDA API rate limit cooldown active. Please retry in ~${remainingSec} seconds.`,
+        { httpStatus: 429, errorCode: 'rate_limited_429' }
+      );
+    }
+    return null;
+  }
+
+  function noteCedaRateLimitResponse(resp) {
+    const retryAfter = Number.parseInt(resp?.headers?.get?.('retry-after') || '', 10);
+    const cooldownSec = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 120) : 35;
+    cedaRateLimitUntilMs = Date.now() + cooldownSec * 1000;
+  }
+
+  function readCedaDiskMeta(key, maxAgeSeconds = 86400) {
+    try {
+      if (!config.cedaMetaCachePath || !fs.existsSync(config.cedaMetaCachePath)) return null;
+      const raw = JSON.parse(fs.readFileSync(config.cedaMetaCachePath, 'utf-8'));
+      const entry = raw && raw[key];
+      if (!entry || !entry.savedAtMs || !entry.payload) return null;
+      if ((Date.now() - entry.savedAtMs) / 1000 > maxAgeSeconds) return null;
+      return entry.payload;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeCedaDiskMeta(key, payload) {
+    if (!config.cedaMetaCachePath) return;
+    try {
+      let existing = {};
+      if (fs.existsSync(config.cedaMetaCachePath)) {
+        try {
+          existing = JSON.parse(fs.readFileSync(config.cedaMetaCachePath, 'utf-8')) || {};
+        } catch {
+          existing = {};
+        }
+      }
+      existing[key] = { savedAtMs: Date.now(), payload };
+      fs.mkdirSync(path.dirname(config.cedaMetaCachePath), { recursive: true });
+      const tmp = `${config.cedaMetaCachePath}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(existing), 'utf-8');
+      fs.renameSync(tmp, config.cedaMetaCachePath);
+    } catch {
+      // ignore optional disk metadata cache errors
+    }
+  }
+
+  function extractCedaList(body, primaryKey) {
+    if (Array.isArray(body)) return body;
+    if (!body || typeof body !== 'object') return null;
+    if (Array.isArray(body[primaryKey])) return body[primaryKey];
+    if (Array.isArray(body.data)) return body.data;
+    if (body.output && typeof body.output === 'object') {
+      if (Array.isArray(body.output[primaryKey])) return body.output[primaryKey];
+      if (Array.isArray(body.output.data)) return body.output.data;
+      if (Array.isArray(body.output)) return body.output;
+    }
+    if (body.data && typeof body.data === 'object') {
+      if (Array.isArray(body.data[primaryKey])) return body.data[primaryKey];
+      if (Array.isArray(body.data.data)) return body.data.data;
+    }
+    if (body.result && typeof body.result === 'object') {
+      if (Array.isArray(body.result[primaryKey])) return body.result[primaryKey];
+      if (Array.isArray(body.result.data)) return body.result.data;
+    }
+    return null;
+  }
+
+  function describeJsonShape(body) {
+    if (body === null) return 'null';
+    if (Array.isArray(body)) return `array(${body.length})`;
+    if (typeof body !== 'object') return typeof body;
+    const parts = Object.keys(body).slice(0, 8).map((k) => {
+      const v = body[k];
+      if (Array.isArray(v)) return `${k}:array(${v.length})`;
+      if (v && typeof v === 'object') return `${k}:{${Object.keys(v).slice(0, 5).join(',')}}`;
+      return `${k}:${typeof v}`;
+    });
+    return `{${parts.join(', ')}}`;
+  }
+
   async function fetchCedaCommodities() {
     const cacheParams = { endpoint: 'ceda_commodities' };
     const cached = marketCache.get('ceda_meta', cacheParams, config.historicalCacheTtlSeconds);
     if (cached) {
       return { ...cached.payload, data_status: 'cached' };
     }
+    const diskCached = readCedaDiskMeta('commodities');
+    if (diskCached && Array.isArray(diskCached.commodities) && diskCached.commodities.length > 0) {
+      marketCache.set('ceda_meta', cacheParams, diskCached);
+      return { ...diskCached, data_status: 'cached' };
+    }
 
     if (!config.cedaApiKey) {
-      return cedaUnavailable('Optional CEDA_API_KEY is not configured.');
+      return cedaUnavailable('CEDA_API_KEY is not configured.', { errorCode: 'missing_key' });
+    }
+    const cooldownErr = checkCedaRateLimitCooldown();
+    if (cooldownErr) return cooldownErr;
+
+    if (cedaInFlight.has('commodities')) {
+      return cedaInFlight.get('commodities');
     }
 
-    let resp;
-    try {
-      resp = await fetchImpl(`${config.cedaBaseUrl}/agmarknet/commodities`, {
-        headers: cedaHeaders(),
-        signal: AbortSignal.timeout(config.requestTimeoutMs)
-      });
-    } catch (err) {
-      if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-        return cedaUnavailable('Optional CEDA request timed out.');
+    const work = (async () => {
+      let resp;
+      try {
+        resp = await fetchImpl(`${config.cedaBaseUrl}/agmarknet/commodities`, {
+          headers: cedaHeaders(),
+          signal: AbortSignal.timeout(config.requestTimeoutMs)
+        });
+      } catch (err) {
+        if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+          return cedaUnavailable('CEDA API request timed out.', { errorCode: 'timeout' });
+        }
+        return cedaUnavailable('CEDA API is unreachable.', { errorCode: 'network_unreachable' });
       }
-      return cedaUnavailable('Optional CEDA API is unreachable.');
-    }
 
-    if (resp.status === 401 || resp.status === 403) {
-      const msg = await safeParseJsonMessage(resp);
-      return cedaUnavailable(`Optional CEDA key rejected (${resp.status}${msg ? `: ${msg}` : ''}).`);
-    }
-    if (resp.status >= 400) {
-      return cedaUnavailable(`Optional CEDA returned HTTP ${resp.status}.`);
-    }
+      if (resp.status === 401 || resp.status === 403) {
+        const msg = await safeParseJsonMessage(resp);
+        return cedaUnavailable(
+          `CEDA API key rejected or expired (${resp.status}${msg ? `: ${msg}` : ''}).`,
+          { httpStatus: resp.status, errorCode: `auth_failed_${resp.status}` }
+        );
+      }
+      if (resp.status === 429) {
+        noteCedaRateLimitResponse(resp);
+        const msg = await safeParseJsonMessage(resp);
+        return cedaUnavailable(
+          `CEDA API rate limit exceeded (429${msg ? `: ${msg}` : ''}).`,
+          { httpStatus: 429, errorCode: 'rate_limited_429' }
+        );
+      }
+      if (resp.status >= 400) {
+        const msg = await safeParseJsonMessage(resp);
+        return cedaUnavailable(
+          `CEDA API returned HTTP ${resp.status}${msg ? `: ${msg}` : ''}.`,
+          { httpStatus: resp.status, errorCode: `http_${resp.status}` }
+        );
+      }
 
-    let body;
+      let body;
+      try {
+        body = await resp.json();
+      } catch {
+        return cedaUnavailable('CEDA returned invalid JSON.', { errorCode: 'invalid_json' });
+      }
+
+      const items = extractCedaList(body, 'commodities');
+      if (!items) {
+        return cedaUnavailable(
+          `Unexpected CEDA commodities response shape (${describeJsonShape(body)}).`,
+          { errorCode: 'unexpected_shape' }
+        );
+      }
+
+      const result = {
+        ok: true,
+        data_status: 'historical',
+        source: CEDA_SOURCE,
+        source_url: CEDA_PORTAL_URL,
+        retrieved_at: utcNowIso(),
+        commodities: items
+      };
+      marketCache.set('ceda_meta', cacheParams, result);
+      writeCedaDiskMeta('commodities', result);
+      return result;
+    })();
+
+    cedaInFlight.set('commodities', work);
     try {
-      body = await resp.json();
-    } catch {
-      return cedaUnavailable('CEDA returned invalid JSON.');
+      return await work;
+    } finally {
+      cedaInFlight.delete('commodities');
     }
-
-    const items =
-      body && typeof body === 'object' && Array.isArray(body.commodities)
-        ? body.commodities
-        : body && typeof body === 'object' && Array.isArray(body.data)
-        ? body.data
-        : Array.isArray(body)
-        ? body
-        : null;
-
-    if (!items) {
-      return cedaUnavailable('Unexpected CEDA commodities response shape.');
-    }
-
-    const result = {
-      ok: true,
-      data_status: 'historical',
-      source: CEDA_SOURCE,
-      source_url: CEDA_PORTAL_URL,
-      retrieved_at: utcNowIso(),
-      commodities: items
-    };
-    marketCache.set('ceda_meta', cacheParams, result);
-    return result;
   }
 
   async function fetchCedaGeographies() {
@@ -1207,55 +1472,86 @@ export function createApp({
     if (cached) {
       return { ...cached.payload, data_status: 'cached' };
     }
+    const diskCached = readCedaDiskMeta('geographies');
+    if (diskCached && Array.isArray(diskCached.geographies) && diskCached.geographies.length > 0) {
+      marketCache.set('ceda_meta', cacheParams, diskCached);
+      return { ...diskCached, data_status: 'cached' };
+    }
 
     if (!config.cedaApiKey) {
-      return cedaUnavailable('Optional CEDA_API_KEY is not configured.');
+      return cedaUnavailable('CEDA_API_KEY is not configured.', { errorCode: 'missing_key' });
+    }
+    const cooldownErr = checkCedaRateLimitCooldown();
+    if (cooldownErr) return cooldownErr;
+
+    if (cedaInFlight.has('geographies')) {
+      return cedaInFlight.get('geographies');
     }
 
-    let resp;
+    const work = (async () => {
+      let resp;
+      try {
+        resp = await fetchImpl(`${config.cedaBaseUrl}/agmarknet/geographies`, {
+          headers: cedaHeaders(),
+          signal: AbortSignal.timeout(config.requestTimeoutMs)
+        });
+      } catch (err) {
+        if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+          return cedaUnavailable('CEDA geographies request timed out.', { errorCode: 'timeout' });
+        }
+        return cedaUnavailable('CEDA geographies endpoint unreachable.', { errorCode: 'network_unreachable' });
+      }
+
+      if (resp.status === 429) {
+        noteCedaRateLimitResponse(resp);
+        const msg = await safeParseJsonMessage(resp);
+        return cedaUnavailable(
+          `CEDA API rate limit exceeded (429${msg ? `: ${msg}` : ''}).`,
+          { httpStatus: 429, errorCode: 'rate_limited_429' }
+        );
+      }
+      if (resp.status >= 400) {
+        const msg = await safeParseJsonMessage(resp);
+        return cedaUnavailable(
+          `CEDA geographies failed (${resp.status}${msg ? `: ${msg}` : ''}).`,
+          { httpStatus: resp.status, errorCode: `http_${resp.status}` }
+        );
+      }
+
+      let body;
+      try {
+        body = await resp.json();
+      } catch {
+        return cedaUnavailable('CEDA geographies returned invalid JSON.', { errorCode: 'invalid_json' });
+      }
+
+      const geographies = extractCedaList(body, 'geographies');
+      if (!geographies) {
+        return cedaUnavailable(
+          `Unexpected CEDA geographies response shape (${describeJsonShape(body)}).`,
+          { errorCode: 'unexpected_shape' }
+        );
+      }
+
+      const result = {
+        ok: true,
+        data_status: 'historical',
+        source: CEDA_SOURCE,
+        source_url: CEDA_PORTAL_URL,
+        retrieved_at: utcNowIso(),
+        geographies
+      };
+      marketCache.set('ceda_meta', cacheParams, result);
+      writeCedaDiskMeta('geographies', result);
+      return result;
+    })();
+
+    cedaInFlight.set('geographies', work);
     try {
-      resp = await fetchImpl(`${config.cedaBaseUrl}/agmarknet/geographies`, {
-        headers: cedaHeaders(),
-        signal: AbortSignal.timeout(config.requestTimeoutMs)
-      });
-    } catch {
-      return cedaUnavailable('Optional CEDA geographies endpoint unreachable.');
+      return await work;
+    } finally {
+      cedaInFlight.delete('geographies');
     }
-
-    if (resp.status >= 400) {
-      const msg = await safeParseJsonMessage(resp);
-      return cedaUnavailable(`Optional CEDA geographies failed (${resp.status}${msg ? `: ${msg}` : ''}).`);
-    }
-
-    let body;
-    try {
-      body = await resp.json();
-    } catch {
-      return cedaUnavailable('CEDA geographies returned invalid JSON.');
-    }
-
-    const geographies =
-      body && typeof body === 'object' && Array.isArray(body.geographies)
-        ? body.geographies
-        : body && typeof body === 'object' && Array.isArray(body.data)
-        ? body.data
-        : Array.isArray(body)
-        ? body
-        : null;
-
-    if (!geographies) {
-      return cedaUnavailable('Unexpected CEDA geographies response shape.');
-    }
-
-    const result = {
-      ok: true,
-      data_status: 'historical',
-      source: CEDA_SOURCE,
-      retrieved_at: utcNowIso(),
-      geographies
-    };
-    marketCache.set('ceda_meta', cacheParams, result);
-    return result;
   }
 
   function resolveCedaCommodity(commodities, queryName) {
@@ -1278,17 +1574,57 @@ export function createApp({
   }
 
   function resolveCedaGeography(geographies, stateName, districtName) {
+    const stateNameById = new Map();
+    const districtNameById = new Map();
     if (!Array.isArray(geographies)) {
-      return { stateId: 0, stateName: stateName || 'All India', districtObj: null, allDistricts: [] };
+      return {
+        stateId: 0,
+        stateName: stateName || 'All India',
+        districtObj: null,
+        allDistricts: [],
+        stateNameById,
+        districtNameById
+      };
     }
-    const targetState = (stateName || 'Karnataka').trim().toLowerCase();
+
+    for (const st of geographies) {
+      if (!st) continue;
+      const sid = Number(st.state_id);
+      if (Number.isFinite(sid) && st.state_name) stateNameById.set(sid, st.state_name);
+      for (const d of st.districts || []) {
+        const did = Number(d.district_id);
+        if (Number.isFinite(did) && d.district_name) districtNameById.set(did, d.district_name);
+      }
+    }
+
+    const rawState = String(stateName || '').trim();
+    if (!rawState || /^all(\s+india|\s+states)?$/i.test(rawState)) {
+      return {
+        stateId: 0,
+        stateName: 'All India',
+        districtObj: null,
+        allDistricts: [],
+        stateNameById,
+        districtNameById
+      };
+    }
+
+    const targetState = rawState.toLowerCase();
     const stateObj =
       geographies.find((s) => String(s.state_name || '').trim().toLowerCase() === targetState) ||
       geographies.find((s) => String(s.state_name || '').toLowerCase().includes(targetState));
 
     if (!stateObj) {
-      return { stateId: 0, stateName: stateName || 'All India', districtObj: null, allDistricts: [] };
+      return {
+        stateId: 0,
+        stateName: rawState,
+        districtObj: null,
+        allDistricts: [],
+        stateNameById,
+        districtNameById
+      };
     }
+
     const districts = Array.isArray(stateObj.districts) ? stateObj.districts : [];
     let districtObj = null;
     if (districtName) {
@@ -1306,7 +1642,9 @@ export function createApp({
       stateId: Number(stateObj.state_id),
       stateName: stateObj.state_name,
       districtObj,
-      allDistricts: districts
+      allDistricts: districts,
+      stateNameById,
+      districtNameById
     };
   }
 
@@ -1314,7 +1652,11 @@ export function createApp({
     const cacheParams = { commodityId, stateId, districtId, indicator: 'price' };
     const cached = marketCache.get('ceda_markets', cacheParams, config.historicalCacheTtlSeconds);
     if (cached) return cached.payload;
-    if (!config.cedaApiKey || !commodityId || !stateId || !districtId) return { ok: false, markets: [] };
+    if (!config.cedaApiKey || !commodityId || !stateId || !districtId) {
+      return { ok: false, markets: [], error_code: 'invalid_params' };
+    }
+    const cooldownErr = checkCedaRateLimitCooldown();
+    if (cooldownErr) return { ok: false, markets: [], http_status: 429, error_code: 'rate_limited_429', message: cooldownErr.message };
     try {
       const resp = await fetchImpl(`${config.cedaBaseUrl}/agmarknet/markets`, {
         method: 'POST',
@@ -1327,111 +1669,59 @@ export function createApp({
         }),
         signal: AbortSignal.timeout(config.requestTimeoutMs)
       });
-      if (!resp.ok) return { ok: false, markets: [] };
+      if (resp.status === 429) {
+        noteCedaRateLimitResponse(resp);
+      }
+      if (!resp.ok) {
+        const msg = await safeParseJsonMessage(resp);
+        return {
+          ok: false,
+          markets: [],
+          http_status: resp.status,
+          error_code: resp.status === 429 ? 'rate_limited_429' : `http_${resp.status}`,
+          message: msg || `CEDA markets returned HTTP ${resp.status}.`
+        };
+      }
       const json = await resp.json();
-      const markets = Array.isArray(json && json.data) ? json.data : [];
+      const markets = extractCedaList(json, 'data') || [];
       const result = { ok: true, markets };
-      marketCache.set('ceda_markets', cacheParams, result);
+      if (markets.length > 0) {
+        marketCache.set('ceda_markets', cacheParams, result);
+      }
       return result;
-    } catch {
-      return { ok: false, markets: [] };
+    } catch (err) {
+      return {
+        ok: false,
+        markets: [],
+        error_code: err && (err.name === 'TimeoutError' || err.name === 'AbortError') ? 'timeout' : 'network_unreachable',
+        message: 'Could not reach CEDA markets endpoint.'
+      };
     }
   }
 
-  async function fetchOptionalCedaPrices({
-    commodity,
-    state,
-    district,
-    market,
-    dateFrom,
-    dateTo,
-    mode = 'historical'
+  async function fetchCedaPricesOnce({
+    matchedCommodity,
+    geo,
+    districtIds,
+    marketIdsFilter,
+    districtNameById,
+    marketNameById,
+    stateNameById,
+    commodityLabel,
+    stateLabel,
+    districtLabel,
+    fromDate,
+    toDate,
+    mode
   }) {
-    if (!config.cedaApiKey) {
-      return cedaUnavailable('Optional CEDA_API_KEY is not configured.');
-    }
-
-    const effectiveFrom = dateFrom || isoDateDaysAgo(mode === 'daily_recent' ? 30 : 1460);
-    const effectiveTo = dateTo || isoDateDaysAgo(0);
-
-    const cacheParams = {
-      mode,
-      commodity: commodity.trim().toLowerCase(),
-      state: (state || '').trim().toLowerCase(),
-      district: (district || '').trim().toLowerCase(),
-      market: (market || '').trim().toLowerCase(),
-      date_from: effectiveFrom,
-      date_to: effectiveTo
-    };
-
-    const ttl = mode === 'daily_recent' ? config.dailyCacheTtlSeconds : config.historicalCacheTtlSeconds;
-    const namespace = mode === 'daily_recent' ? 'ceda_daily' : 'ceda_history';
-    const cached = marketCache.get(namespace, cacheParams, ttl);
-    if (cached) {
-      return {
-        ...cached.payload,
-        data_status: 'cached',
-        cached_at: cached.cached_at,
-        records: (cached.payload.records || []).map((r) => ({ ...r, data_status: 'cached' }))
-      };
-    }
-
-    const [commResp, geoResp] = await Promise.all([fetchCedaCommodities(), fetchCedaGeographies()]);
-    if (!commResp.ok) return commResp;
-    if (!geoResp.ok) return geoResp;
-
-    const matchedCommodity = resolveCedaCommodity(commResp.commodities, commodity);
-    if (!matchedCommodity) {
-      return cedaUnavailable(`Commodity '${commodity}' not matched in optional CEDA list.`);
-    }
-
-    const geo = resolveCedaGeography(geoResp.geographies, state || 'Karnataka', district);
-    const districtNameById = new Map();
-    for (const d of geo.allDistricts) {
-      districtNameById.set(Number(d.district_id), d.district_name);
-    }
-
-    let districtIds = geo.districtObj ? [Number(geo.districtObj.district_id)] : undefined;
-    if (!districtIds && mode === 'daily_recent' && geo.allDistricts.length > 0) {
-      const nearbyTargets = ['Mandya', 'Mysuru', 'Mysore', 'Hassan', 'Tumakuru', 'Tumkur', 'Bangalore Rural', 'Bengaluru Rural'];
-      const picked = geo.allDistricts
-        .filter((d) => nearbyTargets.some((t) => String(d.district_name || '').toLowerCase() === t.toLowerCase()))
-        .map((d) => Number(d.district_id));
-      if (picked.length > 0) districtIds = picked;
-    }
-
-    const marketNameById = new Map();
-    let marketIdsFilter;
-    if (geo.stateId > 0 && Array.isArray(districtIds) && districtIds.length > 0) {
-      const marketResponses = await Promise.all(
-        districtIds.slice(0, 6).map((did) =>
-          fetchCedaMarkets({
-            commodityId: matchedCommodity.id,
-            stateId: geo.stateId,
-            districtId: did
-          })
-        )
-      );
-      for (const mr of marketResponses) {
-        for (const m of mr.markets || []) {
-          marketNameById.set(Number(m.market_id), m.market_name);
-        }
-      }
-      if (market) {
-        const ml = market.trim().toLowerCase();
-        const matchingIds = [];
-        for (const [mid, mname] of marketNameById.entries()) {
-          if (String(mname).toLowerCase().includes(ml)) matchingIds.push(mid);
-        }
-        if (matchingIds.length > 0) marketIdsFilter = matchingIds;
-      }
-    }
+    const cooldownErr = checkCedaRateLimitCooldown();
+    if (cooldownErr) return cooldownErr;
 
     const bodyPayload = {
       commodity_id: Number(matchedCommodity.id),
       state_id: Number(geo.stateId),
-      from_date: effectiveFrom,
-      to_date: effectiveTo
+      from_date: fromDate,
+      to_date: toDate
     };
     if (districtIds && districtIds.length > 0) bodyPayload.district_id = districtIds;
     if (marketIdsFilter && marketIdsFilter.length > 0) bodyPayload.market_id = marketIdsFilter;
@@ -1444,48 +1734,73 @@ export function createApp({
         body: JSON.stringify(bodyPayload),
         signal: AbortSignal.timeout(config.requestTimeoutMs)
       });
-    } catch {
-      return cedaUnavailable('Optional CEDA price endpoint unreachable.');
+    } catch (err) {
+      if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+        return cedaUnavailable('CEDA prices request timed out.', { errorCode: 'timeout' });
+      }
+      return cedaUnavailable('CEDA price endpoint unreachable.', { errorCode: 'network_unreachable' });
     }
 
+    if (resp.status === 429) {
+      noteCedaRateLimitResponse(resp);
+      const msg = await safeParseJsonMessage(resp);
+      return cedaUnavailable(
+        `CEDA API rate limit exceeded (429${msg ? `: ${msg}` : ''}).`,
+        { httpStatus: 429, errorCode: 'rate_limited_429' }
+      );
+    }
     if (resp.status >= 400) {
       const msg = await safeParseJsonMessage(resp);
-      return cedaUnavailable(`Optional CEDA returned HTTP ${resp.status}${msg ? `: ${msg}` : ''}.`);
+      return cedaUnavailable(
+        `CEDA prices returned HTTP ${resp.status}${msg ? `: ${msg}` : ''}.`,
+        { httpStatus: resp.status, errorCode: `http_${resp.status}` }
+      );
     }
 
     let rawJson;
     try {
       rawJson = await resp.json();
     } catch {
-      return cedaUnavailable('Optional CEDA returned invalid JSON.');
+      return cedaUnavailable('CEDA returned invalid JSON.', { errorCode: 'invalid_json' });
     }
 
-    const rawRows =
-      rawJson && typeof rawJson === 'object' && Array.isArray(rawJson.data) ? rawJson.data : null;
-    if (!rawRows) return cedaUnavailable('Unexpected CEDA prices structure.');
+    const rawRows = extractCedaList(rawJson, 'data');
+    if (!rawRows) {
+      return cedaUnavailable(
+        `Unexpected CEDA prices structure (${describeJsonShape(rawJson)}).`,
+        { errorCode: 'unexpected_shape' }
+      );
+    }
 
     const retrievedAt = utcNowIso();
     const normalized = [];
     for (const row of rawRows) {
       if (!row || typeof row !== 'object') continue;
       const repDate = String(row.date || row.arrival_date || row.month || '').trim();
+      const sid = Number(row.census_state_id);
       const did = Number(row.census_district_id);
       const mid = Number(row.market_id);
+      const resolvedState =
+        row.state ||
+        stateNameById.get(sid) ||
+        (geo.stateId > 0 ? geo.stateName : '') ||
+        stateLabel ||
+        '';
       const resolvedDistrict =
-        row.district || districtNameById.get(did) || (geo.districtObj && geo.districtObj.district_name) || district || '';
+        row.district || districtNameById.get(did) || (geo.districtObj && geo.districtObj.district_name) || districtLabel || '';
       const resolvedMarket =
         row.market ||
         marketNameById.get(mid) ||
         (mid ? `APMC #${mid}` : resolvedDistrict ? `${resolvedDistrict} Aggregated` : 'State Aggregated');
 
       const freshness =
-        mode === 'daily_recent' ? classifyDailyFreshness(repDate) : { status: 'historical', isDelayed: false };
+        mode === 'daily_recent' ? classifyDailyFreshness(repDate) : { status: 'historical', isDelayed: true };
 
       normalized.push(
         normalizeMarketRecord({
-          commodity: String(row.commodity || matchedCommodity.name || commodity),
+          commodity: String(row.commodity || matchedCommodity.name || commodityLabel),
           variety: row.variety || null,
-          state: String(row.state || geo.stateName || state || ''),
+          state: String(resolvedState),
           district: String(resolvedDistrict),
           market: String(resolvedMarket),
           min_price: row.min_price,
@@ -1501,7 +1816,7 @@ export function createApp({
       );
     }
 
-    const sorted = mode === 'daily_recent' ? sortMarketRecords(normalized) : normalized;
+    const sorted = sortMarketRecords(normalized);
     const dates = Array.from(new Set(sorted.map((r) => r.reporting_date).filter(Boolean))).sort();
     const latestDate = dates.length > 0 ? dates[dates.length - 1] : null;
     const topStatus =
@@ -1513,20 +1828,183 @@ export function createApp({
           : 'delayed'
         : 'historical';
 
-    const result = {
+    return {
       ok: true,
       data_status: topStatus,
-      is_delayed: topStatus === 'delayed',
+      is_delayed: topStatus !== 'live',
       source: CEDA_SOURCE,
       source_url: CEDA_PORTAL_URL,
+      attribution: 'Data source: CEDA Ashoka Agri Market Data API (Agmarknet), for informational / non-commercial farmer use.',
       reporting_date: latestDate,
       retrieved_at: retrievedAt,
       unit: 'INR/quintal',
+      date_window: { from_date: fromDate, to_date: toDate },
       count: sorted.length,
       records: sorted
     };
-    marketCache.set(namespace, cacheParams, result);
-    return result;
+  }
+
+  async function fetchOptionalCedaPrices({
+    commodity,
+    state,
+    district,
+    market,
+    dateFrom,
+    dateTo,
+    limit = 100,
+    mode = 'historical'
+  }) {
+    if (!config.cedaApiKey) {
+      return cedaUnavailable('CEDA_API_KEY is not configured.', { errorCode: 'missing_key' });
+    }
+
+    const effectiveFrom = dateFrom || isoDateDaysAgo(mode === 'daily_recent' ? 30 : 365);
+    const effectiveTo = dateTo || isoDateDaysAgo(0);
+
+    const cacheParams = {
+      mode,
+      commodity: commodity.trim().toLowerCase(),
+      state: (state || '').trim().toLowerCase(),
+      district: (district || '').trim().toLowerCase(),
+      market: (market || '').trim().toLowerCase(),
+      date_from: effectiveFrom,
+      date_to: effectiveTo,
+      limit
+    };
+
+    const ttl = mode === 'daily_recent' ? config.dailyCacheTtlSeconds : config.historicalCacheTtlSeconds;
+    const namespace = mode === 'daily_recent' ? 'ceda_daily' : 'ceda_history';
+    const cached = marketCache.get(namespace, cacheParams, ttl);
+    if (cached) {
+      return {
+        ...cached.payload,
+        data_status: 'cached',
+        cached_at: cached.cached_at,
+        records: (cached.payload.records || []).slice(0, limit).map((r) => ({ ...r, data_status: 'cached' }))
+      };
+    }
+
+    const commResp = await fetchCedaCommodities();
+    if (!commResp.ok) return commResp;
+    const geoResp = await fetchCedaGeographies();
+    if (!geoResp.ok) return geoResp;
+
+    const matchedCommodity = resolveCedaCommodity(commResp.commodities, commodity);
+    if (!matchedCommodity) {
+      return cedaUnavailable(`Commodity '${commodity}' was not found in CEDA commodity directory.`, {
+        errorCode: 'commodity_not_matched'
+      });
+    }
+
+    const geo = resolveCedaGeography(geoResp.geographies, state === undefined ? 'Karnataka' : state, district);
+    const districtNameById = new Map(geo.districtNameById);
+    for (const d of geo.allDistricts) {
+      districtNameById.set(Number(d.district_id), d.district_name);
+    }
+
+    let districtIds = geo.districtObj ? [Number(geo.districtObj.district_id)] : undefined;
+    if (!districtIds && mode === 'daily_recent' && geo.allDistricts.length > 0) {
+      const nearbyTargets = ['Mandya', 'Mysuru', 'Mysore', 'Hassan', 'Tumakuru', 'Tumkur', 'Bangalore Rural', 'Bengaluru Rural'];
+      const picked = geo.allDistricts
+        .filter((d) => nearbyTargets.some((t) => String(d.district_name || '').toLowerCase() === t.toLowerCase()))
+        .map((d) => Number(d.district_id));
+      if (picked.length > 0) districtIds = picked;
+    }
+
+    const marketNameById = new Map();
+    let marketIdsFilter;
+    if (geo.stateId > 0 && Array.isArray(districtIds) && districtIds.length === 1) {
+      const mr = await fetchCedaMarkets({
+        commodityId: matchedCommodity.id,
+        stateId: geo.stateId,
+        districtId: districtIds[0]
+      });
+      for (const m of mr.markets || []) {
+        marketNameById.set(Number(m.market_id), m.market_name);
+      }
+      if (market) {
+        const ml = market.trim().toLowerCase();
+        const matchingIds = [];
+        for (const [mid, mname] of marketNameById.entries()) {
+          if (String(mname).toLowerCase().includes(ml)) matchingIds.push(mid);
+        }
+        if (matchingIds.length > 0) marketIdsFilter = matchingIds;
+      }
+    }
+
+    let result = await fetchCedaPricesOnce({
+      matchedCommodity,
+      geo,
+      districtIds,
+      marketIdsFilter,
+      districtNameById,
+      marketNameById,
+      stateNameById: geo.stateNameById,
+      commodityLabel: commodity,
+      stateLabel: state,
+      districtLabel: district,
+      fromDate: effectiveFrom,
+      toDate: effectiveTo,
+      mode
+    });
+
+    // If recent 30-day window returned 0 records and user did not restrict dateFrom/dateTo,
+    // widen to 365 days and try statewide if district filter was auto-picked or empty
+    if (result.ok && result.records.length === 0 && !dateFrom && !dateTo && mode === 'daily_recent') {
+      const widerFrom = isoDateDaysAgo(365);
+      const widerRes = await fetchCedaPricesOnce({
+        matchedCommodity,
+        geo,
+        districtIds: geo.districtObj ? [Number(geo.districtObj.district_id)] : undefined,
+        marketIdsFilter,
+        districtNameById,
+        marketNameById,
+        stateNameById: geo.stateNameById,
+        commodityLabel: commodity,
+        stateLabel: state,
+        districtLabel: district,
+        fromDate: widerFrom,
+        toDate: effectiveTo,
+        mode: 'daily_recent'
+      });
+      if (widerRes.ok && widerRes.records.length > 0) {
+        result = widerRes;
+      } else if (widerRes.ok && widerRes.records.length === 0 && geo.districtObj) {
+        // Fallback within the same state across all districts when selected district had zero rows
+        const stateWideRes = await fetchCedaPricesOnce({
+          matchedCommodity,
+          geo,
+          districtIds: undefined,
+          marketIdsFilter: undefined,
+          districtNameById,
+          marketNameById,
+          stateNameById: geo.stateNameById,
+          commodityLabel: commodity,
+          stateLabel: state,
+          districtLabel: '',
+          fromDate: widerFrom,
+          toDate: effectiveTo,
+          mode: 'daily_recent'
+        });
+        if (stateWideRes.ok && stateWideRes.records.length > 0) {
+          stateWideRes.warning = `No CEDA price rows matched ${district} alone; showing latest verified ${geo.stateName} APMC records instead.`;
+          result = stateWideRes;
+        }
+      }
+    }
+
+    if (!result.ok) return result;
+    if (result.records.length > 0) {
+      const sliced = result.records.slice(0, limit);
+      const finalRes = { ...result, count: sliced.length, records: sliced };
+      marketCache.set(namespace, cacheParams, finalRes);
+      return finalRes;
+    }
+
+    return {
+      ...result,
+      message: `CEDA API responded successfully, but returned 0 market price records for ${matchedCommodity.name} (${geo.stateName}) in ${effectiveFrom} to ${effectiveTo}.`
+    };
   }
 
   function agmarknetFallbackToStale(cacheParams, reason) {
@@ -1799,7 +2277,8 @@ export function createApp({
     }
     diagnostics.stored_official_records = 'no_matching_records';
 
-    // 4. Optional CEDA fallback only if configured AND working (never causes a key error if absent/expired)
+    // 4. CEDA Agri Market Data API fallback when data.gov.in / stored CSV are unavailable
+    let cedaFailureMessage = '';
     if (config.cedaApiKey && commodity) {
       const cedaRecent = await fetchOptionalCedaPrices({
         commodity,
@@ -1808,18 +2287,25 @@ export function createApp({
         market,
         dateFrom,
         dateTo,
+        limit,
         mode: 'daily_recent'
       });
       if (cedaRecent.ok && cedaRecent.records.length > 0) {
         diagnostics.ceda_optional = 'ok';
+        cedaRecent.provider_diagnostics = diagnostics;
         return cedaRecent;
       }
-      diagnostics.ceda_optional = 'unavailable_or_empty';
+      diagnostics.ceda_optional = cedaRecent.error_code || (cedaRecent.ok ? 'empty_results' : 'unavailable');
+      cedaFailureMessage = cedaRecent.message || '';
+    } else if (config.cedaApiKey && !commodity) {
+      diagnostics.ceda_optional = 'requires_commodity';
     }
 
     // 5. Honest unavailable response (no fabricated prices, farmer-friendly wording)
-    const guidance = !config.dataGovInApiKey
-      ? 'Official data.gov.in AGMARKNET API key (DATA_GOV_IN_API_KEY) is not configured and verified mandi prices are currently unavailable for this query.'
+    const guidance = cedaFailureMessage
+      ? `Verified live APMC market prices could not be retrieved right now. ${cedaFailureMessage}`
+      : !config.dataGovInApiKey && !config.cedaApiKey
+      ? 'Neither DATA_GOV_IN_API_KEY nor CEDA_API_KEY is configured, so verified mandi prices are currently unavailable for this query.'
       : 'Verified live APMC market prices are temporarily unavailable for this query right now.';
 
     return agmarknetUnavailable(guidance, diagnostics);
@@ -2024,9 +2510,13 @@ export function createApp({
       if (m) status = Number(m[1]);
     }
     const rpcInfo = extractGoogleRpcErrorDetails(err, rawMsg);
-    const safeMsg = (rpcInfo.rpcMessage || rawMsg)
+    let safeMsg = (rpcInfo.rpcMessage || rawMsg)
       .replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED]')
+      .replace(/AIza[0-9A-Za-z_-]{12,}/g, '[REDACTED]')
       .slice(0, 600);
+    if (config.geminiApiKey) {
+      safeMsg = safeMsg.split(config.geminiApiKey).join('[REDACTED]');
+    }
     console.error('[AgroGuide Gemini]', {
       name: err?.name || 'Error',
       status,
@@ -2154,22 +2644,262 @@ export function createApp({
         },
         gemini_ai: {
           configured: Boolean(config.geminiApiKey || typeof aiClientFactory === 'function')
-        }
+        },
+        otp_delivery: getOtpProviderStatus()
       }
     });
   });
 
+  function getOtpProviderStatus() {
+    const hasEmailResend = Boolean(config.resendApiKey && config.otpFromEmail);
+    const hasEmailSmtp = Boolean(config.smtpHost && config.otpFromEmail);
+    const hasSmsTwilio = Boolean(
+      config.twilioAccountSid && config.twilioAuthToken && config.twilioFromNumber
+    );
+    const hasSmsWebhook = Boolean(config.otpWebhookUrl);
+    const hasCustom = typeof otpSender === 'function';
+    return {
+      emailConfigured: hasCustom || hasEmailResend || hasEmailSmtp,
+      smsConfigured: hasCustom || hasSmsTwilio || hasSmsWebhook,
+      deliveryReady: hasCustom || hasEmailResend || hasEmailSmtp || hasSmsTwilio || hasSmsWebhook
+    };
+  }
+
+  function maskOtpRecipient(channel, identifier) {
+    if (channel === 'email') {
+      const [localPart, domain] = String(identifier).split('@');
+      if (!domain) return identifier;
+      const shown = localPart.length <= 2 ? localPart.slice(0, 1) : localPart.slice(0, 2);
+      return `${shown}***@${domain}`;
+    }
+    const digits = String(identifier || '');
+    return digits.length >= 4 ? `******${digits.slice(-4)}` : digits;
+  }
+
+  async function deliverOtpMessage({ channel, identifier, otpCode, purpose }) {
+    const actionLabel =
+      purpose === 'reset_password'
+        ? 'reset your AgroGuide account password'
+        : 'complete your AgroGuide farmer registration';
+    const messageBody = `Your AgroGuide verification OTP is ${otpCode}. Use it within 10 minutes to ${actionLabel}. Do not share this code with anyone.`;
+    const subject = 'AgroGuide Verification OTP';
+
+    if (typeof otpSender === 'function') {
+      await otpSender({ channel, identifier, otpCode, purpose, subject, text: messageBody });
+      return { ok: true, provider: 'custom' };
+    }
+
+    if (channel === 'email') {
+      if (config.resendApiKey && config.otpFromEmail) {
+        const resp = await fetchImpl('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${config.resendApiKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            from: config.otpFromEmail,
+            to: [identifier],
+            subject,
+            text: messageBody
+          }),
+          signal: AbortSignal.timeout(config.requestTimeoutMs)
+        });
+        if (!resp.ok) {
+          throw new Error(`Email OTP provider returned HTTP ${resp.status}`);
+        }
+        return { ok: true, provider: 'resend' };
+      }
+
+      if (config.smtpHost && config.otpFromEmail) {
+        await sendSmtpEmail({
+          host: config.smtpHost,
+          port: config.smtpPort,
+          secure: config.smtpSecure,
+          user: config.smtpUser,
+          pass: config.smtpPass,
+          from: config.otpFromEmail,
+          to: identifier,
+          subject,
+          text: messageBody,
+          timeoutMs: config.requestTimeoutMs
+        });
+        return { ok: true, provider: 'smtp' };
+      }
+
+      return {
+        ok: false,
+        httpStatus: 503,
+        errorCode: 'OTP_PROVIDER_NOT_CONFIGURED',
+        configured: false,
+        channel: 'email',
+        requiredEnvVars: ['RESEND_API_KEY + OTP_FROM_EMAIL (or SMTP_HOST + SMTP_USER + SMTP_PASS + OTP_FROM_EMAIL)'],
+        message:
+          'Real Email OTP delivery is not configured on this server. Configure SMTP or Resend credentials in server secrets, or verify with a 10-digit mobile number if SMS OTP is configured.'
+      };
+    }
+
+    if (config.twilioAccountSid && config.twilioAuthToken && config.twilioFromNumber) {
+      const toE164 = identifier.startsWith('+') ? identifier : `+91${identifier}`;
+      const formBody = new URLSearchParams({
+        To: toE164,
+        From: config.twilioFromNumber,
+        Body: messageBody
+      });
+      const basicAuth = Buffer.from(
+        `${config.twilioAccountSid}:${config.twilioAuthToken}`,
+        'utf8'
+      ).toString('base64');
+      const resp = await fetchImpl(
+        `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(config.twilioAccountSid)}/Messages.json`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${basicAuth}`,
+            'Content-Type': 'application/x-www-form-urlencoded'
+          },
+          body: formBody.toString(),
+          signal: AbortSignal.timeout(config.requestTimeoutMs)
+        }
+      );
+      if (!resp.ok) {
+        throw new Error(`SMS OTP provider returned HTTP ${resp.status}`);
+      }
+      return { ok: true, provider: 'twilio' };
+    }
+
+    if (config.otpWebhookUrl) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (config.otpWebhookSecret) {
+        headers.Authorization = `Bearer ${config.otpWebhookSecret}`;
+      }
+      const resp = await fetchImpl(config.otpWebhookUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          channel: 'mobile',
+          to: identifier.startsWith('+') ? identifier : `+91${identifier}`,
+          purpose,
+          otp: otpCode,
+          message: messageBody
+        }),
+        signal: AbortSignal.timeout(config.requestTimeoutMs)
+      });
+      if (!resp.ok) {
+        throw new Error(`SMS OTP webhook returned HTTP ${resp.status}`);
+      }
+      return { ok: true, provider: 'webhook' };
+    }
+
+    return {
+      ok: false,
+      httpStatus: 503,
+      errorCode: 'OTP_PROVIDER_NOT_CONFIGURED',
+      configured: false,
+      channel: 'mobile',
+      requiredEnvVars: ['TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN + TWILIO_FROM_NUMBER (or OTP_WEBHOOK_URL)'],
+      message:
+        'Real SMS OTP delivery is not configured on this server. Configure Twilio credentials or OTP_WEBHOOK_URL in server secrets, or verify with an email address if Email OTP is configured.'
+    };
+  }
+
   // Farmer Authentication & Profile Routes
+  app.get('/api/auth/otp/status', (req, res) => {
+    return res.json({
+      ok: true,
+      ...getOtpProviderStatus()
+    });
+  });
+
+  app.post('/api/auth/otp/send', express.json({ limit: '16kb' }), async (req, res) => {
+    const identifier = req.body?.identifier ?? req.body?.mobileOrEmail;
+    const purpose = req.body?.purpose || 'register';
+    const created = farmerDb.createOtpChallenge({ identifier, purpose });
+    if (!created.ok) {
+      return res.status(created.status).json({
+        ok: false,
+        errorCode: created.errorCode || 'OTP_SEND_REJECTED',
+        message: created.message
+      });
+    }
+
+    try {
+      const delivery = await deliverOtpMessage({
+        channel: created.channel,
+        identifier: created.identifier,
+        otpCode: created.otpCode,
+        purpose: created.purpose
+      });
+      if (!delivery.ok) {
+        farmerDb.deleteOtpChallenge(created.challengeId);
+        return res.status(delivery.httpStatus || 503).json({
+          ok: false,
+          configured: false,
+          errorCode: delivery.errorCode,
+          channel: delivery.channel,
+          requiredEnvVars: delivery.requiredEnvVars,
+          message: delivery.message
+        });
+      }
+
+      return res.status(200).json({
+        ok: true,
+        channel: created.channel,
+        maskedRecipient: maskOtpRecipient(created.channel, created.identifier),
+        purpose: created.purpose,
+        expiresInSeconds: created.expiresInSeconds,
+        message:
+          created.channel === 'email'
+            ? `A 6-digit verification OTP has been sent to ${maskOtpRecipient(created.channel, created.identifier)}.`
+            : `A 6-digit verification OTP has been sent via SMS to ${maskOtpRecipient(created.channel, created.identifier)}.`
+      });
+    } catch {
+      farmerDb.deleteOtpChallenge(created.challengeId);
+      return res.status(502).json({
+        ok: false,
+        errorCode: 'OTP_DELIVERY_FAILED',
+        message: 'Could not deliver OTP right now. Check the recipient address/number or server messaging configuration and retry.'
+      });
+    }
+  });
+
+  app.post('/api/auth/otp/verify', express.json({ limit: '16kb' }), (req, res) => {
+    const identifier = req.body?.identifier ?? req.body?.mobileOrEmail;
+    const purpose = req.body?.purpose || 'register';
+    const otpCode = req.body?.otpCode ?? req.body?.otp;
+    const verified = farmerDb.verifyOtpChallenge({ identifier, purpose, otpCode });
+    if (!verified.ok) {
+      return res.status(verified.status).json({
+        ok: false,
+        errorCode: verified.errorCode || 'OTP_VERIFY_FAILED',
+        message: verified.message
+      });
+    }
+    return res.status(200).json({
+      ok: true,
+      verified: true,
+      otpToken: verified.otpToken,
+      channel: verified.channel,
+      purpose: verified.purpose,
+      expiresAt: verified.expiresAt,
+      message: 'OTP verified successfully.'
+    });
+  });
+
   app.post('/api/auth/register', express.json({ limit: '32kb' }), (req, res) => {
     const result = farmerDb.registerFarmer(req.body || {});
     if (!result.ok) {
-      return res.status(result.status).json({ ok: false, message: result.message });
+      return res.status(result.status).json({
+        ok: false,
+        errorCode: result.errorCode || undefined,
+        message: result.message
+      });
     }
-    setSessionCookie(req, res, result.token);
     return res.status(201).json({
       ok: true,
-      token: result.token,
-      farmer: result.farmer
+      registered: true,
+      farmer: result.farmer,
+      message: 'Account created successfully. Please proceed to Sign In.'
     });
   });
 
@@ -2206,12 +2936,24 @@ export function createApp({
     return res.status(result.status).json({ ok: result.ok, message: result.message });
   });
 
+  app.post('/api/auth/reset-password', express.json({ limit: '16kb' }), (req, res) => {
+    const result = farmerDb.resetPasswordWithOtp(req.body || {});
+    return res.status(result.status).json({
+      ok: result.ok,
+      errorCode: result.errorCode || undefined,
+      message: result.message
+    });
+  });
+
   app.post('/api/auth/forgot-password', express.json({ limit: '16kb' }), (req, res) => {
-    return res.status(501).json({
+    const otpStatus = getOtpProviderStatus();
+    return res.status(503).json({
       ok: false,
-      configured: false,
-      message:
-        'Automated password reset via SMS/email is not configured on this server. Sign in and use Change Password, or create a new account with your mobile number or email.'
+      configured: otpStatus.deliveryReady,
+      errorCode: 'USE_OTP_RESET_ENDPOINT',
+      message: otpStatus.deliveryReady
+        ? 'Use /api/auth/otp/send with purpose="reset_password", verify the OTP, and call /api/auth/reset-password.'
+        : 'Real SMS/Email OTP delivery is not configured on this server. Configure SMTP/Resend or Twilio/Webhook secrets to enable Forgot Password recovery.'
     });
   });
 
@@ -2227,11 +2969,12 @@ export function createApp({
     return res.json({ ok: true, farmer: result.farmer });
   });
 
-  // Multilingual Gemini Farmer Chatbot Routes
+  // Multilingual Gemini Farmer Chatbot Routes (Layer 1: Gemini -> Layer 2: AgroGuide Offline KB)
   app.get('/api/chat/status', (req, res) => {
     return res.json({
       ok: true,
       geminiConfigured: Boolean(config.geminiApiKey || typeof aiClientFactory === 'function'),
+      offlineKnowledgeAvailable: true,
       model: GEMINI_MODEL
     });
   });
@@ -2403,19 +3146,45 @@ export function createApp({
     });
 
     if (!result.ok) {
+      const kbResult = searchFarmingKnowledge({
+        message: rawMessage,
+        language: reqLang,
+        context
+      });
+      if (kbResult.matched) {
+        const ts = utcNowIso();
+        return res.status(200).json({
+          ok: true,
+          fallbackUsed: true,
+          fallbackReason: result.errorCode,
+          userMessage: { role: 'user', content: rawMessage, language: reqLang, createdAt: ts },
+          assistantMessage: {
+            role: 'assistant',
+            content: kbResult.replyText,
+            language: reqLang,
+            source: kbResult.source,
+            sourceLabel: kbResult.sourceLabel,
+            topicId: kbResult.topicId,
+            createdAt: ts
+          }
+        });
+      }
+
       if (result.retryAfterSeconds) {
         res.set('Retry-After', String(result.retryAfterSeconds));
       }
       return res.status(result.httpStatus).json({
         ok: false,
         configured: result.configured,
+        offlineFallbackAttempted: true,
+        offlineMatched: false,
         errorCode: result.errorCode,
         upstreamStatus: result.upstreamStatus || null,
         retryAfterSeconds: result.retryAfterSeconds || null,
         quotaReason: result.quotaReason || null,
         quotaMetrics: result.quotaMetrics || [],
         quotaIds: result.quotaIds || [],
-        message: result.message
+        message: formatOfflineUnavailableReply(reqLang)
       });
     }
 
@@ -2449,21 +3218,50 @@ export function createApp({
       history: conv.messages
     });
 
-    if (!result.ok) {
-      if (result.retryAfterSeconds) {
-        res.set('Retry-After', String(result.retryAfterSeconds));
-      }
-      return res.status(result.httpStatus).json({
-        ok: false,
-        configured: result.configured,
-        errorCode: result.errorCode,
-        upstreamStatus: result.upstreamStatus || null,
-        retryAfterSeconds: result.retryAfterSeconds || null,
-        quotaReason: result.quotaReason || null,
-        quotaMetrics: result.quotaMetrics || [],
-        quotaIds: result.quotaIds || [],
-        message: result.message
+    let assistantContent = '';
+    let replySource = GEMINI_MODEL;
+    let sourceLabel = null;
+    let topicId = null;
+    let fallbackUsed = false;
+    let fallbackReason = null;
+
+    if (result.ok) {
+      assistantContent = result.replyText;
+    } else {
+      const kbResult = searchFarmingKnowledge({
+        message: rawMessage,
+        language: reqLang,
+        context: {
+          ...context,
+          locationLabel:
+            context.locationLabel ||
+            [req.farmer.village, req.farmer.taluk, req.farmer.district].filter(Boolean).join(', ')
+        }
       });
+      if (!kbResult.matched) {
+        if (result.retryAfterSeconds) {
+          res.set('Retry-After', String(result.retryAfterSeconds));
+        }
+        return res.status(result.httpStatus).json({
+          ok: false,
+          configured: result.configured,
+          offlineFallbackAttempted: true,
+          offlineMatched: false,
+          errorCode: result.errorCode,
+          upstreamStatus: result.upstreamStatus || null,
+          retryAfterSeconds: result.retryAfterSeconds || null,
+          quotaReason: result.quotaReason || null,
+          quotaMetrics: result.quotaMetrics || [],
+          quotaIds: result.quotaIds || [],
+          message: formatOfflineUnavailableReply(reqLang)
+        });
+      }
+      assistantContent = kbResult.replyText;
+      replySource = kbResult.source;
+      sourceLabel = kbResult.sourceLabel;
+      topicId = kbResult.topicId;
+      fallbackUsed = true;
+      fallbackReason = result.errorCode;
     }
 
     const nextTitle =
@@ -2473,18 +3271,26 @@ export function createApp({
 
     const saved = farmerDb.appendConversationTurn(req.farmer.id, conv.id, {
       userContent: rawMessage,
-      assistantContent: result.replyText,
+      assistantContent,
       language: reqLang,
-      source: GEMINI_MODEL,
+      source: replySource,
       nextTitle
     });
 
     const updatedConv = farmerDb.getConversationWithMessages(req.farmer.id, conv.id);
     return res.status(201).json({
       ok: true,
+      fallbackUsed,
+      fallbackReason,
+      sourceLabel,
+      topicId,
       conversation: updatedConv,
       userMessage: saved.userMessage,
-      assistantMessage: saved.assistantMessage
+      assistantMessage: {
+        ...saved.assistantMessage,
+        ...(sourceLabel ? { sourceLabel } : {}),
+        ...(topicId ? { topicId } : {})
+      }
     });
   });
 
@@ -2841,7 +3647,8 @@ export function createApp({
       );
     }
 
-    // 2. Optional CEDA history only if configured & working cleanly
+    // 2. CEDA Agri Market Data API history
+    let cedaFailureMessage = '';
     if (config.cedaApiKey) {
       const cedaRes = await fetchOptionalCedaPrices({
         commodity,
@@ -2850,26 +3657,180 @@ export function createApp({
         market,
         dateFrom,
         dateTo,
+        limit: 500,
         mode: 'historical'
       });
       if (cedaRes.ok && cedaRes.records.length > 0) {
         return res.status(200).json(cedaRes);
       }
+      cedaFailureMessage = cedaRes.message || '';
     }
 
     return res.status(503).json({
       ok: false,
       data_status: 'unavailable',
       is_delayed: false,
-      source: 'Official AGMARKNET / Stored Historical Records',
-      source_url: AGMARKNET_URL,
+      source: 'Official AGMARKNET / CEDA Historical Records',
+      source_url: CEDA_PORTAL_URL,
       reporting_date: null,
       retrieved_at: utcNowIso(),
       unit: 'INR/quintal',
       count: 0,
       records: [],
       message:
+        cedaFailureMessage ||
         'Verified historical mandi records are not available for this crop and filter yet.'
+    });
+  });
+
+  app.get('/api/markets/ceda/status', async (req, res) => {
+    if (!config.cedaApiKey) {
+      return res.status(503).json({
+        ok: false,
+        configured: false,
+        data_status: 'unavailable',
+        source: CEDA_SOURCE,
+        source_url: CEDA_PORTAL_URL,
+        message: 'CEDA_API_KEY is not configured in server environment variables.'
+      });
+    }
+
+    const commRes = await fetchCedaCommodities();
+    if (!commRes.ok) {
+      return res.status(commRes.http_status === 401 || commRes.http_status === 403 ? 502 : 503).json({
+        ok: false,
+        configured: true,
+        data_status: 'unavailable',
+        error_code: commRes.error_code || 'ceda_unavailable',
+        upstream_status: commRes.http_status || null,
+        source: CEDA_SOURCE,
+        source_url: CEDA_PORTAL_URL,
+        message: commRes.message
+      });
+    }
+    const geoRes = await fetchCedaGeographies();
+    if (!geoRes.ok) {
+      return res.status(geoRes.http_status === 401 || geoRes.http_status === 403 ? 502 : 503).json({
+        ok: false,
+        configured: true,
+        data_status: 'unavailable',
+        error_code: geoRes.error_code || 'ceda_unavailable',
+        upstream_status: geoRes.http_status || null,
+        source: CEDA_SOURCE,
+        source_url: CEDA_PORTAL_URL,
+        message: geoRes.message
+      });
+    }
+
+    return res.json({
+      ok: true,
+      configured: true,
+      data_status: 'verified',
+      source: CEDA_SOURCE,
+      source_url: CEDA_PORTAL_URL,
+      commodity_count: commRes.commodities.length,
+      state_count: geoRes.geographies.length,
+      retrieved_at: utcNowIso()
+    });
+  });
+
+  app.get('/api/markets/ceda/commodities', async (req, res) => {
+    const commRes = await fetchCedaCommodities();
+    if (!commRes.ok) {
+      return res.status(commRes.http_status === 401 || commRes.http_status === 403 ? 502 : 503).json(commRes);
+    }
+    return res.json({
+      ok: true,
+      data_status: commRes.data_status,
+      source: CEDA_SOURCE,
+      source_url: CEDA_PORTAL_URL,
+      retrieved_at: commRes.retrieved_at,
+      commodities: commRes.commodities
+    });
+  });
+
+  app.get('/api/markets/ceda/geographies', async (req, res) => {
+    const [stateFilter, errState] = validateOptionalText(req.query.state, 'state');
+    if (errState) {
+      return res.status(400).json({ ok: false, data_status: 'unavailable', message: errState });
+    }
+    const geoRes = await fetchCedaGeographies();
+    if (!geoRes.ok) {
+      return res.status(geoRes.http_status === 401 || geoRes.http_status === 403 ? 502 : 503).json(geoRes);
+    }
+
+    let list = [...geoRes.geographies].sort((a, b) => {
+      const an = String(a.state_name || '').toLowerCase();
+      const bn = String(b.state_name || '').toLowerCase();
+      if (an === 'karnataka') return -1;
+      if (bn === 'karnataka') return 1;
+      return an.localeCompare(bn);
+    });
+    if (stateFilter) {
+      const low = stateFilter.toLowerCase();
+      list = list.filter((s) => String(s.state_name || '').toLowerCase().includes(low));
+    }
+
+    return res.json({
+      ok: true,
+      data_status: geoRes.data_status,
+      source: CEDA_SOURCE,
+      source_url: CEDA_PORTAL_URL,
+      retrieved_at: geoRes.retrieved_at,
+      geographies: list
+    });
+  });
+
+  app.get('/api/markets/ceda/markets', async (req, res) => {
+    const [commodity, errComm] = validateOptionalText(req.query.commodity, 'commodity');
+    if (errComm) return res.status(400).json({ ok: false, message: errComm });
+    const [state, errState] = validateOptionalText(req.query.state, 'state');
+    if (errState) return res.status(400).json({ ok: false, message: errState });
+    const [district, errDist] = validateOptionalText(req.query.district, 'district');
+    if (errDist) return res.status(400).json({ ok: false, message: errDist });
+
+    if (!commodity || !district) {
+      return res.status(400).json({
+        ok: false,
+        message: "Query parameters 'commodity' and 'district' are required."
+      });
+    }
+
+    const commResp = await fetchCedaCommodities();
+    if (!commResp.ok) return res.status(503).json(commResp);
+    const geoResp = await fetchCedaGeographies();
+    if (!geoResp.ok) return res.status(503).json(geoResp);
+
+    const matchedCommodity = resolveCedaCommodity(commResp.commodities, commodity);
+    const geo = resolveCedaGeography(geoResp.geographies, state || 'Karnataka', district);
+    if (!matchedCommodity || !geo.stateId || !geo.districtObj) {
+      return res.status(404).json({
+        ok: false,
+        message: 'Could not map commodity, state, and district to CEDA IDs.',
+        markets: []
+      });
+    }
+
+    const mRes = await fetchCedaMarkets({
+      commodityId: matchedCommodity.id,
+      stateId: geo.stateId,
+      districtId: Number(geo.districtObj.district_id)
+    });
+    if (!mRes.ok) {
+      return res.status(503).json({
+        ok: false,
+        source: CEDA_SOURCE,
+        message: mRes.message || 'CEDA markets lookup failed.',
+        markets: []
+      });
+    }
+    return res.json({
+      ok: true,
+      source: CEDA_SOURCE,
+      commodity: matchedCommodity,
+      state: { state_id: geo.stateId, state_name: geo.stateName },
+      district: geo.districtObj,
+      markets: mRes.markets
     });
   });
 
@@ -3002,10 +3963,16 @@ export function createApp({
     'bun.lock',
     'server.js',
     'db.js',
+    'knowledge_base.js',
     'metadata.json'
   ]);
 
-  const BLOCKED_DATA_FILES = new Set(['stored_mandi_prices.json', 'agroguide.db']);
+  const BLOCKED_DATA_FILES = new Set([
+    'stored_mandi_prices.json',
+    'agroguide.db',
+    '.ceda_meta_cache.json',
+    'farming_knowledge.json'
+  ]);
 
   const SPA_PAGE_ROUTES = new Set([
     '',
@@ -3030,6 +3997,10 @@ export function createApp({
   app.get('*', (req, res) => {
     const reqPath = req.path.replace(/^\/+|\/+$/g, '');
     if (!reqPath || SPA_PAGE_ROUTES.has(reqPath)) {
+      if (reqPath && req.path.endsWith('/')) {
+        const qs = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+        return res.redirect(302, `/${reqPath}${qs}`);
+      }
       return res.sendFile(path.join(PROJECT_ROOT, 'index.html'));
     }
 

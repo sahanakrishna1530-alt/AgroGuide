@@ -22,7 +22,7 @@
     rel="stylesheet"
   />
 
-<link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./style.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
 </head>
 <body>
@@ -36,7 +36,7 @@
        ========================================================= -->
   <header class="site-header">
     <nav class="main-nav container" aria-label="Primary navigation">
-      <a href="/" data-route="/" class="brand-link" aria-label="AgroGuide Home">
+      <a href="#/" data-route="/" class="brand-link" aria-label="AgroGuide Home">
         <span class="brand-icon" aria-hidden="true">
           <svg viewBox="0 0 32 32" width="22" height="22" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path d="M26 6C16.5 6 8.5 11.2 6.5 21.5C6.2 23 6 24.5 6 26C7.5 26 9 25.8 10.5 25.5C20.8 23.5 26 15.5 26 6Z" fill="#A8F04A" stroke="#1E5B2B" stroke-width="2" stroke-linejoin="round" />
@@ -64,12 +64,12 @@
 
       <div id="nav-menu" class="nav-menu">
         <ul class="nav-links">
-          <li><a href="/" data-route="/" class="nav-link is-active" data-i18n="nav_home">Home</a></li>
-          <li><a href="/find-crop" data-route="/find-crop" class="nav-link" data-i18n="nav_find_crop">Find a Crop</a></li>
-          <li><a href="/location-weather" data-route="/location-weather" class="nav-link" data-i18n="nav_location_weather">Location &amp; Weather</a></li>
-          <li><a href="/chatbot" data-route="/chatbot" class="nav-link" data-i18n="nav_chatbot">AI Farmer Assistant</a></li>
-          <li><a href="/market" data-route="/market" class="nav-link" data-i18n="nav_market">Mandi Board</a></li>
-          <li><a href="/farm" data-route="/farm" class="nav-link" data-i18n="nav_farm">My Farm</a></li>
+          <li><a href="#/" data-route="/" class="nav-link is-active" data-i18n="nav_home">Home</a></li>
+          <li><a href="#/find-crop" data-route="/find-crop" class="nav-link" data-i18n="nav_find_crop">Find a Crop</a></li>
+          <li><a href="#/location-weather" data-route="/location-weather" class="nav-link" data-i18n="nav_location_weather">Location &amp; Weather</a></li>
+          <li><a href="#/chatbot" data-route="/chatbot" class="nav-link" data-i18n="nav_chatbot">AI Farmer Assistant</a></li>
+          <li><a href="#/market" data-route="/market" class="nav-link" data-i18n="nav_market">Mandi Board</a></li>
+          <li><a href="#/farm" data-route="/farm" class="nav-link" data-i18n="nav_farm">My Farm</a></li>
         </ul>
 
         <div class="nav-actions">
@@ -78,7 +78,7 @@
             <option value="kn">ಕನ್ನಡ</option>
             <option value="hi">हिन्दी</option>
           </select>
-          <a href="/account" data-route="/account" id="nav-account-link" class="btn btn-outline-light nav-cta" data-i18n="nav_account">Login</a>
+          <a href="#/account" data-route="/account" id="nav-account-link" class="btn btn-outline-light nav-cta" data-i18n="nav_account">Login</a>
         </div>
       </div>
     </nav>
@@ -87,15 +87,15 @@
   <!-- Subpage Breadcrumb & Stage Navigation Strip -->
   <div id="subpage-nav-bar" class="subpage-nav-bar" hidden>
     <div class="container subpage-nav-inner">
-      <a href="/" data-route="/" class="btn btn-outline-dark btn-compact subpage-back-btn" data-i18n="back_to_home">← Back to Home</a>
+      <a href="#/" data-route="/" class="btn btn-outline-dark btn-compact subpage-back-btn" data-i18n="back_to_home">← Back to Home</a>
       <div class="subpage-stage-pills" aria-label="AgroGuide pages">
-        <a href="/find-crop" data-route="/find-crop" class="subpage-tab" data-i18n="nav_find_crop">Find a Crop</a>
-        <a href="/crop-guide" data-route="/crop-guide" class="subpage-tab" data-i18n="nav_growing_guide">Growing Guide</a>
-        <a href="/before-cultivation" data-route="/before-cultivation" class="subpage-tab" data-i18n="nav_stage_before">Before Cultivation</a>
-        <a href="/calendar" data-route="/calendar" class="subpage-tab" data-i18n="nav_calendar">Crop Calendar</a>
-        <a href="/during-cultivation" data-route="/during-cultivation" class="subpage-tab" data-i18n="nav_stage_during">During Cultivation</a>
-        <a href="/before-harvest" data-route="/before-harvest" class="subpage-tab" data-i18n="nav_stage_before_harvest">Before Harvest</a>
-        <a href="/after-harvest" data-route="/after-harvest" class="subpage-tab" data-i18n="nav_stage_after_harvest">After Harvest</a>
+        <a href="#/find-crop" data-route="/find-crop" class="subpage-tab" data-i18n="nav_find_crop">Find a Crop</a>
+        <a href="#/crop-guide" data-route="/crop-guide" class="subpage-tab" data-i18n="nav_growing_guide">Growing Guide</a>
+        <a href="#/before-cultivation" data-route="/before-cultivation" class="subpage-tab" data-i18n="nav_stage_before">Before Cultivation</a>
+        <a href="#/calendar" data-route="/calendar" class="subpage-tab" data-i18n="nav_calendar">Crop Calendar</a>
+        <a href="#/during-cultivation" data-route="/during-cultivation" class="subpage-tab" data-i18n="nav_stage_during">During Cultivation</a>
+        <a href="#/before-harvest" data-route="/before-harvest" class="subpage-tab" data-i18n="nav_stage_before_harvest">Before Harvest</a>
+        <a href="#/after-harvest" data-route="/after-harvest" class="subpage-tab" data-i18n="nav_stage_after_harvest">After Harvest</a>
       </div>
     </div>
   </div>
@@ -113,9 +113,9 @@
             Smart crop recommendations and practical farming guidance to help farmers make better decisions.
           </p>
           <div class="hero-actions">
-            <a href="/find-crop" data-route="/find-crop" class="btn btn-lime" data-i18n="hero_btn_find">Find a Crop</a>
-            <a href="/location-weather" data-route="/location-weather" class="btn btn-outline-light" data-i18n="hero_btn_dashboard">Location &amp; Weather</a>
-            <a href="/chatbot" data-route="/chatbot" class="btn btn-outline-light" data-i18n="hero_btn_chatbot">AI Farmer Assistant</a>
+            <a href="#/find-crop" data-route="/find-crop" class="btn btn-lime" data-i18n="hero_btn_find">Find a Crop</a>
+            <a href="#/location-weather" data-route="/location-weather" class="btn btn-outline-light" data-i18n="hero_btn_dashboard">Location &amp; Weather</a>
+            <a href="#/chatbot" data-route="/chatbot" class="btn btn-outline-light" data-i18n="hero_btn_chatbot">AI Farmer Assistant</a>
           </div>
         </div>
       </div>
@@ -132,47 +132,47 @@
           </div>
 
           <div class="journey-grid home-tools-grid">
-            <a href="/find-crop" data-route="/find-crop" class="card journey-card is-primary-tool">
+            <a href="#/find-crop" data-route="/find-crop" class="card journey-card is-primary-tool">
               <h3 class="journey-title" data-i18n="home_find_crop_title">Find a Crop</h3>
               <p class="journey-desc" data-i18n="home_find_crop_desc">Match crops to your soil, season, rainfall, and water availability.</p>
             </a>
 
-            <a href="/before-cultivation" data-route="/before-cultivation" class="card journey-card">
+            <a href="#/before-cultivation" data-route="/before-cultivation" class="card journey-card">
               <h3 class="journey-title" data-i18n="home_before_cult_title">Before Cultivation</h3>
               <p class="journey-desc" data-i18n="home_before_cult_desc">Soil preparation, sowing window, seed selection, and field readiness.</p>
             </a>
 
-            <a href="/during-cultivation" data-route="/during-cultivation" class="card journey-card">
+            <a href="#/during-cultivation" data-route="/during-cultivation" class="card journey-card">
               <h3 class="journey-title" data-i18n="home_during_cult_title">During Cultivation</h3>
               <p class="journey-desc" data-i18n="home_during_cult_desc">Weather-aware irrigation guidance and safe plant symptom checks.</p>
             </a>
 
-            <a href="/before-harvest" data-route="/before-harvest" class="card journey-card">
+            <a href="#/before-harvest" data-route="/before-harvest" class="card journey-card">
               <h3 class="journey-title" data-i18n="home_before_harvest_title">Before Harvest</h3>
               <p class="journey-desc" data-i18n="home_before_harvest_desc">Harvest maturity signs, 7-day drying weather, and nearby APMC checks.</p>
             </a>
 
-            <a href="/after-harvest" data-route="/after-harvest" class="card journey-card">
+            <a href="#/after-harvest" data-route="/after-harvest" class="card journey-card">
               <h3 class="journey-title" data-i18n="home_after_harvest_title">After Harvest</h3>
               <p class="journey-desc" data-i18n="home_after_harvest_desc">Storage guidance, net sale calculator, and farmer welfare schemes.</p>
             </a>
 
-            <a href="/calendar" data-route="/calendar" class="card journey-card">
+            <a href="#/calendar" data-route="/calendar" class="card journey-card">
               <h3 class="journey-title" data-i18n="home_calendar_title">Crop Calendar</h3>
               <p class="journey-desc" data-i18n="home_calendar_desc">Track crop stages from sowing date to harvest with seasonal timelines.</p>
             </a>
 
-            <a href="/location-weather" data-route="/location-weather" class="card journey-card">
+            <a href="#/location-weather" data-route="/location-weather" class="card journey-card">
               <h3 class="journey-title" data-i18n="weather_heading">Location &amp; Weather</h3>
               <p class="journey-desc" data-i18n="home_weather_desc">Detect your village with GPS or pick State, District, Taluk &amp; Village.</p>
             </a>
 
-            <a href="/chatbot" data-route="/chatbot" class="card journey-card">
+            <a href="#/chatbot" data-route="/chatbot" class="card journey-card">
               <h3 class="journey-title" data-i18n="home_chatbot_title">AI Farmer Assistant</h3>
               <p class="journey-desc" data-i18n="home_chatbot_desc">Ask questions by voice or text in English, ಕನ್ನಡ, or हिन्दी.</p>
             </a>
 
-            <a href="/market" data-route="/market" class="card journey-card">
+            <a href="#/market" data-route="/market" class="card journey-card">
               <h3 class="journey-title" data-i18n="home_market_title">Mandi Board</h3>
               <p class="journey-desc" data-i18n="home_market_desc">Compare APMC rates across Karnataka and nearby mandis.</p>
             </a>
@@ -378,7 +378,7 @@
             </p>
           </div>
           <div class="section-actions">
-            <a href="/find-crop" data-route="/find-crop" class="btn btn-outline-dark btn-compact" data-i18n="back_to_find_crop">← Back to Find a Crop</a>
+            <a href="#/find-crop" data-route="/find-crop" class="btn btn-outline-dark btn-compact" data-i18n="back_to_find_crop">← Back to Find a Crop</a>
           </div>
         </div>
 
@@ -604,7 +604,7 @@
               <p class="chat-guest-sidebar-desc" data-i18n="chat_guest_sidebar_desc">
                 You can chat right away as a guest. Sign in to save, search, and reopen past farming conversations anytime.
               </p>
-              <a href="/account" data-route="/account" class="btn btn-deep-green btn-compact" data-i18n="chat_guest_login_btn">Sign in to Save Chats</a>
+              <a href="#/account" data-route="/account" class="btn btn-deep-green btn-compact" data-i18n="chat_guest_login_btn">Sign in to Save Chats</a>
             </div>
 
             <div id="chat-conversation-list" class="chat-conv-list"></div>
@@ -722,7 +722,7 @@
             <p class="card-subtitle" data-i18n="home_find_crop_desc">Match crops to your soil, season, rainfall, and water availability.</p>
             <div id="before-crop-summary" class="intel-block"></div>
             <div>
-              <a href="/find-crop" data-route="/find-crop" class="btn btn-lime" data-i18n="hero_btn_find">Find Recommended Crop</a>
+              <a href="#/find-crop" data-route="/find-crop" class="btn btn-lime" data-i18n="hero_btn_find">Find Recommended Crop</a>
             </div>
           </div>
           <div class="card stage2-card">
@@ -730,7 +730,7 @@
             <p class="card-subtitle" data-i18n="home_weather_desc">Detect your village with GPS or pick State, District, Taluk &amp; Village.</p>
             <div id="before-weather-summary" class="intel-block"></div>
             <div>
-              <a href="/location-weather" data-route="/location-weather" class="btn btn-deep-green" data-i18n="nav_location_weather">Location &amp; Weather</a>
+              <a href="#/location-weather" data-route="/location-weather" class="btn btn-deep-green" data-i18n="nav_location_weather">Location &amp; Weather</a>
             </div>
           </div>
         </div>
@@ -944,7 +944,7 @@
             <div id="stage3-msp-summary" class="mandi-msp-strip"></div>
             <div id="stage3-market-compare" class="intel-block"></div>
             <div class="stage3-market-footer">
-              <a href="/market" data-route="/market" id="stage3-open-mandi-link" class="text-link" data-i18n="stage3_link_mandi_board">
+              <a href="#/market" data-route="/market" id="stage3-open-mandi-link" class="text-link" data-i18n="stage3_link_mandi_board">
                 Open Full APMC Comparison Table →
               </a>
             </div>
@@ -1086,6 +1086,11 @@
               </div>
 
               <div class="form-group">
+                <label for="mandi-state-select" class="form-label" data-i18n="mandi_label_state">State</label>
+                <select id="mandi-state-select" class="form-select"></select>
+              </div>
+
+              <div class="form-group">
                 <label for="mandi-district-select" class="form-label" data-i18n="mandi_label_district">District (Karnataka Priority)</label>
                 <select id="mandi-district-select" class="form-select"></select>
               </div>
@@ -1093,6 +1098,11 @@
               <div class="form-group">
                 <label for="mandi-market-select" class="form-label" data-i18n="mandi_label_market">APMC Market</label>
                 <select id="mandi-market-select" class="form-select"></select>
+              </div>
+
+              <div class="form-group">
+                <label for="mandi-date-input" class="form-label" data-i18n="mandi_label_date">Reporting Date (optional)</label>
+                <input type="date" id="mandi-date-input" class="form-input mandi-date-input" />
               </div>
 
               <div class="mandi-filter-actions">
@@ -1117,13 +1127,15 @@
                   <thead>
                     <tr>
                       <th data-i18n="mandi_col_commodity">Commodity</th>
-                      <th data-i18n="mandi_col_market">APMC Market</th>
+                      <th data-i18n="mandi_col_state">State</th>
                       <th data-i18n="mandi_col_district">District</th>
+                      <th data-i18n="mandi_col_market">APMC Market</th>
                       <th data-i18n="mandi_col_variety">Variety</th>
                       <th data-i18n="mandi_col_date">Reporting Date</th>
                       <th data-i18n="mandi_col_min">Min (₹/qtl)</th>
                       <th data-i18n="mandi_col_max">Max (₹/qtl)</th>
                       <th data-i18n="mandi_col_modal">Modal (₹/qtl)</th>
+                      <th data-i18n="mandi_col_unit">Unit</th>
                       <th data-i18n="mandi_col_source">Data Source</th>
                     </tr>
                   </thead>
@@ -1131,6 +1143,9 @@
                 </table>
               </div>
               <div id="mandi-mobile-cards" class="mandi-mobile-cards"></div>
+              <p id="mandi-ceda-attribution" class="field-hint mandi-attribution" data-i18n="mandi_ceda_attribution" hidden>
+                Market data attribution: CEDA Ashoka Agri Market Data API (Agmarknet), provided for non-commercial farmer informational use.
+              </p>
             </div>
 
             <div id="mandi-trend-section" class="mandi-trend-section">
@@ -1204,7 +1219,7 @@
           </div>
 
           <div class="profile-footer-actions">
-            <a href="/location-weather" data-route="/location-weather" class="btn btn-outline-dark btn-compact" data-i18n="nav_location_weather">Location &amp; Weather</a>
+            <a href="#/location-weather" data-route="/location-weather" class="btn btn-outline-dark btn-compact" data-i18n="nav_location_weather">Location &amp; Weather</a>
             <button type="button" id="profile-sync-btn" class="btn btn-deep-green btn-compact" data-i18n="auth_save_profile_btn" hidden>
               Save Profile Changes
             </button>
@@ -1215,128 +1230,231 @@
     </section>
 
     <!-- =======================================================
-         PAGE 12: FARMER ACCOUNT (LOGIN / REGISTER / PROFILE)
+         PAGE 12: FARMER ACCOUNT (CHOICE / SIGN IN / OTP REGISTER / RESET / PROFILE)
          ======================================================= -->
     <section id="page-account" class="app-page section-band" data-page="account" aria-labelledby="account-heading" hidden>
       <div class="container">
-        <div class="section-header-row">
-          <div>
+        <div class="auth-shell">
+          <div class="auth-header">
             <h2 id="account-heading" class="section-title" data-i18n="auth_page_title">Farmer Account</h2>
             <p class="section-desc" data-i18n="auth_page_desc">
-              Sign in or create an account to save your farm profile, crop preferences, and chatbot conversations.
+              Sign in to your account or register to get started with AgroGuide.
             </p>
           </div>
-        </div>
 
-        <!-- Logged Out View: Login / Register Tabs -->
-        <div id="auth-logged-out-view" class="card auth-card">
-          <div class="auth-tabs" role="tablist">
-            <button type="button" id="auth-tab-login" class="btn btn-deep-green" role="tab" aria-selected="true" data-i18n="auth_tab_login">Sign In</button>
-            <button type="button" id="auth-tab-register" class="btn btn-outline-dark" role="tab" aria-selected="false" data-i18n="auth_tab_register">Register Farmer</button>
-          </div>
-
-          <p id="auth-feedback-msg" class="weather-notice" role="status" aria-live="polite" hidden></p>
-
-          <!-- Login Form -->
-          <form id="auth-login-form" class="auth-form" novalidate>
-            <div class="form-group">
-              <label for="login-identifier" class="form-label" data-i18n="auth_label_ident">Mobile Number or Email</label>
-              <input type="text" id="login-identifier" class="form-input" autocomplete="username" placeholder="10-digit mobile or name@email.com" required />
-            </div>
-            <div class="form-group">
-              <label for="login-password" class="form-label" data-i18n="auth_label_password">Password</label>
-              <input type="password" id="login-password" class="form-input" autocomplete="current-password" required />
-            </div>
-            <div class="auth-form-actions">
-              <button type="submit" id="login-submit-btn" class="btn btn-lime" data-i18n="auth_btn_login">Sign In</button>
-              <button type="button" id="auth-forgot-btn" class="text-link" data-i18n="auth_forgot_link">Forgot password?</button>
-            </div>
-            <p id="auth-forgot-box" class="field-hint" data-i18n="auth_forgot_note" hidden>
-              Automated SMS/email reset is not enabled on this server. If signed in, change your password below; otherwise register a new account or contact local support.
-            </p>
-          </form>
-
-          <!-- Register Form -->
-          <form id="auth-register-form" class="auth-form" novalidate hidden>
-            <div class="auth-reg-grid">
-              <div class="form-group">
-                <label for="reg-name" class="form-label" data-i18n="auth_label_name">Farmer Full Name</label>
-                <input type="text" id="reg-name" class="form-input" autocomplete="name" required />
-              </div>
-              <div class="form-group">
-                <label for="reg-identifier" class="form-label" data-i18n="auth_label_ident">Mobile Number or Email</label>
-                <input type="text" id="reg-identifier" class="form-input" autocomplete="username" placeholder="10-digit mobile or name@email.com" required />
-              </div>
-              <div class="form-group">
-                <label for="reg-password" class="form-label" data-i18n="auth_label_password">Password</label>
-                <input type="password" id="reg-password" class="form-input" autocomplete="new-password" minlength="8" required />
-              </div>
-              <div class="form-group">
-                <label for="reg-confirm-password" class="form-label" data-i18n="auth_label_confirm_password">Confirm Password</label>
-                <input type="password" id="reg-confirm-password" class="form-input" autocomplete="new-password" minlength="8" required />
-              </div>
-              <div class="form-group">
-                <label for="reg-state" class="form-label" data-i18n="label_state">State</label>
-                <select id="reg-state" class="form-select">
-                  <option value="karnataka" data-i18n="states.karnataka">Karnataka</option>
-                  <option value="maharashtra" data-i18n="states.maharashtra">Maharashtra</option>
-                  <option value="andhra_pradesh" data-i18n="states.andhra_pradesh">Andhra Pradesh</option>
-                  <option value="telangana" data-i18n="states.telangana">Telangana</option>
-                  <option value="tamil_nadu" data-i18n="states.tamil_nadu">Tamil Nadu</option>
-                  <option value="other" data-i18n="states.other">Other State</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="reg-district" class="form-label" data-i18n="label_district">District</label>
-                <select id="reg-district" class="form-select"></select>
-              </div>
-              <div class="form-group stage4-full-col">
-                <label for="reg-village" class="form-label" data-i18n="auth_label_village">Village / Town</label>
-                <input type="text" id="reg-village" class="form-input" placeholder="e.g. Maddur" required />
-              </div>
-            </div>
-            <div class="auth-form-actions">
-              <button type="submit" id="register-submit-btn" class="btn btn-lime" data-i18n="auth_btn_register">Create Account</button>
-            </div>
-          </form>
-        </div>
-
-        <!-- Logged In Account View -->
-        <div id="auth-logged-in-view" class="stage2-grid" hidden>
-          <div class="card stage2-card">
+          <!-- Static Hosting (GitHub Pages) Unavailable Notice -->
+          <div id="auth-static-notice" class="card auth-card" hidden>
             <div class="dash-card-head">
-              <div>
-                <h3 id="account-farmer-name" class="card-title">—</h3>
-                <p id="account-farmer-ident" class="card-subtitle">—</p>
-              </div>
-              <span class="status-tag is-live" data-i18n="auth_logged_in_badge">Signed In</span>
+              <h3 class="card-title" data-i18n="static_host_account_title">Farmer Account requires the backend server</h3>
+              <span class="status-tag" data-i18n="status_unavailable">Unavailable</span>
             </div>
-            <div id="account-profile-summary" class="intel-kv-list"></div>
+            <p class="weather-notice" data-i18n="static_host_account_notice">
+              Sign in, new farmer registration, and cloud account sync require the AgroGuide Node.js + SQLite server and are unavailable on static GitHub Pages hosting. Your farm profile, Soil Health Card values, and crop recommendations still save automatically on this device.
+            </p>
             <div class="auth-form-actions">
-              <a href="/find-crop" data-route="/find-crop" class="btn btn-lime btn-compact" data-i18n="nav_find_crop">Find Crop</a>
-              <a href="/chatbot" data-route="/chatbot" class="btn btn-deep-green btn-compact" data-i18n="nav_chatbot">Chatbot</a>
-              <button type="button" id="logout-btn" class="btn btn-outline-dark btn-compact" data-i18n="auth_btn_logout">Sign Out</button>
+              <a href="#/farm" data-route="/farm" class="btn btn-deep-green" data-i18n="static_host_farm_btn">Open My Farm (Device Storage)</a>
+              <a href="#/find-crop" data-route="/find-crop" class="btn btn-lime" data-i18n="static_host_find_crop_btn">Open Find a Crop</a>
             </div>
           </div>
 
-          <div class="card stage2-card">
-            <h3 class="card-title" data-i18n="auth_change_pw_heading">Change Password</h3>
-            <p id="change-pw-msg" class="field-hint" role="status" aria-live="polite" hidden></p>
-            <form id="change-pw-form" class="auth-form" novalidate>
-              <div class="form-group">
-                <label for="curr-pw" class="form-label" data-i18n="auth_label_curr_pw">Current Password</label>
-                <input type="password" id="curr-pw" class="form-input" required />
+          <!-- Logged Out Container (Mutually Exclusive Subviews) -->
+          <div id="auth-logged-out-view" class="card auth-card">
+            <p id="auth-feedback-msg" class="weather-notice" role="status" aria-live="polite" hidden></p>
+
+            <!-- View 1: Initial Choice ONLY (Two Large Buttons) -->
+            <div id="auth-choice-view" class="auth-choice-grid" role="group" aria-labelledby="account-heading">
+              <button type="button" id="auth-choice-signin-btn" class="auth-choice-btn is-primary">
+                <span class="auth-choice-title" data-i18n="auth_tab_login">Sign In</span>
+                <span class="auth-choice-sub" data-i18n="auth_choice_signin_sub">Access your saved farm profile &amp; chats</span>
+              </button>
+              <button type="button" id="auth-choice-register-btn" class="auth-choice-btn is-secondary">
+                <span class="auth-choice-title" data-i18n="auth_choice_register">New Registration</span>
+                <span class="auth-choice-sub" data-i18n="auth_choice_register_sub">Verify your mobile or email and create a farmer account</span>
+              </button>
+            </div>
+
+            <!-- View 2: Sign In View ONLY -->
+            <div id="auth-login-view" class="auth-subview" hidden>
+              <div class="auth-subview-head">
+                <h3 class="card-title" data-i18n="auth_tab_login">Sign In</h3>
+                <button type="button" id="auth-login-back-btn" class="btn btn-outline-dark btn-compact" data-i18n="auth_btn_back">Back</button>
               </div>
-              <div class="form-group">
-                <label for="new-pw" class="form-label" data-i18n="auth_label_new_pw">New Password (min 8 characters)</label>
-                <input type="password" id="new-pw" class="form-input" minlength="8" required />
+              <form id="auth-login-form" class="auth-form" novalidate>
+                <div class="form-group">
+                  <label for="login-identifier" class="form-label" data-i18n="auth_label_ident">Mobile Number or Email</label>
+                  <input type="text" id="login-identifier" class="form-input" autocomplete="username" placeholder="10-digit mobile or name@email.com" required />
+                </div>
+                <div class="form-group">
+                  <label for="login-password" class="form-label" data-i18n="auth_label_password">Password</label>
+                  <input type="password" id="login-password" class="form-input" autocomplete="current-password" required />
+                </div>
+                <div class="auth-form-actions">
+                  <button type="submit" id="login-submit-btn" class="btn btn-lime" data-i18n="auth_btn_login">Sign In</button>
+                  <button type="button" id="auth-forgot-btn" class="text-link" data-i18n="auth_forgot_link">Forgot Password?</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- View 3: Forgot Password (Real Server OTP Reset) -->
+            <div id="auth-forgot-view" class="auth-subview" hidden>
+              <div class="auth-subview-head">
+                <h3 class="card-title" data-i18n="auth_forgot_heading">Reset Password</h3>
+                <button type="button" id="auth-forgot-back-btn" class="btn btn-outline-dark btn-compact" data-i18n="auth_btn_back_signin">Back to Sign In</button>
               </div>
-              <div class="form-group">
-                <label for="confirm-new-pw" class="form-label" data-i18n="auth_label_confirm_password">Confirm Password</label>
-                <input type="password" id="confirm-new-pw" class="form-input" minlength="8" required />
+              <form id="auth-forgot-form" class="auth-form" novalidate>
+                <div class="form-group">
+                  <label for="forgot-identifier" class="form-label" data-i18n="auth_label_ident">Mobile Number or Email</label>
+                  <div class="auth-otp-row">
+                    <input type="text" id="forgot-identifier" class="form-input" autocomplete="username" placeholder="10-digit mobile or name@email.com" required />
+                    <button type="button" id="forgot-send-otp-btn" class="btn btn-deep-green btn-compact" data-i18n="auth_btn_send_otp">Send OTP</button>
+                  </div>
+                </div>
+
+                <div id="forgot-otp-box" class="auth-otp-panel" hidden>
+                  <div class="form-group">
+                    <label for="forgot-otp-code" class="form-label" data-i18n="auth_label_otp">OTP Verification Code</label>
+                    <div class="auth-otp-row">
+                      <input type="text" id="forgot-otp-code" class="form-input" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" />
+                      <button type="button" id="forgot-verify-otp-btn" class="btn btn-lime btn-compact" data-i18n="auth_btn_verify_otp">Verify OTP</button>
+                    </div>
+                  </div>
+                  <p id="forgot-otp-status" class="field-hint" role="status" aria-live="polite"></p>
+                </div>
+
+                <div id="forgot-newpw-box" class="auth-form" hidden>
+                  <div class="form-group">
+                    <label for="forgot-new-pw" class="form-label" data-i18n="auth_label_new_pw">New Password (min 8 characters)</label>
+                    <input type="password" id="forgot-new-pw" class="form-input" autocomplete="new-password" minlength="8" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="forgot-confirm-pw" class="form-label" data-i18n="auth_label_confirm_password">Confirm Password</label>
+                    <input type="password" id="forgot-confirm-pw" class="form-input" autocomplete="new-password" minlength="8" required />
+                  </div>
+                  <div class="auth-form-actions">
+                    <button type="submit" id="forgot-reset-submit-btn" class="btn btn-lime" data-i18n="auth_btn_reset_pw">Reset Password</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+
+            <!-- View 4: New Registration View ONLY (Exact Field Sequence) -->
+            <div id="auth-register-view" class="auth-subview" hidden>
+              <div class="auth-subview-head">
+                <h3 class="card-title" data-i18n="auth_choice_register">New Registration</h3>
+                <button type="button" id="auth-reg-back-btn" class="btn btn-outline-dark btn-compact" data-i18n="auth_btn_back">Back</button>
               </div>
-              <button type="submit" class="btn btn-deep-green btn-compact" data-i18n="auth_btn_update_pw">Update Password</button>
-            </form>
+              <form id="auth-register-form" class="auth-form" novalidate>
+                <div class="form-group">
+                  <label for="reg-name" class="form-label" data-i18n="auth_label_name">Full Name</label>
+                  <input type="text" id="reg-name" class="form-input" autocomplete="name" required />
+                </div>
+
+                <div class="form-group">
+                  <label for="reg-identifier" class="form-label" data-i18n="auth_label_ident">Mobile Number or Email</label>
+                  <input type="text" id="reg-identifier" class="form-input" autocomplete="username" placeholder="10-digit mobile or name@email.com" required />
+                </div>
+
+                <div class="auth-otp-panel">
+                  <div class="auth-otp-head">
+                    <span class="form-label" data-i18n="auth_label_otp_verification">OTP Verification</span>
+                    <span id="reg-otp-badge" class="status-tag" data-i18n="auth_otp_pending">Verification Required</span>
+                  </div>
+                  <div class="auth-otp-row">
+                    <button type="button" id="reg-send-otp-btn" class="btn btn-deep-green btn-compact" data-i18n="auth_btn_send_otp">Send OTP</button>
+                    <input type="text" id="reg-otp-code" class="form-input" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit OTP" aria-label="Enter 6-digit OTP" />
+                    <button type="button" id="reg-verify-otp-btn" class="btn btn-lime btn-compact" data-i18n="auth_btn_verify_otp">Verify OTP</button>
+                  </div>
+                  <p id="reg-otp-status" class="field-hint" role="status" aria-live="polite" data-i18n="auth_otp_instruction">
+                    Click Send OTP and verify the 6-digit code sent to your mobile number or email before creating your account.
+                  </p>
+                </div>
+
+                <div class="auth-reg-grid">
+                  <div class="form-group">
+                    <label for="reg-password" class="form-label" data-i18n="auth_label_password">Password</label>
+                    <input type="password" id="reg-password" class="form-input" autocomplete="new-password" minlength="8" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="reg-confirm-password" class="form-label" data-i18n="auth_label_confirm_password">Confirm Password</label>
+                    <input type="password" id="reg-confirm-password" class="form-input" autocomplete="new-password" minlength="8" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="reg-state" class="form-label" data-i18n="label_state">State</label>
+                    <select id="reg-state" class="form-select">
+                      <option value="karnataka" data-i18n="states.karnataka">Karnataka</option>
+                      <option value="maharashtra" data-i18n="states.maharashtra">Maharashtra</option>
+                      <option value="andhra_pradesh" data-i18n="states.andhra_pradesh">Andhra Pradesh</option>
+                      <option value="telangana" data-i18n="states.telangana">Telangana</option>
+                      <option value="tamil_nadu" data-i18n="states.tamil_nadu">Tamil Nadu</option>
+                      <option value="other" data-i18n="states.other">Other State</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="reg-district" class="form-label" data-i18n="auth_label_city">City</label>
+                    <select id="reg-district" class="form-select"></select>
+                  </div>
+                  <div class="form-group stage4-full-col">
+                    <label for="reg-village" class="form-label" data-i18n="auth_label_village">Village</label>
+                    <input type="text" id="reg-village" class="form-input" placeholder="e.g. Maddur" required />
+                  </div>
+                </div>
+
+                <div class="auth-form-actions">
+                  <button type="submit" id="register-submit-btn" class="btn btn-lime" disabled data-i18n="auth_btn_register">Create Account</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- View 5: Account Created Success View -->
+            <div id="auth-reg-success-view" class="auth-subview auth-success-box" hidden>
+              <span class="status-tag is-live" data-i18n="auth_reg_success_badge">Registered</span>
+              <h3 class="card-title" data-i18n="auth_reg_success_title">Account Created Successfully</h3>
+              <p class="section-desc" data-i18n="auth_reg_success_desc">
+                Your AgroGuide farmer account has been verified and saved. Proceed to Sign In using your mobile number or email and password.
+              </p>
+              <div class="auth-form-actions">
+                <button type="button" id="auth-proceed-signin-btn" class="btn btn-lime" data-i18n="auth_btn_proceed_signin">Proceed to Sign In</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Logged In Account View -->
+          <div id="auth-logged-in-view" class="stage2-grid" hidden>
+            <div class="card stage2-card">
+              <div class="dash-card-head">
+                <div>
+                  <h3 id="account-farmer-name" class="card-title">—</h3>
+                  <p id="account-farmer-ident" class="card-subtitle">—</p>
+                </div>
+                <span class="status-tag is-live" data-i18n="auth_logged_in_badge">Signed In</span>
+              </div>
+              <div id="account-profile-summary" class="intel-kv-list"></div>
+              <div class="auth-form-actions">
+                <a href="#/find-crop" data-route="/find-crop" class="btn btn-lime btn-compact" data-i18n="nav_find_crop">Find Crop</a>
+                <a href="#/chatbot" data-route="/chatbot" class="btn btn-deep-green btn-compact" data-i18n="nav_chatbot">Chatbot</a>
+                <button type="button" id="logout-btn" class="btn btn-outline-dark btn-compact" data-i18n="auth_btn_logout">Sign Out</button>
+              </div>
+            </div>
+
+            <div class="card stage2-card">
+              <h3 class="card-title" data-i18n="auth_change_pw_heading">Change Password</h3>
+              <p id="change-pw-msg" class="field-hint" role="status" aria-live="polite" hidden></p>
+              <form id="change-pw-form" class="auth-form" novalidate>
+                <div class="form-group">
+                  <label for="curr-pw" class="form-label" data-i18n="auth_label_curr_pw">Current Password</label>
+                  <input type="password" id="curr-pw" class="form-input" required />
+                </div>
+                <div class="form-group">
+                  <label for="new-pw" class="form-label" data-i18n="auth_label_new_pw">New Password (min 8 characters)</label>
+                  <input type="password" id="new-pw" class="form-input" minlength="8" required />
+                </div>
+                <div class="form-group">
+                  <label for="confirm-new-pw" class="form-label" data-i18n="auth_label_confirm_password">Confirm Password</label>
+                  <input type="password" id="confirm-new-pw" class="form-input" minlength="8" required />
+                </div>
+                <button type="submit" class="btn btn-deep-green btn-compact" data-i18n="auth_btn_update_pw">Update Password</button>
+              </form>
+            </div>
           </div>
         </div>
       </div>
@@ -1402,7 +1520,7 @@
     </div>
   </footer>
 
-  <script src="/translations.js"></script>
-  <script type="module" src="/script.js"></script>
+  <script src="./translations.js"></script>
+  <script type="module" src="./script.js"></script>
 </body>
 </html>

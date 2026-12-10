@@ -256,7 +256,7 @@ test('GET /api/markets/prices falls back to optional CEDA OpenAPI 3.0 recent pri
   const { app } = createApp({ config, fetchImpl: mockFetch });
 
   await withServer(app, async (base) => {
-    const resp = await fetch(`${base}/api/markets/prices?state=Karnataka&district=Mandya&commodity=Ragi`);
+    const resp = await fetch(`${base}/api/markets/prices?state=Karnataka&district=Mandya&commodity=Ragi&date_from=2025-11-18&date_to=2025-11-18`);
     assert.equal(resp.status, 200);
     const data = await resp.json();
     assert.equal(data.ok, true);
@@ -264,9 +264,22 @@ test('GET /api/markets/prices falls back to optional CEDA OpenAPI 3.0 recent pri
     assert.equal(data.is_delayed, true);
     assert.equal(data.reporting_date, '2025-11-18');
     assert.equal(data.records[0].market, 'Mandya APMC');
+    assert.equal(data.records[0].state, 'Karnataka');
     assert.equal(data.records[0].district, 'Mandya');
+    assert.equal(data.records[0].unit, 'INR/quintal');
     assert.equal(data.records[0].modal_price, 3400);
     assert.ok(cedaCalls.some((c) => c.url.endsWith('/agmarknet/prices')));
+
+    const geoResp = await fetch(`${base}/api/markets/ceda/geographies?state=Karnataka`);
+    assert.equal(geoResp.status, 200);
+    const geoJson = await geoResp.json();
+    assert.equal(geoJson.ok, true);
+    assert.equal(geoJson.geographies[0].state_name, 'Karnataka');
+
+    const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    assert.ok(indexHtml.includes('id="mandi-state-select"'));
+    assert.ok(indexHtml.includes('id="mandi-date-input"'));
+    assert.ok(indexHtml.includes('CEDA Ashoka Agri Market Data API'));
   }, tmpDir);
 });
 
@@ -626,7 +639,26 @@ test('harvest_market_advisor.js evaluates harvest readiness, nearby markets vs M
   assert.equal(mhSchemes.schemes.length, 3);
 });
 
-test('Farmer authentication, SQLite persistence, profile sync, and honest forgot-password 501', async () => {
+test('Farmer Account 2-option entry, real OTP verification & recovery, SQLite persistence, and no sessionStorage token leakage', async () => {
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const scriptJs = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
+  assert.equal(scriptJs.includes('sessionStorage'), false, 'Client script.js must not store session tokens in sessionStorage');
+
+  const acctMatch = indexHtml.match(/<section id="page-account"[\s\S]*?<\/section>/);
+  assert.ok(acctMatch, 'Expected #page-account section in index.html');
+  const acctHtml = acctMatch[0];
+  assert.ok(acctHtml.includes('id="auth-choice-view"'));
+  assert.equal(/id="auth-choice-view"[^>]*\bhidden\b/.test(acctHtml), false, 'Initial #auth-choice-view must be visible');
+  for (const hiddenId of ['auth-login-view', 'auth-register-view', 'auth-forgot-view', 'auth-reg-success-view', 'auth-logged-in-view']) {
+    const tagRe = new RegExp(`id="${hiddenId}"[^>]*\\bhidden\\b`);
+    assert.ok(tagRe.test(acctHtml), `Expected #${hiddenId} to start hidden on initial account view`);
+  }
+  const choiceMatch = acctHtml.match(/<div id="auth-choice-view"[\s\S]*?(?=<!-- View 2:)/);
+  assert.ok(choiceMatch, 'Expected #auth-choice-view block');
+  assert.ok(choiceMatch[0].includes('id="auth-choice-signin-btn"'));
+  assert.ok(choiceMatch[0].includes('id="auth-choice-register-btn"'));
+  assert.equal(choiceMatch[0].includes('<form'), false, 'Initial choice view must contain ONLY Sign In & New Registration buttons');
+
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agroguide-auth-'));
   const dbPath = path.join(tmpDir, 'agroguide.db');
   const config = {
@@ -637,64 +669,145 @@ test('Farmer authentication, SQLite persistence, profile sync, and honest forgot
   };
 
   try {
-    const { app: app1 } = createApp({ config });
+    // 1. Without configured email/SMS OTP provider, /api/auth/otp/send fails honestly with 503 OTP_PROVIDER_NOT_CONFIGURED
+    const { app: uncfgApp } = createApp({ config });
+    await withServer(uncfgApp, async (base) => {
+      const otpSt = await (await fetch(`${base}/api/auth/otp/status`)).json();
+      assert.equal(otpSt.deliveryReady, false);
+
+      const sendFail = await fetch(`${base}/api/auth/otp/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '9876543210', purpose: 'register' })
+      });
+      assert.equal(sendFail.status, 503);
+      const sendFailJson = await sendFail.json();
+      assert.equal(sendFailJson.errorCode, 'OTP_PROVIDER_NOT_CONFIGURED');
+      assert.equal('otp' in sendFailJson, false, 'Must NEVER return or leak fake OTPs');
+
+      const forgot503 = await fetch(`${base}/api/auth/forgot-password`, { method: 'POST' });
+      assert.equal(forgot503.status, 503);
+      const forgotJson = await forgot503.json();
+      assert.equal(forgotJson.errorCode, 'USE_OTP_RESET_ENDPOINT');
+    });
+
+    // 2. With real OTP transport hook, verify complete OTP-gated registration -> explicit Sign In -> Forgot Password OTP reset -> SQLite restart
+    const deliveredOtps = [];
+    const otpSender = async ({ channel, identifier, otpCode, purpose }) => {
+      deliveredOtps.push({ channel, identifier, otpCode, purpose });
+      return { delivered: true, provider: 'test_hook' };
+    };
+
+    const { app: app1 } = createApp({ config, otpSender });
     let token = '';
 
     await withServer(app1, async (base) => {
       const unauth = await fetch(`${base}/api/auth/me`);
       assert.equal(unauth.status, 401);
 
+      // Registering without verified OTP must be rejected
+      const noOtpReg = await fetch(`${base}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Ravi Kumar',
+          identifier: '9876543210',
+          password: 'password123',
+          confirmPassword: 'password123',
+          state: 'karnataka',
+          district: 'Mandya',
+          village: 'Maddur'
+        })
+      });
+      assert.equal(noOtpReg.status, 400);
+
+      // Send real OTP for registration
+      const otpSend = await fetch(`${base}/api/auth/otp/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '9876543210', purpose: 'register' })
+      });
+      assert.equal(otpSend.status, 200);
+      const otpSendJson = await otpSend.json();
+      assert.equal(otpSendJson.ok, true);
+      assert.equal('otp' in otpSendJson, false, 'API response must never expose OTP code');
+      assert.equal('otpCode' in otpSendJson, false, 'API response must never expose OTP code');
+      assert.equal(deliveredOtps.length, 1);
+      const sentRegOtp = deliveredOtps[0].otpCode;
+      assert.match(sentRegOtp, /^\d{6}$/);
+
+      // Wrong OTP must fail cleanly without issuing token
+      const badVerify = await fetch(`${base}/api/auth/otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '9876543210', purpose: 'register', otpCode: '000000' })
+      });
+      if (sentRegOtp !== '000000') {
+        assert.equal(badVerify.status, 400);
+      }
+
+      // Correct OTP verify issues single-use otpToken
+      const goodVerify = await fetch(`${base}/api/auth/otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '9876543210', purpose: 'register', otpCode: sentRegOtp })
+      });
+      assert.equal(goodVerify.status, 200);
+      const verifyJson = await goodVerify.json();
+      assert.equal(verifyJson.ok, true);
+      assert.ok(verifyJson.otpToken);
+
+      // Mismatched confirmPassword rejected even with valid otpToken
       const mismatch = await fetch(`${base}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: 'Ravi Kumar',
           identifier: '9876543210',
+          otpToken: verifyJson.otpToken,
           password: 'password123',
           confirmPassword: 'different123',
           state: 'karnataka',
-          district: 'Mandya',
+          city: 'Mandya',
           village: 'Maddur'
         })
       });
       assert.equal(mismatch.status, 400);
 
+      // Valid registration succeeds and does NOT auto-log in (no session cookie, requiresLogin: true)
       const reg = await fetch(`${base}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: 'Ravi Kumar',
           identifier: '9876543210',
+          otpToken: verifyJson.otpToken,
           password: 'password123',
           confirmPassword: 'password123',
           state: 'karnataka',
-          district: 'Mandya',
+          city: 'Mandya',
           village: 'Maddur'
         })
       });
       assert.equal(reg.status, 201);
       const regData = await reg.json();
       assert.equal(regData.ok, true);
-      assert.ok(regData.token);
+      assert.equal(regData.registered, true);
+      assert.equal(Boolean(regData.token), false, 'Registration must not auto-sign in');
       assert.equal(regData.farmer.name, 'Ravi Kumar');
       assert.equal(regData.farmer.district, 'Mandya');
       assert.equal(regData.farmer.village, 'Maddur');
-      token = regData.token;
 
-      const dup = await fetch(`${base}/api/auth/register`, {
+      // Now proceed to Sign In explicitly
+      const loginRes = await fetch(`${base}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: 'Another',
-          identifier: '9876543210',
-          password: 'password123',
-          confirmPassword: 'password123',
-          state: 'karnataka',
-          district: 'Mandya',
-          village: 'Maddur'
-        })
+        body: JSON.stringify({ identifier: '9876543210', password: 'password123' })
       });
-      assert.equal(dup.status, 409);
+      assert.equal(loginRes.status, 200);
+      const loginData = await loginRes.json();
+      assert.ok(loginData.token);
+      token = loginData.token;
 
       const updateRes = await fetch(`${base}/api/farmer/profile`, {
         method: 'PUT',
@@ -715,28 +828,40 @@ test('Farmer authentication, SQLite persistence, profile sync, and honest forgot
       assert.equal(upData.farmer.landSizeAcres, 3.5);
       assert.equal(upData.farmer.preferredLang, 'kn');
 
-      const forgot = await fetch(`${base}/api/auth/forgot-password`, { method: 'POST' });
-      assert.equal(forgot.status, 501);
-      const forgotJson = await forgot.json();
-      assert.equal(forgotJson.configured, false);
-
-      const chPw = await fetch(`${base}/api/auth/change-password`, {
+      // Forgot Password via real OTP reset flow
+      const resetOtpSend = await fetch(`${base}/api/auth/otp/send`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '9876543210', purpose: 'reset_password' })
+      });
+      assert.equal(resetOtpSend.status, 200);
+      assert.equal(deliveredOtps.length, 2);
+      const sentResetOtp = deliveredOtps[1].otpCode;
+
+      const resetVerify = await fetch(`${base}/api/auth/otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '9876543210', purpose: 'reset_password', otpCode: sentResetOtp })
+      });
+      assert.equal(resetVerify.status, 200);
+      const resetVerifyJson = await resetVerify.json();
+      assert.ok(resetVerifyJson.otpToken);
+
+      const resetDone = await fetch(`${base}/api/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          currentPassword: 'password123',
-          newPassword: 'newpassword456',
-          confirmPassword: 'newpassword456'
+          identifier: '9876543210',
+          otpToken: resetVerifyJson.otpToken,
+          newPassword: 'resetpassword789',
+          confirmPassword: 'resetpassword789'
         })
       });
-      assert.equal(chPw.status, 200);
+      assert.equal(resetDone.status, 200);
     });
 
-    // Restart app against same SQLite DB file and verify persisted profile & updated password
-    const { app: app2 } = createApp({ config });
+    // Restart app against same SQLite DB file and verify persisted profile & reset password
+    const { app: app2 } = createApp({ config, otpSender });
     await withServer(app2, async (base) => {
       const badLogin = await fetch(`${base}/api/auth/login`, {
         method: 'POST',
@@ -748,7 +873,7 @@ test('Farmer authentication, SQLite persistence, profile sync, and honest forgot
       const goodLogin = await fetch(`${base}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: '9876543210', password: 'newpassword456' })
+        body: JSON.stringify({ identifier: '9876543210', password: 'resetpassword789' })
       });
       assert.equal(goodLogin.status, 200);
       const loginJson = await goodLogin.json();
@@ -760,57 +885,113 @@ test('Farmer authentication, SQLite persistence, profile sync, and honest forgot
   }
 });
 
-test('Multilingual chatbot returns honest 503 when Gemini key missing, persists conversations, and isolates farmers', async () => {
+test('Two-layer AI Farmer Assistant: Gemini online + offline farming knowledge fallback, SQLite persistence, and isolation', async () => {
   const { tmpDir, config } = makeTempStoreConfig({
     geminiApiKey: '',
     dbPath: path.join(os.tmpdir(), `agroguide-chat-${Date.now()}.db`)
   });
 
+  const otpInbox = [];
+  const otpSender = async ({ identifier, otpCode, purpose }) => {
+    otpInbox.push({ identifier, otpCode, purpose });
+    return { delivered: true, provider: 'test_hook' };
+  };
+
+  async function registerAndLogin(base, { name, identifier, district, village, password = 'password123' }) {
+    const sendRes = await fetch(`${base}/api/auth/otp/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, purpose: 'register' })
+    });
+    assert.equal(sendRes.status, 200);
+    const otpCode = otpInbox[otpInbox.length - 1].otpCode;
+    const vRes = await fetch(`${base}/api/auth/otp/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, purpose: 'register', otpCode })
+    });
+    assert.equal(vRes.status, 200);
+    const vJson = await vRes.json();
+    const regRes = await fetch(`${base}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        identifier,
+        otpToken: vJson.otpToken,
+        password,
+        confirmPassword: password,
+        state: 'karnataka',
+        district,
+        village
+      })
+    });
+    assert.equal(regRes.status, 201);
+    const loginRes = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, password })
+    });
+    assert.equal(loginRes.status, 200);
+    return loginRes.json();
+  }
+
   try {
-    const { app: noKeyApp } = createApp({ config });
+    const { app: noKeyApp } = createApp({ config, otpSender });
     await withServer(noKeyApp, async (base) => {
       const st = await (await fetch(`${base}/api/chat/status`)).json();
       assert.equal(st.geminiConfigured, false);
+      assert.equal(st.offlineKnowledgeAvailable, true);
 
-      const reg = await (
-        await fetch(`${base}/api/auth/register`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: 'Savitha',
-            identifier: 'savitha@example.com',
-            password: 'password123',
-            confirmPassword: 'password123',
-            state: 'karnataka',
-            district: 'Mysuru',
-            village: 'Nanjangud'
-          })
-        })
-      ).json();
+      const authA = await registerAndLogin(base, {
+        name: 'Savitha',
+        identifier: 'savitha@example.com',
+        district: 'Mysuru',
+        village: 'Nanjangud'
+      });
 
       const conv = await (
         await fetch(`${base}/api/chat/conversations`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${reg.token}`
+            Authorization: `Bearer ${authA.token}`
           },
           body: JSON.stringify({ language: 'kn' })
         })
       ).json();
       assert.ok(conv.conversation.id);
 
+      // Supported Kannada farming query falls back to Layer 2 and persists in SQLite
+      const fallbackMsg = await fetch(`${base}/api/chat/conversations/${conv.conversation.id}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authA.token}`
+        },
+        body: JSON.stringify({ message: 'ನನ್ನ ಮಣ್ಣಿಗೆ ಯಾವ ಬೆಳೆ ಸೂಕ್ತ?', language: 'kn' })
+      });
+      assert.equal(fallbackMsg.status, 201);
+      const fallbackJson = await fallbackMsg.json();
+      assert.equal(fallbackJson.ok, true);
+      assert.equal(fallbackJson.fallbackUsed, true);
+      assert.equal(fallbackJson.fallbackReason, 'MISSING_API_KEY');
+      assert.equal(fallbackJson.sourceLabel, 'AgroGuide Farming Knowledge – Offline Answer');
+      assert.equal(fallbackJson.assistantMessage.source, 'agroguide_knowledge_offline');
+
+      // Off-topic question without Gemini key and outside offline KB still fails honestly with 503
       const unavailMsg = await fetch(`${base}/api/chat/conversations/${conv.conversation.id}/messages`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${reg.token}`
+          Authorization: `Bearer ${authA.token}`
         },
-        body: JSON.stringify({ message: 'ಮಳೆಯ ಸಮಯದಲ್ಲಿ ರಾಗಿ ಬಿತ್ತಬಹುದೇ?', language: 'kn' })
+        body: JSON.stringify({ message: 'What is the orbital velocity of Mars?', language: 'en' })
       });
       assert.equal(unavailMsg.status, 503);
       const unavailJson = await unavailMsg.json();
       assert.equal(unavailJson.configured, false);
+      assert.equal(unavailJson.offlineMatched, false);
     });
 
     // Now test configured Gemini client + cross-farmer ownership isolation
@@ -824,7 +1005,7 @@ test('Multilingual chatbot returns honest 503 when Gemini key missing, persists 
       }
     });
 
-    const { app: chatApp } = createApp({ config, aiClientFactory: mockAiFactory });
+    const { app: chatApp } = createApp({ config, otpSender, aiClientFactory: mockAiFactory });
     await withServer(chatApp, async (base) => {
       const loginA = await (
         await fetch(`${base}/api/auth/login`, {
@@ -834,21 +1015,12 @@ test('Multilingual chatbot returns honest 503 when Gemini key missing, persists 
         })
       ).json();
 
-      const regB = await (
-        await fetch(`${base}/api/auth/register`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: 'Mahesh',
-            identifier: '9123456789',
-            password: 'password123',
-            confirmPassword: 'password123',
-            state: 'karnataka',
-            district: 'Mandya',
-            village: 'Holalu'
-          })
-        })
-      ).json();
+      const regB = await registerAndLogin(base, {
+        name: 'Mahesh',
+        identifier: '9123456789',
+        district: 'Mandya',
+        village: 'Holalu'
+      });
 
       const listA = await (
         await fetch(`${base}/api/chat/conversations`, {
@@ -871,11 +1043,13 @@ test('Multilingual chatbot returns honest 503 when Gemini key missing, persists 
       });
       assert.equal(replyRes.status, 201);
       const replyJson = await replyRes.json();
-      assert.equal(replyJson.conversation.messages.length, 2);
+      // Conversation already had 2 offline fallback turns + 2 new Gemini turns = 4 turns
+      assert.equal(replyJson.conversation.messages.length, 4);
+      assert.equal(replyJson.conversation.messages[1].source, 'agroguide_knowledge_offline');
       assert.equal(promptsSeen[0].model, 'gemini-4-hydrogen');
       assert.match(promptsSeen[0].sys, /Kannada/);
 
-      // Turn 2: verify multi-turn history is forwarded to Gemini & language matching works in Hindi too
+      // Next turn: verify multi-turn history is forwarded to Gemini & language matching works in Hindi too
       const turn2Res = await fetch(`${base}/api/chat/conversations/${convIdA}/messages`, {
         method: 'POST',
         headers: {
@@ -890,11 +1064,10 @@ test('Multilingual chatbot returns honest 503 when Gemini key missing, persists 
       });
       assert.equal(turn2Res.status, 201);
       const turn2Json = await turn2Res.json();
-      assert.equal(turn2Json.conversation.messages.length, 4);
-      assert.equal(promptsSeen[1].contents.length, 3);
+      assert.equal(turn2Json.conversation.messages.length, 6);
+      assert.equal(promptsSeen[1].contents.length, 5);
       assert.equal(promptsSeen[1].contents[0].role, 'user');
       assert.equal(promptsSeen[1].contents[1].role, 'model');
-      assert.equal(promptsSeen[1].contents[2].role, 'user');
       assert.match(promptsSeen[1].sys, /Hindi/);
 
       // Farmer B must NOT see Farmer A's chat
@@ -904,7 +1077,7 @@ test('Multilingual chatbot returns honest 503 when Gemini key missing, persists 
       assert.equal(hijack.status, 404);
     });
 
-    // Verify clear error classification for invalid key, quota exceeded, and network failures (without leaking keys)
+    // Verify clear error classification for invalid key, quota exceeded, and network failures on unmatched queries (without leaking keys)
     let forcedMode = 'invalid_key';
     const errAiFactory = () => ({
       models: {
@@ -955,18 +1128,19 @@ test('Multilingual chatbot returns honest 503 when Gemini key missing, persists 
       const rInvalid = await fetch(`${base}/api/chat/conversations/${conv.conversation.id}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${loginA.token}` },
-        body: JSON.stringify({ message: 'Test key error', language: 'en' })
+        body: JSON.stringify({ message: 'Orbital velocity of Mars xyz', language: 'en' })
       });
       assert.equal(rInvalid.status, 502);
       const jInvalid = await rInvalid.json();
       assert.equal(jInvalid.errorCode, 'INVALID_API_KEY');
+      assert.equal(jInvalid.offlineMatched, false);
       assert.equal(jInvalid.message.includes('dummy-secret-never-leak'), false);
 
       forcedMode = 'quota';
       const rQuota = await fetch(`${base}/api/chat/conversations/${conv.conversation.id}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${loginA.token}` },
-        body: JSON.stringify({ message: 'Test quota error', language: 'en' })
+        body: JSON.stringify({ message: 'Orbital velocity of Mars xyz', language: 'en' })
       });
       assert.equal(rQuota.status, 429);
       const jQuota = await rQuota.json();
@@ -976,7 +1150,7 @@ test('Multilingual chatbot returns honest 503 when Gemini key missing, persists 
       const rNet = await fetch(`${base}/api/chat/conversations/${conv.conversation.id}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${loginA.token}` },
-        body: JSON.stringify({ message: 'Test network error', language: 'en' })
+        body: JSON.stringify({ message: 'Orbital velocity of Mars xyz', language: 'en' })
       });
       assert.equal(rNet.status, 504);
       const jNet = await rNet.json();
@@ -1063,15 +1237,18 @@ test('Guest /api/chat/ask multi-turn endpoint, hardened location reverse/search,
     '/chatbot',
     '/market'
   ]) {
-    assert.ok(homeHtml.includes(`href="${featureHref}"`), `Expected homepage feature link ${featureHref}`);
+    assert.ok(homeHtml.includes(`href="#${featureHref}"`), `Expected homepage hash link #${featureHref}`);
+    assert.ok(homeHtml.includes(`data-route="${featureHref}"`), `Expected homepage data-route ${featureHref}`);
   }
   assert.equal(homeHtml.includes('href="/account"'), false, 'Homepage must not include a Farmer Account card');
+  assert.equal(homeHtml.includes('href="#/account"'), false, 'Homepage must not include a Farmer Account hash card');
   assert.equal(homeHtml.includes('dashboard-grid'), false, 'Homepage must not render dashboard-grid');
   assert.equal(homeHtml.includes('dash-weather-summary'), false, 'Homepage must not render weather dashboard cards');
   assert.equal(homeHtml.includes('home-farmer-greeting'), false, 'Homepage must not include home-farmer-greeting');
   assert.ok(indexHtml.includes('id="page-crop-guide"'), 'Dedicated Growing Guide page must exist');
+  assert.ok(indexHtml.includes('id="auth-static-notice"'), 'Account page must include static-host unavailable notice');
 
-  // 2. Verify /api/chat/ask without key returns honest 503 MISSING_API_KEY
+  // 2. Verify /api/chat/ask without key falls back to Layer 2 offline knowledge for farming questions and fails honestly for off-topic queries
   {
     const { tmpDir, config } = makeTempStoreConfig({ geminiApiKey: '', geminiModel: 'gemini-4-hydrogen' });
     const { app } = createApp({ config });
@@ -1083,14 +1260,30 @@ test('Guest /api/chat/ask multi-turn endpoint, hardened location reverse/search,
       });
       assert.equal(bad.status, 400);
 
+      // Supported farming question falls back cleanly with source label
+      const offlineFarm = await fetch(`${base}/api/chat/ask`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'How to improve soil fertility?', language: 'en' })
+      });
+      assert.equal(offlineFarm.status, 200);
+      const offlineJson = await offlineFarm.json();
+      assert.equal(offlineJson.ok, true);
+      assert.equal(offlineJson.fallbackUsed, true);
+      assert.equal(offlineJson.fallbackReason, 'MISSING_API_KEY');
+      assert.equal(offlineJson.assistantMessage.source, 'agroguide_knowledge_offline');
+      assert.equal(offlineJson.assistantMessage.sourceLabel, 'AgroGuide Farming Knowledge – Offline Answer');
+
+      // Off-topic question cannot fall back cleanly -> 503 MISSING_API_KEY
       const noKey = await fetch(`${base}/api/chat/ask`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: 'Best ragi fertilizer?', language: 'en' })
+        body: JSON.stringify({ message: 'What is the orbital velocity of Mars?', language: 'en' })
       });
       assert.equal(noKey.status, 503);
       const j = await noKey.json();
       assert.equal(j.errorCode, 'MISSING_API_KEY');
+      assert.equal(j.offlineMatched, false);
     }, tmpDir);
   }
 
@@ -1230,7 +1423,7 @@ test('Gemini 429 QuotaFailure/RetryInfo diagnostics, history trimming, and redes
     const r429 = await fetch(`${base}/api/chat/ask`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: 'Best ragi variety?', language: 'en' })
+      body: JSON.stringify({ message: 'Orbital velocity of Mars xyz?', language: 'en' })
     });
     assert.equal(r429.status, 429);
     assert.equal(r429.headers.get('retry-after'), '27');
@@ -1240,6 +1433,18 @@ test('Gemini 429 QuotaFailure/RetryInfo diagnostics, history trimming, and redes
     assert.equal(j429.quotaReason, 'requests_per_day');
     assert.ok(j429.quotaIds.includes('GenerateRequestsPerDayPerProjectPerModel-FreeTier'));
     assert.equal(capturedPayloads.length, 1, '429 must not auto-retry on server');
+
+    // Supported farming query during Gemini 429 seamlessly falls back to Layer 2 offline KB
+    const rFallback429 = await fetch(`${base}/api/chat/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'How can drip irrigation save water?', language: 'en' })
+    });
+    assert.equal(rFallback429.status, 200);
+    const jFallback = await rFallback429.json();
+    assert.equal(jFallback.fallbackUsed, true);
+    assert.equal(jFallback.fallbackReason, 'QUOTA_EXCEEDED');
+    assert.equal(jFallback.assistantMessage.source, 'agroguide_knowledge_offline');
 
     mode = 'ok';
     const longHistory = Array.from({ length: 16 }, (_, idx) => ({
@@ -1257,6 +1462,321 @@ test('Gemini 429 QuotaFailure/RetryInfo diagnostics, history trimming, and redes
   }, tmpDir);
 });
 
+test('Layer 2 Offline Farming Knowledge Base covers all 5 topic areas (EN/KN/HI), enforces non-hallucination safety boundaries, and blocks direct HTTP exposure', async () => {
+  const { searchFarmingKnowledge, loadFarmingKnowledge } = await import('../knowledge_base.js');
+  const kb = loadFarmingKnowledge();
+  assert.ok(Array.isArray(kb.topics) && kb.topics.length >= 18);
 
+  const checks = [
+    ['en', 'Which crops suit red soil with medium rainfall?', 'crop_selection_by_soil'],
+    ['en', 'How should I prepare my land before sowing?', 'land_preparation'],
+    ['en', 'How can drip irrigation save water?', 'irrigation_management'],
+    ['en', 'How to spot caterpillars and pest attack?', 'pest_attack_signs'],
+    ['en', 'How to store grain safely without weevils?', 'grain_produce_storage'],
+    ['en', 'How to improve soil fertility?', 'organic_composting_farming'],
+    ['kn', 'ನನ್ನ ಮಣ್ಣಿಗೆ ಯಾವ ಬೆಳೆ ಸೂಕ್ತ?', 'crop_selection_by_soil'],
+    ['hi', 'अनाज का सुरक्षित भंडारण कैसे करें?', 'grain_produce_storage']
+  ];
+  for (const [lang, msg, expectedId] of checks) {
+    const res = searchFarmingKnowledge({ message: msg, language: lang });
+    assert.equal(res.matched, true, `Expected match for ${msg}`);
+    assert.equal(res.topicId, expectedId);
+    assert.equal(res.source, 'agroguide_knowledge_offline');
+    assert.equal(res.sourceLabel, 'AgroGuide Farming Knowledge – Offline Answer');
+  }
 
+  // Safety non-hallucination refusals
+  const weatherRefusal = searchFarmingKnowledge({ message: 'Will it rain today in Mandya?', language: 'en' });
+  assert.equal(weatherRefusal.matched, true);
+  assert.equal(weatherRefusal.isSafetyRefusal, true);
+  assert.equal(weatherRefusal.topicId, 'safety_live_weather_forecast');
 
+  const priceRefusal = searchFarmingKnowledge({ message: 'What is the mandi price of Ragi today?', language: 'en' });
+  assert.equal(priceRefusal.matched, true);
+  assert.equal(priceRefusal.isSafetyRefusal, true);
+  assert.equal(priceRefusal.topicId, 'safety_live_mandi_price');
+
+  const chemRefusal = searchFarmingKnowledge({ message: 'Which chemical pesticide dosage ml per liter for leaf blight?', language: 'kn' });
+  assert.equal(chemRefusal.matched, true);
+  assert.equal(chemRefusal.isSafetyRefusal, true);
+  assert.equal(chemRefusal.topicId, 'safety_chemical_dosage');
+
+  // Unmatched non-farming query does NOT fabricate an answer
+  const unmatched = searchFarmingKnowledge({ message: 'Who won the world cup in 2011?', language: 'en' });
+  assert.equal(unmatched.matched, false);
+
+  // Backend blocks HTTP access to server-side knowledge_base.js and data/farming_knowledge.json
+  const { tmpDir, config } = makeTempStoreConfig();
+  const { app } = createApp({ config });
+  await withServer(app, async (base) => {
+    const rKbMod = await fetch(`${base}/knowledge_base.js`);
+    assert.ok(rKbMod.status === 403 || rKbMod.status === 404, `Expected 403/404 for /knowledge_base.js, got ${rKbMod.status}`);
+    const rKbData = await fetch(`${base}/data/farming_knowledge.json`);
+    assert.ok(rKbData.status === 403 || rKbData.status === 404, `Expected 403/404 for /data/farming_knowledge.json, got ${rKbData.status}`);
+  }, tmpDir);
+});
+
+test('GitHub Pages (/AgroGuide/) compatibility: base-aware assets, SW lifecycle/cache cleanup, 404 redirect, hash routing, and static HTTP mount', async () => {
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const styleCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  const scriptJs = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
+  const swJs = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  const notFoundHtml = fs.readFileSync(path.join(ROOT, '404.html'), 'utf8');
+
+  // 1. No root-relative static asset, data, SW, or route hrefs across all frontend files
+  assert.ok(indexHtml.includes('href="./style.css"'));
+  assert.ok(indexHtml.includes('src="./translations.js"'));
+  assert.ok(indexHtml.includes('src="./script.js"'));
+  assert.equal(/href="\/(?!\/)/.test(indexHtml), false, 'index.html must not contain root-relative href="/..."');
+  assert.equal(/src="\/(?!\/)/.test(indexHtml), false, 'index.html must not contain root-relative src="/..."');
+  assert.ok(styleCss.includes("url('./assets/landscape.jpg')"));
+  assert.equal(styleCss.includes("url('/assets/"), false, 'style.css must not use root-relative /assets/');
+  assert.equal(/fetch\(\s*['"`]\/(data|api\/locations\/search)/.test(scriptJs), false, 'script.js must not use root-relative static or search fetches');
+  assert.equal(scriptJs.includes("register('/sw.js')"), false, 'script.js must not register root-relative /sw.js');
+  assert.ok(notFoundHtml.includes('window.location.replace'), '404.html fallback redirect must exist');
+
+  for (const modName of [
+    'market_intel.js',
+    'soil_interpreter.js',
+    'cultivation_advisor.js',
+    'harvest_market_advisor.js',
+    'voice_assistant.js',
+    'translations.js'
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, modName), 'utf8');
+    assert.equal(/fetch\(\s*['"`]\//.test(src), false, `${modName} must not contain root-relative fetch`);
+    assert.equal(/from\s+['"]\//.test(src), false, `${modName} must not contain root-relative import`);
+  }
+
+  // 2. Service worker resolves every asset under /AgroGuide/, removes obsolete caches, and handles fetch/offline fallback
+  const vm = await import('node:vm');
+  const swListeners = {};
+  const cacheStore = new Map([
+    ['agroguide-v11', new Map([['/index.html', { ok: true }]])],
+    ['agroguide-v12', new Map([['/AgroGuide/index.html', { ok: true }]])]
+  ]);
+  let skipWaitingCalled = false;
+  let clientsClaimCalled = false;
+  const swSandbox = {
+    URL,
+    Request: class MockRequest {
+      constructor(url, init = {}) {
+        this.url = url;
+        this.cache = init.cache || 'default';
+      }
+    },
+    Response: { error: () => ({ ok: false, status: 0, type: 'error' }) },
+    fetch: async (req) => {
+      const urlStr = typeof req === 'string' ? req : req.url;
+      if (urlStr.includes('offline-fail')) throw new Error('Offline');
+      return {
+        ok: true,
+        status: 200,
+        body: `fetched:${urlStr}`,
+        clone() {
+          return { ...this };
+        }
+      };
+    },
+    self: {
+      location: {
+        href: 'https://sahanakrishna1530-alt.github.io/AgroGuide/sw.js',
+        origin: 'https://sahanakrishna1530-alt.github.io'
+      },
+      addEventListener: (evt, fn) => {
+        swListeners[evt] = fn;
+      },
+      skipWaiting: () => {
+        skipWaitingCalled = true;
+        return Promise.resolve();
+      },
+      clients: {
+        claim: () => {
+          clientsClaimCalled = true;
+          return Promise.resolve();
+        }
+      }
+    },
+    caches: {
+      keys: async () => Array.from(cacheStore.keys()),
+      delete: async (key) => cacheStore.delete(key),
+      open: async (name) => {
+        if (!cacheStore.has(name)) cacheStore.set(name, new Map());
+        const bucket = cacheStore.get(name);
+        return {
+          put: async (k, v) => bucket.set(typeof k === 'string' ? k : k.url, v),
+          addAll: async (list) => {
+            list.forEach((k) => bucket.set(k, { ok: true }));
+          }
+        };
+      },
+      match: async (k) => {
+        const keyStr = typeof k === 'string' ? k : k.url;
+        for (const bucket of cacheStore.values()) {
+          if (bucket.has(keyStr)) return bucket.get(keyStr);
+        }
+        return undefined;
+      }
+    }
+  };
+  vm.runInNewContext(
+    `${swJs}\nthis.__assets = STATIC_ASSETS;\nthis.__indexKey = INDEX_CACHE_KEY;\nthis.__cacheName = CACHE_NAME;`,
+    swSandbox
+  );
+  assert.equal(swSandbox.__indexKey, '/AgroGuide/index.html');
+  assert.ok(swSandbox.__assets.includes('/AgroGuide/style.css'));
+  assert.ok(swSandbox.__assets.includes('/AgroGuide/data/crops.json'));
+  assert.ok(swSandbox.__assets.includes('/AgroGuide/assets/landscape.jpg'));
+  assert.ok(swSandbox.__assets.every((p) => p.startsWith('/AgroGuide/')), 'All SW assets must stay inside /AgroGuide/');
+
+  // Run install + activate and verify obsolete caches are removed
+  let installPromise = Promise.resolve();
+  swListeners.install({
+    waitUntil: (p) => {
+      installPromise = p;
+    }
+  });
+  await installPromise;
+  assert.equal(skipWaitingCalled, true);
+  assert.ok(cacheStore.get(swSandbox.__cacheName).has('/AgroGuide/index.html'));
+  assert.ok(cacheStore.get(swSandbox.__cacheName).has('/AgroGuide/data/crops.json'));
+
+  let activatePromise = Promise.resolve();
+  swListeners.activate({
+    waitUntil: (p) => {
+      activatePromise = p;
+    }
+  });
+  await activatePromise;
+  assert.equal(clientsClaimCalled, true);
+  assert.equal(cacheStore.has('agroguide-v11'), false, 'Old agroguide-v11 cache must be deleted');
+  assert.equal(cacheStore.has('agroguide-v12'), false, 'Old agroguide-v12 cache must be deleted');
+  assert.equal(cacheStore.has(swSandbox.__cacheName), true);
+
+  // Verify SW ignores /AgroGuide/api/*, /AgroGuide/sw.js, and serves cached index.html offline on navigate
+  let interceptedApi = false;
+  swListeners.fetch({
+    request: { method: 'GET', url: 'https://sahanakrishna1530-alt.github.io/AgroGuide/api/health', mode: 'cors' },
+    respondWith: () => {
+      interceptedApi = true;
+    }
+  });
+  assert.equal(interceptedApi, false, 'SW must not intercept /AgroGuide/api/*');
+
+  let interceptedSw = false;
+  swListeners.fetch({
+    request: { method: 'GET', url: 'https://sahanakrishna1530-alt.github.io/AgroGuide/sw.js', mode: 'same-origin' },
+    respondWith: () => {
+      interceptedSw = true;
+    }
+  });
+  assert.equal(interceptedSw, false, 'SW must not intercept /AgroGuide/sw.js');
+
+  let navResponsePromise = null;
+  swListeners.fetch({
+    request: {
+      method: 'GET',
+      url: 'https://sahanakrishna1530-alt.github.io/AgroGuide/?offline-fail=1',
+      mode: 'navigate'
+    },
+    respondWith: (p) => {
+      navResponsePromise = p;
+    }
+  });
+  const navOfflineRes = await navResponsePromise;
+  assert.ok(navOfflineRes && navOfflineRes.ok, 'Offline navigate under /AgroGuide/ must return cached index.html');
+
+  // 3. 404.html fallback redirect scenarios under /AgroGuide/
+  const scriptBlockMatch = notFoundHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptBlockMatch, 'Expected inline redirect script in 404.html');
+  const run404Redirect = (pathname, search = '') => {
+    let redirectedTo = '';
+    const ctx = {
+      window: {
+        location: {
+          hostname: 'sahanakrishna1530-alt.github.io',
+          pathname,
+          search,
+          replace: (target) => {
+            redirectedTo = target;
+          }
+        }
+      }
+    };
+    vm.runInNewContext(scriptBlockMatch[1], ctx);
+    return redirectedTo;
+  };
+  assert.equal(run404Redirect('/AgroGuide/find-crop'), '/AgroGuide/#/find-crop');
+  assert.equal(run404Redirect('/AgroGuide/crop-guide/', '?crop=ragi'), '/AgroGuide/#/crop-guide?crop=ragi');
+  assert.equal(run404Redirect('/AgroGuide/unknown/nested/path'), '/AgroGuide/#/');
+
+  // 4. All ES modules import cleanly + Hash router + base prefix normalization + crop scoring
+  const importedModules = await Promise.all([
+    import('../script.js'),
+    import('../market_intel.js'),
+    import('../soil_interpreter.js'),
+    import('../cultivation_advisor.js'),
+    import('../harvest_market_advisor.js'),
+    import('../voice_assistant.js')
+  ]);
+  const clientMod = importedModules[0];
+  assert.equal(clientMod.normalizeRoutePath('/find-crop'), '/find-crop');
+  assert.equal(clientMod.normalizeRoutePath('/index.html'), '/');
+
+  // Simulate browser window mounted at https://sahanakrishna1530-alt.github.io/AgroGuide/#/crop-guide?crop=ragi
+  globalThis.window = {
+    location: {
+      protocol: 'https:',
+      hostname: 'sahanakrishna1530-alt.github.io',
+      pathname: '/AgroGuide/',
+      search: '',
+      hash: '#/crop-guide?crop=ragi'
+    }
+  };
+  try {
+    const parsed = clientMod.parseLocationRoute();
+    assert.equal(parsed.pathname, '/crop-guide');
+    assert.equal(parsed.search, '?crop=ragi');
+  } finally {
+    delete globalThis.window;
+  }
+
+  // 5. Serve static project files strictly under /AgroGuide/ (simulating GitHub Pages with zero /api/* backend)
+  const { default: express } = await import('express');
+  const staticApp = express();
+  staticApp.use('/AgroGuide', express.static(ROOT));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agroguide-ghpages-'));
+  await withServer(staticApp, async (base) => {
+    const requiredSubdirAssets = [
+      '/AgroGuide/',
+      '/AgroGuide/index.html',
+      '/AgroGuide/404.html',
+      '/AgroGuide/style.css',
+      '/AgroGuide/translations.js',
+      '/AgroGuide/script.js',
+      '/AgroGuide/market_intel.js',
+      '/AgroGuide/soil_interpreter.js',
+      '/AgroGuide/cultivation_advisor.js',
+      '/AgroGuide/harvest_market_advisor.js',
+      '/AgroGuide/voice_assistant.js',
+      '/AgroGuide/sw.js',
+      '/AgroGuide/assets/landscape.jpg',
+      '/AgroGuide/data/crops.json',
+      '/AgroGuide/data/districts.json',
+      '/AgroGuide/data/locations.json',
+      '/AgroGuide/data/market_config.json',
+      '/AgroGuide/data/calendar.json',
+      '/AgroGuide/data/irrigation.json',
+      '/AgroGuide/data/diseases.json',
+      '/AgroGuide/data/schemes.json'
+    ];
+    for (const assetPath of requiredSubdirAssets) {
+      const r = await fetch(`${base}${assetPath}`);
+      assert.equal(r.status, 200, `GitHub Pages asset ${assetPath} failed with ${r.status}`);
+      if (assetPath.endsWith('.json')) {
+        const parsed = await r.json();
+        assert.equal(typeof parsed, 'object', `${assetPath} did not return valid JSON`);
+      }
+    }
+  }, tmpDir);
+});

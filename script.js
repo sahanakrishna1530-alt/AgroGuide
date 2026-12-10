@@ -47,9 +47,34 @@ const ASSUMPTIONS_STORAGE_KEY = 'agroguide_crop_assumptions_v1';
 const DATA_CACHE_PREFIX = 'agroguide_data_';
 const WEATHER_CACHE_KEY = 'agroguide_weather_cache_v1';
 const MARKET_CACHE_KEY = 'agroguide_market_cache_v1';
-const SESSION_TOKEN_KEY = 'agroguide_session_token';
 const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const OPEN_METEO_GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
+const NOMINATIM_REVERSE_URL = 'https://nominatim.openstreetmap.org/reverse';
+const APP_BASE_URL = new URL('./', import.meta.url);
+
+function resolveAppUrl(relativePath) {
+  const cleaned = String(relativePath || '').replace(/^\/+/, '');
+  return new URL(cleaned, APP_BASE_URL).toString();
+}
+
+function getAppBasePath() {
+  return APP_BASE_URL.pathname || '/';
+}
+
+function isGitHubPagesHost() {
+  if (typeof window === 'undefined' || !window.location) return false;
+  if (window.location.protocol === 'file:') return true;
+  const host = String(window.location.hostname || '').toLowerCase();
+  return host === 'github.io' || host.endsWith('.github.io');
+}
+
+function resolveApiUrl(apiPath) {
+  const cleaned = String(apiPath || '').replace(/^\/+/, '');
+  if (typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) {
+    return new URL(cleaned, APP_BASE_URL).toString();
+  }
+  return `/${cleaned}`;
+}
 
 let VERIFIED_DISTRICTS = {};
 let LOCATION_HIERARCHY = null;
@@ -141,22 +166,14 @@ function writeStorageJSON(key, value) {
   }
 }
 
+let inMemorySessionToken = '';
+
 function getSessionToken() {
-  try {
-    return window.sessionStorage.getItem(SESSION_TOKEN_KEY) || '';
-  } catch (_) {
-    return '';
-  }
+  return inMemorySessionToken || '';
 }
 
 function setSessionToken(token) {
-  try {
-    if (token) {
-      window.sessionStorage.setItem(SESSION_TOKEN_KEY, token);
-    } else {
-      window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
-    }
-  } catch (_) {}
+  inMemorySessionToken = token ? String(token) : '';
 }
 
 async function apiFetch(url, options = {}) {
@@ -165,7 +182,10 @@ async function apiFetch(url, options = {}) {
   if (token && !headers.Authorization) {
     headers.Authorization = `Bearer ${token}`;
   }
-  return fetch(url, {
+  const targetUrl = String(url || '').startsWith('api/') || String(url || '').startsWith('/api/')
+    ? resolveApiUrl(url)
+    : url;
+  return fetch(targetUrl, {
     credentials: 'same-origin',
     ...options,
     headers
@@ -228,7 +248,7 @@ const sourceRegistry = {
 async function loadCropsData() {
   const cacheKey = `${DATA_CACHE_PREFIX}crops_v2`;
   try {
-    const response = await fetch('/data/crops.json', { cache: 'no-cache' });
+    const response = await fetch(resolveAppUrl('data/crops.json'), { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     const retrievedAt = new Date().toLocaleString('en-IN', {
@@ -271,7 +291,7 @@ async function loadCropsData() {
 async function loadDistrictsData() {
   const cacheKey = `${DATA_CACHE_PREFIX}districts_v1`;
   try {
-    const response = await fetch('/data/districts.json', { cache: 'no-cache' });
+    const response = await fetch(resolveAppUrl('data/districts.json'), { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     writeStorageJSON(cacheKey, payload);
@@ -289,7 +309,7 @@ async function loadDistrictsData() {
 async function loadMarketConfig() {
   const cacheKey = `${DATA_CACHE_PREFIX}market_config_v1`;
   try {
-    const response = await fetch('/data/market_config.json', { cache: 'no-cache' });
+    const response = await fetch(resolveAppUrl('data/market_config.json'), { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     writeStorageJSON(cacheKey, payload);
@@ -307,7 +327,7 @@ async function loadMarketConfig() {
 async function loadCalendarData() {
   const cacheKey = `${DATA_CACHE_PREFIX}calendar_v1`;
   try {
-    const response = await fetch('/data/calendar.json', { cache: 'no-cache' });
+    const response = await fetch(resolveAppUrl('data/calendar.json'), { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     writeStorageJSON(cacheKey, payload);
@@ -321,7 +341,7 @@ async function loadCalendarData() {
 async function loadIrrigationData() {
   const cacheKey = `${DATA_CACHE_PREFIX}irrigation_v1`;
   try {
-    const response = await fetch('/data/irrigation.json', { cache: 'no-cache' });
+    const response = await fetch(resolveAppUrl('data/irrigation.json'), { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     writeStorageJSON(cacheKey, payload);
@@ -335,7 +355,7 @@ async function loadIrrigationData() {
 async function loadDiseasesData() {
   const cacheKey = `${DATA_CACHE_PREFIX}diseases_v1`;
   try {
-    const response = await fetch('/data/diseases.json', { cache: 'no-cache' });
+    const response = await fetch(resolveAppUrl('data/diseases.json'), { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     writeStorageJSON(cacheKey, payload);
@@ -349,7 +369,7 @@ async function loadDiseasesData() {
 async function loadSchemesData() {
   const cacheKey = `${DATA_CACHE_PREFIX}schemes_v1`;
   try {
-    const response = await fetch('/data/schemes.json', { cache: 'no-cache' });
+    const response = await fetch(resolveAppUrl('data/schemes.json'), { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     writeStorageJSON(cacheKey, payload);
@@ -516,10 +536,15 @@ const appState = {
   marketUpdatedAt: '',
   weatherForecast: null,
   weatherMode: 'unavailable', // 'live' | 'cached' | 'unavailable'
+  backendChecked: false,
+  backendAvailable: !isGitHubPagesHost(),
+  isStaticHost: isGitHubPagesHost(),
+  backendHealth: null,
   authFarmer: null,
   chat: {
     statusLoaded: false,
     geminiConfigured: false,
+    offlineKnowledgeAvailable: true,
     conversations: [],
     activeConvId: null,
     messages: [],
@@ -531,14 +556,18 @@ const appState = {
   },
   mandiBoard: {
     commodity: 'Ragi',
+    state: 'Karnataka',
     district: 'Mandya',
     market: '',
+    date: '',
+    cedaGeographies: null,
     records: [],
     historyRecords: [],
     dailyStatus: 'unavailable',
     historyStatus: 'unavailable',
     reportingDate: '',
     isDelayed: false,
+    staticUnavailable: false,
     message: '',
     historyMessage: '',
     loading: false,
@@ -920,19 +949,24 @@ function renderBeforeCultivationSummaries() {
    ========================================================================== */
 async function loadLocationHierarchy() {
   const cacheKey = `${DATA_CACHE_PREFIX}locations_v1`;
-  try {
-    const resp = await fetch('/api/locations/hierarchy', { cache: 'no-cache' });
-    if (resp.ok) {
-      const payload = await resp.json();
-      if (payload && Array.isArray(payload.states)) {
-        LOCATION_HIERARCHY = payload;
-        writeStorageJSON(cacheKey, payload);
-        return;
+  if (appState.backendAvailable) {
+    try {
+      const resp = await fetch(resolveApiUrl('/api/locations/hierarchy'), { cache: 'no-cache' });
+      if (resp.ok) {
+        const ct = resp.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          const payload = await resp.json();
+          if (payload && Array.isArray(payload.states)) {
+            LOCATION_HIERARCHY = payload;
+            writeStorageJSON(cacheKey, payload);
+            return;
+          }
+        }
       }
-    }
-  } catch (_) {}
+    } catch (_) {}
+  }
   try {
-    const resp = await fetch('/data/locations.json', { cache: 'no-cache' });
+    const resp = await fetch(resolveAppUrl('data/locations.json'), { cache: 'no-cache' });
     if (resp.ok) {
       const payload = await resp.json();
       if (payload && Array.isArray(payload.states)) {
@@ -1421,7 +1455,7 @@ async function resolveCustomVillage(query, options = {}) {
         const sp = new URLSearchParams({ q: trimmed });
         if (stateDisplay && appState.state !== 'other') sp.set('state', stateDisplay);
         if (districtHint) sp.set('district', districtHint);
-        const sResp = await fetch(`/api/locations/search?${sp.toString()}`, {
+        const sResp = await fetch(resolveApiUrl(`/api/locations/search?${sp.toString()}`), {
           cache: 'no-cache'
         });
         if (sResp.ok) {
@@ -1549,10 +1583,56 @@ function getCropAssumption(cropId, cropObj) {
 
 function getMarketApiBase() {
   if (typeof window === 'undefined' || !window.location) return null;
+  if (appState.backendChecked && !appState.backendAvailable) return null;
+  if (isGitHubPagesHost()) return null;
   if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
-    return '';
+    const basePath = getAppBasePath().replace(/\/+$/, '');
+    return basePath;
   }
   return null;
+}
+
+async function detectRuntimeBackend() {
+  if (typeof window === 'undefined' || !window.location) {
+    appState.backendChecked = true;
+    appState.backendAvailable = false;
+    appState.isStaticHost = true;
+    appState.backendHealth = null;
+    return false;
+  }
+  if (isGitHubPagesHost() || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    appState.backendChecked = true;
+    appState.backendAvailable = false;
+    appState.isStaticHost = isGitHubPagesHost();
+    appState.backendHealth = null;
+    return false;
+  }
+
+  let health = null;
+  try {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const tid = ctrl ? window.setTimeout(() => ctrl.abort(), 2500) : null;
+    const resp = await fetch(resolveApiUrl('/api/health'), {
+      cache: 'no-cache',
+      signal: ctrl ? ctrl.signal : undefined
+    });
+    if (tid) window.clearTimeout(tid);
+    const ct = (resp.headers && resp.headers.get && resp.headers.get('content-type')) || '';
+    if (resp.ok && ct.toLowerCase().includes('application/json')) {
+      const parsed = await resp.json().catch(() => null);
+      if (parsed && typeof parsed === 'object' && ('ok' in parsed || 'providers' in parsed)) {
+        health = parsed;
+      }
+    }
+  } catch (_) {
+    health = null;
+  }
+
+  appState.backendChecked = true;
+  appState.backendHealth = health;
+  appState.backendAvailable = Boolean(health);
+  appState.isStaticHost = !health;
+  return appState.backendAvailable;
 }
 
 async function fetchMarketIntelForCrops(cropIds = []) {
@@ -1566,7 +1646,7 @@ async function fetchMarketIntelForCrops(cropIds = []) {
 
   const localCache = readStorageJSON(MARKET_CACHE_KEY, null);
 
-  if (apiBase === null || typeof navigator !== 'undefined' && !navigator.onLine) {
+  if (apiBase === null || (typeof navigator !== 'undefined' && !navigator.onLine)) {
     applyMarketFallbackCache(localCache);
     renderMarketNotice();
     updateSourceChips();
@@ -1575,18 +1655,23 @@ async function fetchMarketIntelForCrops(cropIds = []) {
     return;
   }
 
-  let health = null;
-  try {
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const tid = ctrl ? window.setTimeout(() => ctrl.abort(), 3000) : null;
-    const healthResp = await fetch(`${apiBase}/api/health`, {
-      cache: 'no-cache',
-      signal: ctrl ? ctrl.signal : undefined
-    });
-    if (tid) window.clearTimeout(tid);
-    if (healthResp.ok) health = await healthResp.json();
-  } catch (_) {
-    health = null;
+  let health = appState.backendHealth;
+  if (!health) {
+    try {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const tid = ctrl ? window.setTimeout(() => ctrl.abort(), 3000) : null;
+      const healthResp = await fetch(`${apiBase}/api/health`, {
+        cache: 'no-cache',
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      if (tid) window.clearTimeout(tid);
+      const ct = (healthResp.headers && healthResp.headers.get && healthResp.headers.get('content-type')) || '';
+      if (healthResp.ok && ct.toLowerCase().includes('application/json')) {
+        health = await healthResp.json();
+      }
+    } catch (_) {
+      health = null;
+    }
   }
 
   if (!health) {
@@ -1795,7 +1880,9 @@ function renderMarketNotice() {
   if (!el || !t) return;
 
   if (appState.marketMode === 'unavailable') {
-    el.textContent = t.market_unavailable_notice;
+    el.textContent = appState.isStaticHost
+      ? t.static_host_market_notice || t.market_unavailable_notice
+      : t.market_unavailable_notice;
     el.hidden = false;
   } else if (appState.marketMode === 'delayed') {
     el.textContent = formatTemplate(t.mandi_delayed_banner, {
@@ -3200,7 +3287,32 @@ function initOfflineSupport() {
   syncOnlineState();
 
   if ('serviceWorker' in navigator && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    const swScriptUrl = resolveAppUrl('sw.js');
+    const swScope = getAppBasePath();
+    navigator.serviceWorker
+      .register(swScriptUrl, { scope: swScope, updateViaCache: 'none' })
+      .then((reg) => {
+        if (reg && typeof reg.update === 'function') {
+          reg.update().catch(() => {});
+        }
+        if (typeof navigator.serviceWorker.getRegistrations === 'function') {
+          navigator.serviceWorker
+            .getRegistrations()
+            .then((regs) => {
+              regs.forEach((other) => {
+                try {
+                  const activeUrl = (other.active && other.active.scriptURL) || '';
+                  const otherScopePath = new URL(other.scope).pathname;
+                  if (other !== reg && activeUrl.startsWith(APP_BASE_URL.href) && otherScopePath.startsWith(swScope)) {
+                    other.unregister().catch(() => {});
+                  }
+                } catch (_) {}
+              });
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
   }
 }
 
@@ -3274,7 +3386,7 @@ function syncFormControlsFromState() {
 }
 
 /* ==========================================================================
-   9B-1. DEDICATED SPA PAGE ROUTER (HISTORY API)
+   9B-1. DEDICATED SPA PAGE ROUTER (HASH FOR GITHUB PAGES + HISTORY API)
    ========================================================================== */
 const PAGE_ROUTES = {
   '/': 'home',
@@ -3296,8 +3408,20 @@ const ROUTE_BY_PAGE = Object.fromEntries(
   Object.entries(PAGE_ROUTES).map(([route, page]) => [page, route])
 );
 
+function stripBasePrefix(rawPath) {
+  let pathOnly = String(rawPath || '/').split('?')[0].split('#')[0];
+  const basePrefix = getAppBasePath().replace(/\/+$/, '');
+  if (basePrefix && pathOnly.startsWith(basePrefix)) {
+    pathOnly = pathOnly.slice(basePrefix.length) || '/';
+  }
+  if (pathOnly === '/index.html' || pathOnly === 'index.html') {
+    return '/';
+  }
+  return pathOnly.startsWith('/') ? pathOnly : `/${pathOnly}`;
+}
+
 function normalizeRoutePath(pathname) {
-  const pathOnly = String(pathname || '/').split('?')[0].split('#')[0];
+  const pathOnly = stripBasePrefix(pathname);
   const cleaned = pathOnly.replace(/\/+$/, '') || '/';
   return PAGE_ROUTES[cleaned] ? cleaned : '/';
 }
@@ -3306,9 +3430,40 @@ function getRoutePage(pathname) {
   return PAGE_ROUTES[normalizeRoutePath(pathname)] || 'home';
 }
 
+function shouldUseHashRouting() {
+  if (typeof window === 'undefined' || !window.location) return false;
+  if (appState.isStaticHost || isGitHubPagesHost()) return true;
+  if (getAppBasePath() !== '/') return true;
+  if (String(window.location.hash || '').startsWith('#/')) return true;
+  return false;
+}
+
+function parseLocationRoute() {
+  if (typeof window === 'undefined' || !window.location) {
+    return { pathname: '/', search: '' };
+  }
+  const rawHash = String(window.location.hash || '');
+  if (rawHash.startsWith('#/')) {
+    const hashBody = rawHash.slice(1);
+    const qIdx = hashBody.indexOf('?');
+    const hashPath = qIdx >= 0 ? hashBody.slice(0, qIdx) : hashBody;
+    const hashSearch = qIdx >= 0 ? hashBody.slice(qIdx) : '';
+    return {
+      pathname: normalizeRoutePath(hashPath),
+      search: hashSearch
+    };
+  }
+  return {
+    pathname: normalizeRoutePath(window.location.pathname || '/'),
+    search: window.location.search || ''
+  };
+}
+
 function getQueryCropId(searchStr) {
   try {
-    const sp = new URLSearchParams(searchStr || (typeof window !== 'undefined' ? window.location.search : ''));
+    const resolvedSearch =
+      searchStr !== undefined ? searchStr : parseLocationRoute().search;
+    const sp = new URLSearchParams(resolvedSearch || '');
     const c = sp.get('crop');
     return c && CROPS.some((x) => x.id === c) ? c : null;
   } catch (_) {
@@ -3351,7 +3506,9 @@ function renderRouteView(pageKey, routeOptions = {}) {
     renderCropGuidePage(targetCrop);
   } else if (safePage === 'chatbot') {
     syncChatbotUI();
-    loadChatStatus();
+    if (!appState.chat.statusLoaded) {
+      loadChatStatus();
+    }
   } else if (safePage === 'location-weather') {
     populateLocationDropdowns();
     renderWeatherUI();
@@ -3376,11 +3533,26 @@ function navigateTo(pathname, options = {}) {
     normalized === '/crop-guide' && cropId ? `${normalized}?crop=${encodeURIComponent(cropId)}` : normalized;
 
   if (typeof window !== 'undefined' && window.history) {
-    const currFull = `${normalizeRoutePath(window.location.pathname)}${window.location.search || ''}`;
-    if (currFull !== targetUrl) {
-      const fn = replace ? 'replaceState' : 'pushState';
-      window.history[fn]({ pageKey, cropId }, '', targetUrl);
+    if (shouldUseHashRouting()) {
+      const targetHash = `#${targetUrl}`;
+      const currRoute = parseLocationRoute();
+      const currFull = `${currRoute.pathname}${currRoute.search || ''}`;
+      if (window.location.hash !== targetHash || currFull !== targetUrl) {
+        const fn = replace ? 'replaceState' : 'pushState';
+        window.history[fn]({ pageKey, cropId }, '', targetHash);
+      }
+    } else {
+      const currFull = `${normalizeRoutePath(window.location.pathname)}${window.location.search || ''}`;
+      if (currFull !== targetUrl) {
+        const fn = replace ? 'replaceState' : 'pushState';
+        window.history[fn]({ pageKey, cropId }, '', targetUrl);
+      }
     }
+  }
+
+  const wasOnAccount = currentPageKey === 'account';
+  if (pageKey === 'account' && !wasOnAccount && typeof authSubviewResetFn === 'function') {
+    authSubviewResetFn();
   }
 
   renderRouteView(pageKey, { cropId });
@@ -3400,12 +3572,15 @@ function initRouter() {
   });
 
   if (typeof window !== 'undefined') {
-    window.addEventListener('popstate', (event) => {
+    const handleLocationSync = (event) => {
       const st = event && event.state ? event.state : {};
-      const pageKey = getRoutePage(window.location.pathname);
-      const cropId = st.cropId || getQueryCropId(window.location.search);
+      const parsed = parseLocationRoute();
+      const pageKey = getRoutePage(parsed.pathname);
+      const cropId = st.cropId || getQueryCropId(parsed.search);
       renderRouteView(pageKey, { cropId });
-    });
+    };
+    window.addEventListener('popstate', handleLocationSync);
+    window.addEventListener('hashchange', handleLocationSync);
   }
 }
 
@@ -3448,14 +3623,22 @@ function applyAuthenticatedFarmerProfile(farmer) {
 }
 
 async function hydrateAuthSession() {
+  if (!appState.backendAvailable) {
+    appState.authFarmer = null;
+    syncAuthUI();
+    return;
+  }
   try {
     const resp = await apiFetch('/api/auth/me', { cache: 'no-cache' });
     if (resp.ok) {
-      const data = await resp.json();
-      if (data && data.ok && data.farmer) {
-        applyAuthenticatedFarmerProfile(data.farmer);
-        syncAuthUI();
-        return;
+      const ct = (resp.headers && resp.headers.get && resp.headers.get('content-type')) || '';
+      if (ct.toLowerCase().includes('application/json')) {
+        const data = await resp.json();
+        if (data && data.ok && data.farmer) {
+          applyAuthenticatedFarmerProfile(data.farmer);
+          syncAuthUI();
+          return;
+        }
       }
     }
     if (resp.status === 401) {
@@ -3467,7 +3650,7 @@ async function hydrateAuthSession() {
 }
 
 async function syncProfileToServerIfLoggedIn() {
-  if (!appState.authFarmer) return false;
+  if (!appState.backendAvailable || !appState.authFarmer) return false;
   try {
     const activeLoc = resolveActiveLocation();
     const resp = await apiFetch('/api/farmer/profile', {
@@ -3496,10 +3679,29 @@ async function syncProfileToServerIfLoggedIn() {
   return false;
 }
 
+let currentAuthSubview = 'choice';
+let authSubviewResetFn = null;
+
+function setAuthSubview(nextView) {
+  const allowed = new Set(['choice', 'login', 'forgot', 'register', 'reg_success']);
+  currentAuthSubview = allowed.has(nextView) ? nextView : 'choice';
+  const views = {
+    choice: document.getElementById('auth-choice-view'),
+    login: document.getElementById('auth-login-view'),
+    forgot: document.getElementById('auth-forgot-view'),
+    register: document.getElementById('auth-register-view'),
+    reg_success: document.getElementById('auth-reg-success-view')
+  };
+  Object.entries(views).forEach(([key, el]) => {
+    if (el) el.hidden = key !== currentAuthSubview;
+  });
+}
+
 function syncAuthUI() {
   const t = getLangPack();
   if (!t) return;
-  const farmer = appState.authFarmer;
+  const staticMode = appState.backendChecked && !appState.backendAvailable;
+  const farmer = staticMode ? null : appState.authFarmer;
 
   const navAccount = document.getElementById('nav-account-link');
   if (navAccount) {
@@ -3514,10 +3716,16 @@ function syncAuthUI() {
     greetBar.hidden = true;
   }
 
+  const staticNotice = document.getElementById('auth-static-notice');
   const loggedOutView = document.getElementById('auth-logged-out-view');
   const loggedInView = document.getElementById('auth-logged-in-view');
-  if (loggedOutView) loggedOutView.hidden = Boolean(farmer);
-  if (loggedInView) loggedInView.hidden = !farmer;
+  if (staticNotice) staticNotice.hidden = !staticMode;
+  if (loggedOutView) loggedOutView.hidden = staticMode || Boolean(farmer);
+  if (loggedInView) loggedInView.hidden = staticMode || !farmer;
+
+  if (!staticMode && !farmer) {
+    setAuthSubview(currentAuthSubview || 'choice');
+  }
 
   if (farmer) {
     const nameEl = document.getElementById('account-farmer-name');
@@ -3544,41 +3752,144 @@ function syncAuthUI() {
 }
 
 function initAuthHandlers() {
-  const tabLogin = document.getElementById('auth-tab-login');
-  const tabReg = document.getElementById('auth-tab-register');
+  const choiceSigninBtn = document.getElementById('auth-choice-signin-btn');
+  const choiceRegisterBtn = document.getElementById('auth-choice-register-btn');
+  const loginBackBtn = document.getElementById('auth-login-back-btn');
+  const regBackBtn = document.getElementById('auth-reg-back-btn');
+  const forgotBackBtn = document.getElementById('auth-forgot-back-btn');
+  const proceedSigninBtn = document.getElementById('auth-proceed-signin-btn');
+
   const loginForm = document.getElementById('auth-login-form');
   const regForm = document.getElementById('auth-register-form');
+  const forgotForm = document.getElementById('auth-forgot-form');
   const feedbackEl = document.getElementById('auth-feedback-msg');
   const forgotBtn = document.getElementById('auth-forgot-btn');
-  const forgotBox = document.getElementById('auth-forgot-box');
+
+  const regIdentInput = document.getElementById('reg-identifier');
+  const regSendOtpBtn = document.getElementById('reg-send-otp-btn');
+  const regVerifyOtpBtn = document.getElementById('reg-verify-otp-btn');
+  const regOtpCodeInput = document.getElementById('reg-otp-code');
+  const regOtpStatusEl = document.getElementById('reg-otp-status');
+  const regOtpBadgeEl = document.getElementById('reg-otp-badge');
+  const regSubmitBtn = document.getElementById('register-submit-btn');
   const regStateSel = document.getElementById('reg-state');
   const regDistSel = document.getElementById('reg-district');
 
-  const showAuthFeedback = (msg) => {
+  const forgotIdentInput = document.getElementById('forgot-identifier');
+  const forgotSendOtpBtn = document.getElementById('forgot-send-otp-btn');
+  const forgotOtpBox = document.getElementById('forgot-otp-box');
+  const forgotOtpCodeInput = document.getElementById('forgot-otp-code');
+  const forgotVerifyOtpBtn = document.getElementById('forgot-verify-otp-btn');
+  const forgotOtpStatusEl = document.getElementById('forgot-otp-status');
+  const forgotNewPwBox = document.getElementById('forgot-newpw-box');
+
+  const otpFlowState = {
+    regVerifiedIdent: '',
+    regOtpToken: '',
+    forgotVerifiedIdent: '',
+    forgotOtpToken: '',
+    lastRegisteredIdent: ''
+  };
+
+  const showAuthFeedback = (msg, isError = true) => {
     if (!feedbackEl) return;
     feedbackEl.textContent = msg;
-    feedbackEl.classList.toggle('is-error', Boolean(msg));
+    feedbackEl.classList.toggle('is-error', Boolean(msg && isError));
     feedbackEl.hidden = !msg;
   };
 
-  const switchTab = (mode) => {
-    const isLogin = mode === 'login';
-    if (tabLogin) {
-      tabLogin.className = isLogin ? 'btn btn-deep-green' : 'btn btn-outline-dark';
-      tabLogin.setAttribute('aria-selected', String(isLogin));
-    }
-    if (tabReg) {
-      tabReg.className = !isLogin ? 'btn btn-deep-green' : 'btn btn-outline-dark';
-      tabReg.setAttribute('aria-selected', String(!isLogin));
-    }
-    if (loginForm) loginForm.hidden = !isLogin;
-    if (regForm) regForm.hidden = isLogin;
-    if (forgotBox) forgotBox.hidden = true;
-    showAuthFeedback('');
+  const setOtpStatusLine = (el, msg, isError = false) => {
+    if (!el) return;
+    el.textContent = msg || '';
+    el.classList.toggle('is-error-hint', Boolean(msg && isError));
   };
 
-  if (tabLogin) tabLogin.addEventListener('click', () => switchTab('login'));
-  if (tabReg) tabReg.addEventListener('click', () => switchTab('register'));
+  const syncRegOtpUI = () => {
+    const t = getLangPack();
+    const currentIdent = String(regIdentInput?.value || '').trim().toLowerCase();
+    const isVerified = Boolean(
+      otpFlowState.regOtpToken &&
+        currentIdent &&
+        currentIdent === otpFlowState.regVerifiedIdent
+    );
+    if (!isVerified && otpFlowState.regOtpToken) {
+      otpFlowState.regOtpToken = '';
+      otpFlowState.regVerifiedIdent = '';
+    }
+    if (regSubmitBtn) {
+      regSubmitBtn.disabled = !isVerified;
+    }
+    if (regOtpBadgeEl) {
+      regOtpBadgeEl.textContent = isVerified
+        ? (t && t.auth_otp_verified) || 'Verified'
+        : (t && t.auth_otp_pending) || 'Verification Required';
+      regOtpBadgeEl.classList.toggle('is-live', isVerified);
+    }
+  };
+
+  const resetRegOtpState = () => {
+    const t = getLangPack();
+    otpFlowState.regOtpToken = '';
+    otpFlowState.regVerifiedIdent = '';
+    if (regOtpCodeInput) regOtpCodeInput.value = '';
+    setOtpStatusLine(
+      regOtpStatusEl,
+      (t && t.auth_otp_instruction) ||
+        'Click Send OTP and verify the 6-digit code sent to your mobile number or email before creating your account.',
+      false
+    );
+    syncRegOtpUI();
+  };
+
+  const resetForgotState = () => {
+    otpFlowState.forgotOtpToken = '';
+    otpFlowState.forgotVerifiedIdent = '';
+    if (forgotOtpCodeInput) forgotOtpCodeInput.value = '';
+    if (forgotOtpBox) forgotOtpBox.hidden = true;
+    if (forgotNewPwBox) forgotNewPwBox.hidden = true;
+    setOtpStatusLine(forgotOtpStatusEl, '', false);
+  };
+
+  const openSubview = (viewName) => {
+    showAuthFeedback('');
+    setAuthSubview(viewName);
+    if (viewName === 'register') syncRegOtpUI();
+  };
+
+  authSubviewResetFn = () => {
+    openSubview('choice');
+  };
+
+  if (choiceSigninBtn) {
+    choiceSigninBtn.addEventListener('click', () => openSubview('login'));
+  }
+  if (choiceRegisterBtn) {
+    choiceRegisterBtn.addEventListener('click', () => openSubview('register'));
+  }
+  if (loginBackBtn) {
+    loginBackBtn.addEventListener('click', () => openSubview('choice'));
+  }
+  if (regBackBtn) {
+    regBackBtn.addEventListener('click', () => openSubview('choice'));
+  }
+  if (forgotBackBtn) {
+    forgotBackBtn.addEventListener('click', () => {
+      resetForgotState();
+      openSubview('login');
+    });
+  }
+  if (proceedSigninBtn) {
+    proceedSigninBtn.addEventListener('click', () => {
+      const loginIdent = document.getElementById('login-identifier');
+      const loginPw = document.getElementById('login-password');
+      if (loginIdent && otpFlowState.lastRegisteredIdent) {
+        loginIdent.value = otpFlowState.lastRegisteredIdent;
+      }
+      if (loginPw) loginPw.value = '';
+      openSubview('login');
+      if (loginPw) loginPw.focus();
+    });
+  }
 
   if (regStateSel && regDistSel) {
     populateDistrictSelectInto(regDistSel, regStateSel.value || 'karnataka', 'Mandya', false);
@@ -3587,18 +3898,218 @@ function initAuthHandlers() {
     });
   }
 
-  if (forgotBtn) {
-    forgotBtn.addEventListener('click', async () => {
-      if (forgotBox) forgotBox.hidden = false;
+  if (regIdentInput) {
+    regIdentInput.addEventListener('input', () => {
+      const current = String(regIdentInput.value || '').trim().toLowerCase();
+      if (otpFlowState.regVerifiedIdent && current !== otpFlowState.regVerifiedIdent) {
+        resetRegOtpState();
+      } else {
+        syncRegOtpUI();
+      }
+    });
+  }
+
+  if (regSendOtpBtn) {
+    regSendOtpBtn.addEventListener('click', async () => {
+      const t = getLangPack();
+      const ident = String(regIdentInput?.value || '').trim();
+      showAuthFeedback('');
+      if (!ident) {
+        setOtpStatusLine(
+          regOtpStatusEl,
+          (t && t.auth_otp_ident_required) || 'Enter a valid 10-digit mobile number or email first to send an OTP.',
+          true
+        );
+        return;
+      }
+      if (appState.backendChecked && !appState.backendAvailable) {
+        showAuthFeedback((t && t.static_host_account_notice) || 'OTP verification requires the AgroGuide backend server.');
+        return;
+      }
+      regSendOtpBtn.disabled = true;
       try {
-        const resp = await apiFetch('/api/auth/forgot-password', {
+        const resp = await apiFetch('/api/auth/otp/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({})
+          body: JSON.stringify({ identifier: ident, purpose: 'register' })
         });
-        const data = await resp.json();
-        if (forgotBox && data && data.message) forgotBox.textContent = data.message;
-      } catch (_) {}
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok) {
+          setOtpStatusLine(regOtpStatusEl, data.message || 'Could not send OTP.', true);
+          return;
+        }
+        setOtpStatusLine(regOtpStatusEl, data.message || 'Verification OTP sent.', false);
+        if (regOtpCodeInput) regOtpCodeInput.focus();
+      } catch (_) {
+        setOtpStatusLine(regOtpStatusEl, 'Could not reach server to send OTP.', true);
+      } finally {
+        regSendOtpBtn.disabled = false;
+      }
+    });
+  }
+
+  if (regVerifyOtpBtn) {
+    regVerifyOtpBtn.addEventListener('click', async () => {
+      const ident = String(regIdentInput?.value || '').trim();
+      const otpCode = String(regOtpCodeInput?.value || '').trim();
+      showAuthFeedback('');
+      if (!ident || !otpCode) {
+        setOtpStatusLine(regOtpStatusEl, 'Enter your mobile/email and the 6-digit OTP code.', true);
+        return;
+      }
+      regVerifyOtpBtn.disabled = true;
+      try {
+        const resp = await apiFetch('/api/auth/otp/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: ident, purpose: 'register', otpCode })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok || !data.otpToken) {
+          otpFlowState.regOtpToken = '';
+          otpFlowState.regVerifiedIdent = '';
+          syncRegOtpUI();
+          setOtpStatusLine(regOtpStatusEl, data.message || 'OTP verification failed.', true);
+          return;
+        }
+        otpFlowState.regOtpToken = data.otpToken;
+        otpFlowState.regVerifiedIdent = ident.toLowerCase();
+        syncRegOtpUI();
+        setOtpStatusLine(regOtpStatusEl, data.message || 'OTP verified successfully.', false);
+      } catch (_) {
+        setOtpStatusLine(regOtpStatusEl, 'Could not reach server to verify OTP.', true);
+      } finally {
+        regVerifyOtpBtn.disabled = false;
+      }
+    });
+  }
+
+  if (forgotBtn) {
+    forgotBtn.addEventListener('click', () => {
+      resetForgotState();
+      const loginVal = String(document.getElementById('login-identifier')?.value || '').trim();
+      if (forgotIdentInput && loginVal) forgotIdentInput.value = loginVal;
+      openSubview('forgot');
+    });
+  }
+
+  if (forgotIdentInput) {
+    forgotIdentInput.addEventListener('input', () => {
+      const current = String(forgotIdentInput.value || '').trim().toLowerCase();
+      if (otpFlowState.forgotVerifiedIdent && current !== otpFlowState.forgotVerifiedIdent) {
+        resetForgotState();
+      }
+    });
+  }
+
+  if (forgotSendOtpBtn) {
+    forgotSendOtpBtn.addEventListener('click', async () => {
+      const ident = String(forgotIdentInput?.value || '').trim();
+      showAuthFeedback('');
+      if (!ident) {
+        showAuthFeedback('Enter your registered mobile number or email first.');
+        return;
+      }
+      if (appState.backendChecked && !appState.backendAvailable) {
+        showAuthFeedback('Password recovery requires the AgroGuide backend server.');
+        return;
+      }
+      forgotSendOtpBtn.disabled = true;
+      try {
+        const resp = await apiFetch('/api/auth/otp/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: ident, purpose: 'reset_password' })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok) {
+          showAuthFeedback(data.message || 'Could not send recovery OTP.');
+          return;
+        }
+        if (forgotOtpBox) forgotOtpBox.hidden = false;
+        setOtpStatusLine(forgotOtpStatusEl, data.message || 'Recovery OTP sent.', false);
+        if (forgotOtpCodeInput) forgotOtpCodeInput.focus();
+      } catch (_) {
+        showAuthFeedback('Could not reach server to send recovery OTP.');
+      } finally {
+        forgotSendOtpBtn.disabled = false;
+      }
+    });
+  }
+
+  if (forgotVerifyOtpBtn) {
+    forgotVerifyOtpBtn.addEventListener('click', async () => {
+      const ident = String(forgotIdentInput?.value || '').trim();
+      const otpCode = String(forgotOtpCodeInput?.value || '').trim();
+      showAuthFeedback('');
+      if (!ident || !otpCode) {
+        setOtpStatusLine(forgotOtpStatusEl, 'Enter the 6-digit OTP to verify your account.', true);
+        return;
+      }
+      forgotVerifyOtpBtn.disabled = true;
+      try {
+        const resp = await apiFetch('/api/auth/otp/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: ident, purpose: 'reset_password', otpCode })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok || !data.otpToken) {
+          setOtpStatusLine(forgotOtpStatusEl, data.message || 'Invalid OTP.', true);
+          return;
+        }
+        otpFlowState.forgotOtpToken = data.otpToken;
+        otpFlowState.forgotVerifiedIdent = ident.toLowerCase();
+        setOtpStatusLine(forgotOtpStatusEl, data.message || 'OTP verified. Set your new password below.', false);
+        if (forgotNewPwBox) forgotNewPwBox.hidden = false;
+      } catch (_) {
+        setOtpStatusLine(forgotOtpStatusEl, 'Could not verify OTP right now.', true);
+      } finally {
+        forgotVerifyOtpBtn.disabled = false;
+      }
+    });
+  }
+
+  if (forgotForm) {
+    forgotForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const ident = String(forgotIdentInput?.value || '').trim();
+      const newPassword = document.getElementById('forgot-new-pw')?.value || '';
+      const confirmPassword = document.getElementById('forgot-confirm-pw')?.value || '';
+      showAuthFeedback('');
+      if (!otpFlowState.forgotOtpToken || ident.toLowerCase() !== otpFlowState.forgotVerifiedIdent) {
+        showAuthFeedback('Complete OTP verification before resetting your password.');
+        return;
+      }
+      if (newPassword.length < 8 || newPassword !== confirmPassword) {
+        showAuthFeedback('New password must be at least 8 characters and match Confirm Password.');
+        return;
+      }
+      try {
+        const resp = await apiFetch('/api/auth/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            identifier: ident,
+            otpToken: otpFlowState.forgotOtpToken,
+            newPassword,
+            confirmPassword
+          })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok) {
+          showAuthFeedback(data.message || 'Could not reset password.');
+          return;
+        }
+        resetForgotState();
+        forgotForm.reset();
+        const loginIdent = document.getElementById('login-identifier');
+        if (loginIdent) loginIdent.value = ident;
+        openSubview('login');
+        showAuthFeedback(data.message || 'Password updated. Sign in with your new password.', false);
+      } catch (_) {
+        showAuthFeedback('Could not reach server to reset password.');
+      }
     });
   }
 
@@ -3606,6 +4117,10 @@ function initAuthHandlers() {
     loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const t = getLangPack();
+      if (appState.backendChecked && !appState.backendAvailable) {
+        showAuthFeedback((t && t.static_host_account_notice) || 'Sign in requires the AgroGuide backend server.');
+        return;
+      }
       const identifier = (document.getElementById('login-identifier')?.value || '').trim();
       const password = document.getElementById('login-password')?.value || '';
       showAuthFeedback('');
@@ -3645,17 +4160,29 @@ function initAuthHandlers() {
     regForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const t = getLangPack();
+      if (appState.backendChecked && !appState.backendAvailable) {
+        showAuthFeedback((t && t.static_host_account_notice) || 'Registration requires the AgroGuide backend server.');
+        return;
+      }
+      const ident = (regIdentInput?.value || '').trim();
       const payload = {
         name: (document.getElementById('reg-name')?.value || '').trim(),
-        mobileOrEmail: (document.getElementById('reg-identifier')?.value || '').trim(),
+        mobileOrEmail: ident,
+        otpToken: otpFlowState.regOtpToken,
         password: document.getElementById('reg-password')?.value || '',
         confirmPassword: document.getElementById('reg-confirm-password')?.value || '',
         state: document.getElementById('reg-state')?.value || 'karnataka',
+        city: document.getElementById('reg-district')?.value || 'Mandya',
         district: document.getElementById('reg-district')?.value || 'Mandya',
         village: (document.getElementById('reg-village')?.value || '').trim(),
         preferredLang: appState.lang
       };
       showAuthFeedback('');
+      if (!payload.otpToken || ident.toLowerCase() !== otpFlowState.regVerifiedIdent) {
+        showAuthFeedback((t && t.auth_otp_required_err) || 'Please complete OTP verification before creating your account.');
+        syncRegOtpUI();
+        return;
+      }
       if (
         !payload.name ||
         !payload.mobileOrEmail ||
@@ -3683,17 +4210,10 @@ function initAuthHandlers() {
           showAuthFeedback(data.message || 'Registration failed.');
           return;
         }
-        setSessionToken(data.token || '');
-        applyAuthenticatedFarmerProfile(data.farmer);
-        populateDistrictSelect(appState.state, appState.district);
-        populateLocationDropdowns();
-        syncFormControlsFromState();
-        applyLanguage(appState.lang);
-        appState.weatherForecast = null;
-        appState.weatherMode = 'unavailable';
-        fetchWeatherForecast();
-        await loadChatConversations();
-        navigateTo('/account');
+        otpFlowState.lastRegisteredIdent = ident;
+        regForm.reset();
+        resetRegOtpState();
+        openSubview('reg_success');
       } catch (_) {
         showAuthFeedback('Could not reach server to create account.');
       }
@@ -3754,8 +4274,10 @@ function initAuthHandlers() {
       appState.chat.drawerOpen = false;
       setChatNotice();
       setChatDrawerOpen(false);
-      if (forgotBox) forgotBox.hidden = true;
-      showAuthFeedback('');
+      resetForgotState();
+      resetRegOtpState();
+      if (loginForm) loginForm.reset();
+      openSubview('choice');
       syncAuthUI();
     });
   }
@@ -3911,12 +4433,28 @@ function initLocationControls() {
           const lon = pos.coords.longitude;
           const coordsLabel = `${lat.toFixed(3)}°N, ${lon.toFixed(3)}°E`;
           try {
-            const resp = await fetch(
-              `/api/locations/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
-              { cache: 'no-cache' }
-            );
-            const data = await resp.json().catch(() => null);
-            const loc = resp.ok && data && data.ok ? data.location : null;
+            let loc = null;
+            if (appState.backendAvailable) {
+              const resp = await fetch(
+                resolveApiUrl(`/api/locations/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`),
+                { cache: 'no-cache' }
+              );
+              const data = await resp.json().catch(() => null);
+              loc = resp.ok && data && data.ok ? data.location : null;
+            } else {
+              const nomResp = await fetch(
+                `${NOMINATIM_REVERSE_URL}?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&zoom=14&addressdetails=1`,
+                { cache: 'no-cache', headers: { Accept: 'application/json' } }
+              );
+              const nomData = nomResp.ok ? await nomResp.json().catch(() => null) : null;
+              const addr = (nomData && nomData.address) || {};
+              loc = {
+                state: addr.state || '',
+                district: String(addr.state_district || addr.district || '').replace(/\s+District$/i, '').trim(),
+                taluk: addr.county || addr.subdistrict || addr.taluk || '',
+                village: addr.village || addr.town || addr.hamlet || addr.suburb || addr.city || ''
+              };
+            }
             const hasAddressDetails = Boolean(loc && (loc.village || loc.taluk || loc.district || loc.state));
             if (!hasAddressDetails) {
               throw new Error('Reverse geocode unverified');
@@ -4066,8 +4604,9 @@ function syncChatbotAuthState() {
   const guestSidebar = document.getElementById('chat-guest-sidebar');
   const convList = document.getElementById('chat-conversation-list');
   const workspace = document.getElementById('chat-workspace');
-  const loggedIn = Boolean(appState.authFarmer);
-  if (guestSidebar) guestSidebar.hidden = loggedIn;
+  const staticMode = appState.backendChecked && !appState.backendAvailable;
+  const loggedIn = !staticMode && Boolean(appState.authFarmer);
+  if (guestSidebar) guestSidebar.hidden = loggedIn || staticMode;
   if (convList) convList.hidden = !loggedIn;
   if (workspace) {
     workspace.hidden = false;
@@ -4157,7 +4696,8 @@ function formatAssistantMessageHtml(rawContent) {
 }
 
 function syncWelcomeButtonsDisabled() {
-  const disabled = Boolean(appState.chat.loading);
+  const staticMode = appState.backendChecked && !appState.backendAvailable;
+  const disabled = Boolean(appState.chat.loading || staticMode);
   document.querySelectorAll('.chat-welcome-card[data-chat-prompt]').forEach((card) => {
     card.disabled = disabled;
   });
@@ -4226,9 +4766,16 @@ function renderChatMessages() {
     const ts = m.createdAt
       ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       : '';
+    const isOfflineKnowledge = !isUser && m.source === 'agroguide_knowledge_offline';
+    const offlineBadgeText =
+      m.sourceLabel ||
+      (t && t.chat_offline_source_badge) ||
+      'AgroGuide Farming Knowledge – Offline Answer';
     const authorHtml = isUser
       ? `<span>${escapeHtml(userLabel)}</span>`
-      : `<span class="chat-msg-avatar">${sproutIconSvg}</span><span>${escapeHtml(assistantLabel)}</span>`;
+      : `<span class="chat-msg-avatar">${sproutIconSvg}</span><span>${escapeHtml(assistantLabel)}</span>${
+          isOfflineKnowledge ? `<span class="chat-source-badge">${escapeHtml(offlineBadgeText)}</span>` : ''
+        }`;
     const bodyHtml = isUser
       ? `<div class="chat-msg-user-text">${escapeHtml(m.content)}</div>`
       : formatAssistantMessageHtml(m.content);
@@ -4322,6 +4869,8 @@ function syncChatbotUI() {
   stopChatVoiceRecognition();
   syncChatbotAuthState();
 
+  const staticMode = appState.backendChecked && !appState.backendAvailable;
+
   const langBadge = document.getElementById('chat-lang-badge');
   if (langBadge) {
     const native = (t.meta && t.meta.nativeName) || appState.lang;
@@ -4329,8 +4878,16 @@ function syncChatbotUI() {
   }
 
   const chatInput = document.getElementById('chat-input');
-  if (chatInput && t.chat_input_placeholder) {
-    chatInput.placeholder = t.chat_input_placeholder;
+  const sendBtn = document.getElementById('chat-send-btn');
+  const micBtn = document.getElementById('chat-mic-btn');
+  if (chatInput) {
+    if (t.chat_input_placeholder) chatInput.placeholder = t.chat_input_placeholder;
+    chatInput.disabled = staticMode;
+  }
+  if (sendBtn) sendBtn.disabled = staticMode || Boolean(appState.chat.loading);
+  if (micBtn) {
+    micBtn.hidden = false;
+    micBtn.disabled = staticMode;
   }
 
   const contextEl = document.getElementById('chat-farmer-context');
@@ -4339,7 +4896,13 @@ function syncChatbotUI() {
     contextEl.textContent = [appState.district, ctx.soil, ctx.selectedCrop].filter(Boolean).join(' · ');
   }
 
-  if (appState.chat.statusLoaded && !appState.chat.geminiConfigured) {
+  if (staticMode) {
+    setChatNotice({
+      text: t.static_host_chat_notice || t.chat_unconfigured_notice,
+      isError: false,
+      showRetry: false
+    });
+  } else if (appState.chat.statusLoaded && !appState.chat.geminiConfigured) {
     setChatNotice({ text: t.chat_unconfigured_notice, isError: false, showRetry: false });
   } else {
     const noticeEl = document.getElementById('chat-service-notice');
@@ -4348,21 +4911,28 @@ function syncChatbotUI() {
     }
   }
 
-  const micBtn = document.getElementById('chat-mic-btn');
-  if (micBtn) micBtn.hidden = false;
-
   renderChatSidebar();
   renderChatMessages();
   resizeChatInput();
 }
 
 async function loadChatStatus() {
+  if (appState.backendChecked && !appState.backendAvailable) {
+    appState.chat.statusLoaded = true;
+    appState.chat.geminiConfigured = false;
+    appState.chat.offlineKnowledgeAvailable = false;
+    syncChatbotUI();
+    return;
+  }
   try {
-    const resp = await fetch('/api/chat/status', { cache: 'no-cache' });
-    if (resp.ok) {
+    const resp = await fetch(resolveApiUrl('/api/chat/status'), { cache: 'no-cache' });
+    const ct = (resp.headers && resp.headers.get && resp.headers.get('content-type')) || '';
+    if (resp.ok && ct.toLowerCase().includes('application/json')) {
       const data = await resp.json();
       appState.chat.statusLoaded = true;
       appState.chat.geminiConfigured = Boolean(data && data.geminiConfigured);
+      appState.chat.offlineKnowledgeAvailable =
+        data && typeof data.offlineKnowledgeAvailable === 'boolean' ? data.offlineKnowledgeAvailable : true;
     }
   } catch (_) {}
   syncChatbotUI();
@@ -4405,6 +4975,9 @@ async function loadChatConversations({ autoSelectFirst = false } = {}) {
 
 function formatChatApiError(httpStatus, errorCode, fallbackMessage, t, extra = {}) {
   if (errorCode === 'MISSING_API_KEY') {
+    if (extra && extra.offlineMatched === false && fallbackMessage) {
+      return fallbackMessage;
+    }
     return (t && t.chat_unconfigured_notice) || fallbackMessage || 'AI assistant is not configured on the server.';
   }
   if (errorCode === 'INVALID_API_KEY') {
@@ -4444,6 +5017,15 @@ async function sendChatMessage(rawText, speakReply = false) {
   const sendBtn = document.getElementById('chat-send-btn');
   const chatInput = document.getElementById('chat-input');
   if (!msg || appState.chat.loading) return false;
+
+  if (appState.backendChecked && !appState.backendAvailable) {
+    setChatNotice({
+      text: (t && (t.static_host_chat_notice || t.chat_unconfigured_notice)) || 'AI Farmer Assistant requires the backend server.',
+      isError: false,
+      showRetry: false
+    });
+    return false;
+  }
 
   appState.chat.loading = true;
   appState.chat.pendingUserMessage = { role: 'user', content: msg, createdAt: new Date().toISOString() };
@@ -4533,10 +5115,14 @@ async function sendChatMessage(rawText, speakReply = false) {
       const errCode = data && data.errorCode ? String(data.errorCode) : '';
       const isMissingKey =
         errCode === 'MISSING_API_KEY' || (resp.status === 503 && data && data.configured === false);
+      const offlineMatched = data && typeof data.offlineMatched === 'boolean' ? data.offlineMatched : undefined;
       const retryAfterHeader = Number(resp.headers && resp.headers.get && resp.headers.get('Retry-After'));
       const retryAfterSeconds =
         (data && Number(data.retryAfterSeconds)) || (Number.isFinite(retryAfterHeader) ? retryAfterHeader : null);
-      const errText = formatChatApiError(resp.status, errCode, data && data.message, t, { retryAfterSeconds });
+      const errText = formatChatApiError(resp.status, errCode, data && data.message, t, {
+        retryAfterSeconds,
+        offlineMatched
+      });
 
       if (isMissingKey) {
         appState.chat.geminiConfigured = false;
@@ -4545,14 +5131,30 @@ async function sendChatMessage(rawText, speakReply = false) {
       appState.chat.lastFailedPrompt = isMissingKey ? '' : msg;
       setChatNotice({
         text: errText,
-        isError: !isMissingKey,
+        isError: !isMissingKey || offlineMatched === false,
         showRetry: !isMissingKey && errCode !== 'INVALID_API_KEY'
       });
       return false;
     }
 
-    setChatNotice();
-    appState.chat.geminiConfigured = true;
+    const usedOfflineFallback = Boolean(
+      data.fallbackUsed ||
+        (data.assistantMessage && data.assistantMessage.source === 'agroguide_knowledge_offline')
+    );
+    if (usedOfflineFallback) {
+      if (data.fallbackReason === 'MISSING_API_KEY') {
+        appState.chat.geminiConfigured = false;
+      }
+      if (!appState.chat.geminiConfigured && t && t.chat_unconfigured_notice) {
+        setChatNotice({ text: t.chat_unconfigured_notice, isError: false, showRetry: false });
+      } else {
+        setChatNotice();
+      }
+    } else {
+      setChatNotice();
+      appState.chat.geminiConfigured = true;
+    }
+
     appState.chat.pendingUserMessage = null;
     appState.chat.lastFailedPrompt = '';
 
@@ -4791,8 +5393,6 @@ function initChatbot() {
       }
     });
   }
-
-  loadChatStatus();
 }
 
 /* ==========================================================================
@@ -4847,18 +5447,104 @@ function resolveCropByQuery(query) {
   );
 }
 
+const MANDI_FALLBACK_STATES = [
+  'Karnataka',
+  'Maharashtra',
+  'Andhra Pradesh',
+  'Telangana',
+  'Tamil Nadu'
+];
+
+function getMandiStatesList() {
+  const geo = appState.mandiBoard.cedaGeographies;
+  if (Array.isArray(geo) && geo.length > 0) {
+    return geo
+      .map((s) => String(s && s.state_name ? s.state_name : '').trim())
+      .filter(Boolean);
+  }
+  return MANDI_FALLBACK_STATES;
+}
+
+function getMandiDistrictsForState(stateName) {
+  const st = String(stateName || 'Karnataka').trim();
+  const geo = appState.mandiBoard.cedaGeographies;
+  if (Array.isArray(geo) && geo.length > 0 && st && st.toLowerCase() !== 'all india') {
+    const matched = geo.find((s) => String(s.state_name || '').trim().toLowerCase() === st.toLowerCase());
+    if (matched && Array.isArray(matched.districts) && matched.districts.length > 0) {
+      const rawNames = matched.districts.map((d) => String(d.district_name || '').trim()).filter(Boolean);
+      if (st.toLowerCase() === 'karnataka') {
+        const seen = new Set();
+        const ordered = [];
+        for (const p of KARNATAKA_MANDI_PRIORITY) {
+          const hit = rawNames.find((r) => r.toLowerCase() === p.toLowerCase());
+          if (hit && !seen.has(hit)) {
+            ordered.push(hit);
+            seen.add(hit);
+          }
+        }
+        for (const d of rawNames) {
+          if (!seen.has(d)) {
+            ordered.push(d);
+            seen.add(d);
+          }
+        }
+        return ordered;
+      }
+      return rawNames;
+    }
+  }
+
+  if (!st || st.toLowerCase() === 'all india') return [];
+  const stateKey = st.toLowerCase().replace(/\s+/g, '_');
+  if (stateKey === 'karnataka') return getKarnatakaMandiDistricts();
+  const local = DISTRICTS_BY_STATE[stateKey];
+  if (Array.isArray(local)) return local.filter((d) => d !== 'Other');
+  return [];
+}
+
+function populateMandiStateSelect() {
+  const sel = document.getElementById('mandi-state-select');
+  const t = getLangPack();
+  if (!sel) return;
+
+  const states = getMandiStatesList();
+  const current = appState.mandiBoard.state || 'Karnataka';
+  sel.innerHTML = '';
+
+  states.forEach((st) => {
+    const opt = document.createElement('option');
+    opt.value = st;
+    opt.textContent = st;
+    sel.appendChild(opt);
+  });
+
+  const allOpt = document.createElement('option');
+  allOpt.value = 'All India';
+  allOpt.textContent = (t && t.mandi_all_states) || 'All India States';
+  sel.appendChild(allOpt);
+
+  if (current === 'All India' || states.includes(current)) {
+    sel.value = current;
+  } else {
+    sel.value = 'Karnataka';
+    appState.mandiBoard.state = 'Karnataka';
+  }
+}
+
 function populateMandiDistrictSelect() {
+  populateMandiStateSelect();
   const sel = document.getElementById('mandi-district-select');
   const t = getLangPack();
   if (!sel) return;
 
-  const districts = getKarnatakaMandiDistricts();
+  const activeState = appState.mandiBoard.state || 'Karnataka';
+  const districts = getMandiDistrictsForState(activeState);
   const current = appState.mandiBoard.district;
   sel.innerHTML = '';
 
   const allOpt = document.createElement('option');
   allOpt.value = '';
-  allOpt.textContent = (t && t.mandi_all_districts) || 'All Karnataka Districts (Nearby Compare)';
+  allOpt.textContent = (t && t.mandi_all_districts) || 'All Districts (Compare)';
   sel.appendChild(allOpt);
 
   districts.forEach((d) => {
@@ -4870,10 +5556,30 @@ function populateMandiDistrictSelect() {
 
   if (current === '' || districts.includes(current)) {
     sel.value = current;
-  } else {
+  } else if (activeState === 'Karnataka' && districts.includes('Mandya')) {
     sel.value = 'Mandya';
     appState.mandiBoard.district = 'Mandya';
+  } else {
+    sel.value = '';
+    appState.mandiBoard.district = '';
   }
+}
+
+async function hydrateMandiCedaMetadata() {
+  const apiBase = getMarketApiBase();
+  if (apiBase === null || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+  if (Array.isArray(appState.mandiBoard.cedaGeographies) && appState.mandiBoard.cedaGeographies.length > 0) return;
+
+  try {
+    const resp = await fetch(`${apiBase}/api/markets/ceda/geographies`, { cache: 'no-cache' });
+    if (resp.ok) {
+      const data = await resp.json().catch(() => null);
+      if (data && data.ok && Array.isArray(data.geographies) && data.geographies.length > 0) {
+        appState.mandiBoard.cedaGeographies = data.geographies;
+        populateMandiDistrictSelect();
+      }
+    }
+  } catch (_) {}
 }
 
 async function refreshMandiMarketOptions(records = []) {
@@ -4882,13 +5588,14 @@ async function refreshMandiMarketOptions(records = []) {
   if (!sel) return;
 
   const apiBase = getMarketApiBase();
+  const activeState = appState.mandiBoard.state || 'Karnataka';
   const district = appState.mandiBoard.district;
   const commodity = appState.mandiBoard.commodity;
   const marketSet = new Set();
 
-  if (apiBase !== null && (typeof navigator === 'undefined' || navigator.onLine)) {
+  if (apiBase !== null && (typeof navigator === 'undefined' || navigator.onLine) && activeState !== 'All India') {
     try {
-      const qp = new URLSearchParams({ state: 'Karnataka' });
+      const qp = new URLSearchParams({ state: activeState });
       if (district) qp.set('district', district);
       if (commodity) qp.set('commodity', commodity);
       const r = await fetch(`${apiBase}/api/markets/apmc?${qp.toString()}`, { cache: 'no-cache' });
@@ -5085,11 +5792,12 @@ function renderMandiDashboard() {
     } else if (mb.records.length === 0 && mb.dailyStatus !== 'unavailable') {
       banner.textContent = formatTemplate(t.mandi_no_records_banner, {
         crop: mb.commodity || '—',
-        loc: mb.district || (t.states && t.states.karnataka) || 'Karnataka'
+        loc: mb.district || mb.state || (t.states && t.states.karnataka) || 'Karnataka'
       });
       banner.hidden = false;
     } else if (mb.dailyStatus === 'unavailable') {
-      banner.textContent = formatTemplate(t.mandi_unavailable_banner, {
+      const staticReason = mb.staticUnavailable && t.static_host_market_notice;
+      banner.textContent = staticReason || formatTemplate(t.mandi_unavailable_banner, {
         reason: mb.message || t.market_unavailable_notice
       });
       banner.hidden = false;
@@ -5142,13 +5850,16 @@ function renderMandiDashboard() {
     }
   }
 
+  const cedaAttribEl = document.getElementById('mandi-ceda-attribution');
   if (pricesWrap && tbody && mobileCards) {
     tbody.innerHTML = '';
     mobileCards.innerHTML = '';
 
     if (mb.records.length === 0) {
       pricesWrap.hidden = true;
+      if (cedaAttribEl) cedaAttribEl.hidden = true;
     } else {
+      let hasCedaRecords = false;
       mb.records.forEach((rec) => {
         const isDelayed = Boolean(rec.is_delayed || rec.data_status === 'delayed');
         const statusKey = isDelayed ? 'status_delayed' : `status_${rec.data_status || 'live'}`;
@@ -5157,12 +5868,17 @@ function renderMandiDashboard() {
         const minText = rec.min_price !== null && rec.min_price !== undefined ? formatINR(rec.min_price) : '—';
         const maxText = rec.max_price !== null && rec.max_price !== undefined ? formatINR(rec.max_price) : '—';
         const modalText = rec.modal_price !== null && rec.modal_price !== undefined ? formatINR(rec.modal_price) : '—';
+        const stateText = rec.state || mb.state || '—';
+        const unitText = rec.unit || t.mandi_unit_quintal || 'INR/quintal';
+        const sourceText = rec.source || 'Agmarknet';
+        if (String(sourceText).toLowerCase().includes('ceda')) hasCedaRecords = true;
 
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td><strong>${escapeHtml(rec.commodity || mb.commodity)}</strong></td>
-          <td>${escapeHtml(rec.market || '—')}</td>
+          <td>${escapeHtml(stateText)}</td>
           <td>${escapeHtml(rec.district || '—')}</td>
+          <td>${escapeHtml(rec.market || '—')}</td>
           <td>${escapeHtml(varietyText)}</td>
           <td>
             <span>${escapeHtml(rec.reporting_date || '—')}</span>
@@ -5171,7 +5887,8 @@ function renderMandiDashboard() {
           <td>${escapeHtml(minText)}</td>
           <td>${escapeHtml(maxText)}</td>
           <td class="mandi-modal-cell">${escapeHtml(modalText)}</td>
-          <td>${escapeHtml(rec.source || 'Agmarknet')}</td>
+          <td>${escapeHtml(unitText)}</td>
+          <td>${escapeHtml(sourceText)}</td>
         `;
         tbody.appendChild(tr);
 
@@ -5179,15 +5896,16 @@ function renderMandiDashboard() {
         mCard.className = 'mandi-mobile-card';
         mCard.innerHTML = `
           <div class="mandi-mobile-head">
-            <strong>${escapeHtml(rec.market || '—')} (${escapeHtml(rec.district || '—')})</strong>
+            <strong>${escapeHtml(rec.market || '—')} (${escapeHtml(rec.district || '—')}, ${escapeHtml(stateText)})</strong>
             <span class="status-tag ${statusClass}">${escapeHtml(t[statusKey] || rec.data_status)}</span>
           </div>
           <div><strong>${escapeHtml(rec.commodity || mb.commodity)}</strong> · ${escapeHtml(t.label_variety)} ${escapeHtml(varietyText)}</div>
-          <div class="mandi-modal-cell">${escapeHtml(t.label_modal_price)} ${escapeHtml(modalText)}/qtl · ${escapeHtml(t.label_price_range)} ${escapeHtml(minText)}–${escapeHtml(maxText)}</div>
-          <div class="field-hint">${escapeHtml(t.label_report_date)} ${escapeHtml(rec.reporting_date || '—')} · ${escapeHtml(rec.source || 'Agmarknet')}</div>
+          <div class="mandi-modal-cell">${escapeHtml(t.label_modal_price)} ${escapeHtml(modalText)} · ${escapeHtml(t.label_price_range)} ${escapeHtml(minText)}–${escapeHtml(maxText)} (${escapeHtml(unitText)})</div>
+          <div class="field-hint">${escapeHtml(t.label_report_date)} ${escapeHtml(rec.reporting_date || '—')} · ${escapeHtml(sourceText)}</div>
         `;
         mobileCards.appendChild(mCard);
       });
+      if (cedaAttribEl) cedaAttribEl.hidden = !hasCedaRecords;
       pricesWrap.hidden = false;
     }
   }
@@ -5197,8 +5915,10 @@ function renderMandiDashboard() {
 
 async function loadMandiDashboard({ compareNearby = false } = {}) {
   const cropInput = document.getElementById('mandi-crop-input');
+  const stateSel = document.getElementById('mandi-state-select');
   const distSel = document.getElementById('mandi-district-select');
   const marketSel = document.getElementById('mandi-market-select');
+  const dateInput = document.getElementById('mandi-date-input');
 
   const commodity = (cropInput && cropInput.value.trim()) || 'Ragi';
   if (compareNearby && distSel) {
@@ -5206,33 +5926,52 @@ async function loadMandiDashboard({ compareNearby = false } = {}) {
     if (marketSel) marketSel.value = '';
   }
 
+  const state = stateSel ? stateSel.value : appState.mandiBoard.state || 'Karnataka';
   const district = distSel ? distSel.value : appState.mandiBoard.district;
   const market = compareNearby ? '' : marketSel ? marketSel.value : '';
+  const selectedDate = dateInput ? dateInput.value.trim() : appState.mandiBoard.date;
 
   appState.mandiBoard.commodity = commodity;
+  appState.mandiBoard.state = state;
   appState.mandiBoard.district = district;
   appState.mandiBoard.market = market;
+  appState.mandiBoard.date = selectedDate;
   appState.mandiBoard.compareNearby = compareNearby;
   appState.mandiBoard.loading = true;
   renderMandiQuickChips();
   renderMandiDashboard();
 
   const apiBase = getMarketApiBase();
-  if (apiBase === null || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  if (apiBase === null || isOffline) {
     appState.mandiBoard.loading = false;
     appState.mandiBoard.records = [];
     appState.mandiBoard.historyRecords = [];
     appState.mandiBoard.dailyStatus = 'unavailable';
-    appState.mandiBoard.message = (getLangPack() && getLangPack().offline_banner) || 'Offline';
+    appState.mandiBoard.historyStatus = 'unavailable';
+    appState.mandiBoard.staticUnavailable = !isOffline && appState.isStaticHost;
+    appState.mandiBoard.message = isOffline
+      ? (getLangPack() && getLangPack().offline_banner) || 'Offline'
+      : (getLangPack() && (getLangPack().static_host_market_notice || getLangPack().market_unavailable_notice)) ||
+        'Live AGMARKNET and CEDA mandi prices require the AgroGuide Node.js backend server.';
+    appState.mandiBoard.historyMessage = appState.mandiBoard.message;
+    await refreshMandiMarketOptions([]);
     renderMandiDashboard();
     return;
   }
+  appState.mandiBoard.staticUnavailable = false;
 
-  const qp = new URLSearchParams({ state: 'Karnataka', commodity, limit: '50' });
+  const qp = new URLSearchParams({ commodity, limit: '50' });
+  if (state && state !== 'All India') qp.set('state', state);
   if (district) qp.set('district', district);
   if (market) qp.set('market', market);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) {
+    qp.set('date_from', selectedDate);
+    qp.set('date_to', selectedDate);
+  }
 
-  const hp = new URLSearchParams({ state: 'Karnataka', commodity });
+  const hp = new URLSearchParams({ commodity });
+  if (state && state !== 'All India') hp.set('state', state);
   if (district) hp.set('district', district);
   if (market) hp.set('market', market);
 
@@ -5251,7 +5990,7 @@ async function loadMandiDashboard({ compareNearby = false } = {}) {
     appState.mandiBoard.dailyStatus = dailyRes.body.data_status || 'unavailable';
     appState.mandiBoard.isDelayed = Boolean(dailyRes.body.is_delayed || dailyRes.body.data_status === 'delayed');
     appState.mandiBoard.reportingDate = dailyRes.body.reporting_date || '';
-    appState.mandiBoard.message = dailyRes.body.message || '';
+    appState.mandiBoard.message = dailyRes.body.message || dailyRes.body.warning || '';
   } else {
     appState.mandiBoard.records = [];
     appState.mandiBoard.dailyStatus = 'unavailable';
@@ -5269,6 +6008,7 @@ async function loadMandiDashboard({ compareNearby = false } = {}) {
     appState.mandiBoard.historyMessage = '';
   }
 
+  await hydrateMandiCedaMetadata();
   await refreshMandiMarketOptions(appState.mandiBoard.records);
   renderMandiDashboard();
   updateDashboardSummary();
@@ -6702,13 +7442,24 @@ async function initApp() {
 
   // Mandi Dashboard filters & nearby comparison handlers
   const mandiForm = document.getElementById('mandi-filter-form');
+  const mandiStateSel = document.getElementById('mandi-state-select');
   const mandiDistrictSel = document.getElementById('mandi-district-select');
   const mandiMarketSel = document.getElementById('mandi-market-select');
+  const mandiDateInput = document.getElementById('mandi-date-input');
   const mandiCompareBtn = document.getElementById('mandi-compare-btn');
 
   if (mandiForm) {
     mandiForm.addEventListener('submit', (e) => {
       e.preventDefault();
+      loadMandiDashboard({ compareNearby: false });
+    });
+  }
+  if (mandiStateSel) {
+    mandiStateSel.addEventListener('change', () => {
+      appState.mandiBoard.state = mandiStateSel.value || 'Karnataka';
+      appState.mandiBoard.district = '';
+      appState.mandiBoard.market = '';
+      populateMandiDistrictSelect();
       loadMandiDashboard({ compareNearby: false });
     });
   }
@@ -6721,6 +7472,11 @@ async function initApp() {
   }
   if (mandiMarketSel) {
     mandiMarketSel.addEventListener('change', () => {
+      loadMandiDashboard({ compareNearby: false });
+    });
+  }
+  if (mandiDateInput) {
+    mandiDateInput.addEventListener('change', () => {
       loadMandiDashboard({ compareNearby: false });
     });
   }
@@ -6748,6 +7504,8 @@ async function initApp() {
   initAuthHandlers();
   initLocationControls();
   initChatbot();
+
+  await detectRuntimeBackend();
 
   await Promise.all([
     loadCropsData(),
@@ -6783,12 +7541,14 @@ async function initApp() {
   renderStage4();
   fetchWeatherForecast();
   loadMandiDashboard({ compareNearby: false });
-  if (appState.authFarmer) {
+  loadChatStatus();
+  if (appState.backendAvailable && appState.authFarmer) {
     loadChatConversations();
   }
-  const initialPage = getRoutePage(typeof window !== 'undefined' ? window.location.pathname : '/');
+  const initialRoute = parseLocationRoute();
+  const initialPage = getRoutePage(initialRoute.pathname);
   renderRouteView(initialPage, {
-    cropId: getQueryCropId(typeof window !== 'undefined' ? window.location.search : '')
+    cropId: getQueryCropId(initialRoute.search)
   });
 }
 
@@ -6800,4 +7560,14 @@ if (typeof document !== 'undefined') {
   }
 }
 
-export { CROPS, formatINR, formatIndianNumber, scoreCrop, getTopRecommendations, applyLanguage };
+export {
+  CROPS,
+  formatINR,
+  formatIndianNumber,
+  scoreCrop,
+  getTopRecommendations,
+  applyLanguage,
+  resolveAppUrl,
+  normalizeRoutePath,
+  parseLocationRoute
+};

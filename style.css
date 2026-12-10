@@ -315,7 +315,7 @@ select {
   background-color: var(--deep-green-dark);
   background-image:
     linear-gradient(180deg, rgba(14, 42, 20, 0.56) 0%, rgba(14, 42, 20, 0.72) 100%),
-    url('/assets/landscape.jpg');
+    url('./assets/landscape.jpg');
   background-size: cover;
   background-position: center 55%;
   color: var(--text-on-dark);
@@ -1816,9 +1816,13 @@ select {
 
 .mandi-filter-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
   gap: 14px;
   align-items: end;
+}
+
+.mandi-attribution {
+  margin-top: 10px;
 }
 
 .mandi-filter-actions {
@@ -3458,6 +3462,19 @@ select {
   flex-shrink: 0;
 }
 
+.chat-source-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #eff6ec;
+  border: 1px solid #c5dec0;
+  color: var(--deep-green-dark);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
 .chat-bubble {
   padding: 12px 16px;
   border-radius: 14px;
@@ -3745,18 +3762,139 @@ select {
 }
 
 /* Auth & Farmer Account */
-.auth-card {
+.auth-shell {
   max-width: 680px;
-  padding: 24px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.auth-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auth-card {
+  width: 100%;
+  padding: 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.auth-card[hidden],
+.auth-choice-grid[hidden],
+.auth-subview[hidden],
+.auth-otp-panel[hidden],
+.auth-form[hidden] {
+  display: none;
+}
+
+.auth-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.auth-choice-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+  min-height: 118px;
+  padding: 20px 22px;
+  border-radius: var(--radius-md);
+  border: 2px solid var(--border-subtle);
+  background: var(--surface-tint);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.auth-choice-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--deep-green);
+  box-shadow: var(--shadow-soft);
+}
+
+.auth-choice-btn.is-primary {
+  background: var(--deep-green);
+  border-color: var(--deep-green);
+  color: var(--text-on-dark);
+}
+
+.auth-choice-btn.is-primary:hover {
+  background: var(--deep-green-dark);
+}
+
+.auth-choice-btn.is-primary .auth-choice-sub {
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.auth-choice-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.auth-choice-sub {
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.auth-subview {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
-.auth-tabs {
+.auth-subview-head {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.auth-otp-panel {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-tint);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.auth-otp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.auth-otp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.auth-otp-row .form-input {
+  flex: 1 1 160px;
+  min-width: 140px;
+}
+
+.auth-success-box {
+  align-items: flex-start;
 }
 
 .auth-form {
@@ -3824,6 +3962,7 @@ select {
   .weather-metrics-6,
   .results-secondary-grid,
   .best-specs-grid,
+  .auth-choice-grid,
   .auth-reg-grid {
     grid-template-columns: 1fr;
   }
@@ -3831,14 +3970,16 @@ select {
   .stage2-controls-card,
   .stage2-card,
   .stage2-symptom-card,
-  .stage3-sync-card {
+  .stage3-sync-card,
+  .auth-card {
     padding: 16px;
   }
 }
 
 @media (max-width: 600px) {
   .location-actions-row .btn,
-  .auth-form-actions .btn {
+  .auth-form-actions .btn,
+  .auth-otp-row .btn {
     width: 100%;
   }
 }

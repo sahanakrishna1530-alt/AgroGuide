@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgroGuide – Redirecting</title>
+  <script>
+    (function () {
+      var KNOWN_ROUTES = [
+        'find-crop',
+        'crop-guide',
+        'before-cultivation',
+        'during-cultivation',
+        'before-harvest',
+        'after-harvest',
+        'calendar',
+        'location-weather',
+        'market',
+        'chatbot',
+        'farm',
+        'account'
+      ];
+      var pathname = window.location.pathname || '/';
+      var search = window.location.search || '';
+      var host = String(window.location.hostname || '').toLowerCase();
+      var segments = pathname.split('/').filter(Boolean);
+
+      var basePath = '/';
+      var routePath = '/';
+
+      if (segments.length > 0 && KNOWN_ROUTES.indexOf(segments[0]) !== -1) {
+        basePath = '/';
+        routePath = '/' + segments[0];
+      } else if (segments.length >= 2 && KNOWN_ROUTES.indexOf(segments[1]) !== -1) {
+        basePath = '/' + segments[0] + '/';
+        routePath = '/' + segments[1];
+      } else if (segments.length > 0 && (host === 'github.io' || host.slice(-10) === '.github.io' || segments[0].toLowerCase() === 'agroguide')) {
+        basePath = '/' + segments[0] + '/';
+        routePath = '/';
+      } else {
+        basePath = '/';
+        routePath = '/';
+      }
+
+      var target = basePath + '#' + routePath + search;
+      window.location.replace(target);
+    })();
+  </script>
+</head>
+<body>
+  <p>Redirecting to AgroGuide...</p>
+</body>
+</html>

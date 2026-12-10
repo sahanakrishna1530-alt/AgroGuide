@@ -152,6 +152,24 @@ export class AgroGuideDatabase {
 
       CREATE INDEX IF NOT EXISTS idx_chat_msg_conv
         ON chat_messages (conversation_id, created_at ASC);
+
+      CREATE TABLE IF NOT EXISTS otp_challenges (
+        id TEXT PRIMARY KEY,
+        identifier TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        otp_salt TEXT NOT NULL,
+        otp_hash TEXT NOT NULL,
+        verify_token_hash TEXT DEFAULT '',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        verified_at TEXT DEFAULT '',
+        consumed_at TEXT DEFAULT '',
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_otp_ident_purpose
+        ON otp_challenges (identifier, purpose, created_at DESC);
     `);
   }
 
@@ -192,7 +210,236 @@ export class AgroGuideDatabase {
     }
   }
 
-  registerFarmer({ name, mobileOrEmail, identifier, password, confirmPassword, state, district, taluk = '', village, preferredLang, preferredLanguage } = {}) {
+  hashOpaqueToken(token) {
+    return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+  }
+
+  createOtpChallenge({ identifier, purpose } = {}) {
+    const cleanPurpose = String(purpose || '').trim();
+    if (!['register', 'reset_password'].includes(cleanPurpose)) {
+      return { ok: false, status: 400, message: 'Invalid OTP purpose.' };
+    }
+
+    const parsedIdent = normalizeIdentifier(identifier);
+    if (!parsedIdent) {
+      return {
+        ok: false,
+        status: 400,
+        message: 'Enter a valid 10-digit mobile number or email address.'
+      };
+    }
+
+    const existingFarmer = this.db
+      .prepare('SELECT id, name FROM farmers WHERE identifier = ?')
+      .get(parsedIdent.identifier);
+    if (cleanPurpose === 'register' && existingFarmer) {
+      return {
+        ok: false,
+        status: 409,
+        message: 'An account with this mobile number or email already exists.'
+      };
+    }
+    if (cleanPurpose === 'reset_password' && !existingFarmer) {
+      return {
+        ok: false,
+        status: 404,
+        message: 'No farmer account was found for this mobile number or email.'
+      };
+    }
+
+    const nowMs = Date.now();
+    const cooldownCutoffIso = new Date(nowMs - 60 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const recentChallenge = this.db
+      .prepare(
+        `SELECT id, created_at FROM otp_challenges
+         WHERE identifier = ? AND purpose = ? AND consumed_at = '' AND created_at > ?
+         ORDER BY created_at DESC, rowid DESC LIMIT 1`
+      )
+      .get(parsedIdent.identifier, cleanPurpose, cooldownCutoffIso);
+    if (recentChallenge) {
+      return {
+        ok: false,
+        status: 429,
+        errorCode: 'OTP_COOLDOWN',
+        message: 'Please wait 60 seconds before requesting another OTP.'
+      };
+    }
+
+    const hourCutoffIso = new Date(nowMs - 60 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const hourlyCount = this.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM otp_challenges
+         WHERE identifier = ? AND purpose = ? AND created_at > ?`
+      )
+      .get(parsedIdent.identifier, cleanPurpose, hourCutoffIso);
+    if (Number(hourlyCount?.cnt || 0) >= 5) {
+      return {
+        ok: false,
+        status: 429,
+        errorCode: 'OTP_RATE_LIMIT',
+        message: 'Too many OTP requests in the past hour. Please wait and try again later.'
+      };
+    }
+
+    const otpCode = String(crypto.randomInt(100000, 1000000));
+    const { salt, hash } = hashPassword(otpCode);
+    const id = crypto.randomUUID();
+    const createdAt = nowIso();
+    const expiresAt = new Date(nowMs + 10 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+    this.db
+      .prepare(
+        `INSERT INTO otp_challenges (
+          id, identifier, channel, purpose, otp_salt, otp_hash, expires_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(id, parsedIdent.identifier, parsedIdent.type, cleanPurpose, salt, hash, expiresAt, createdAt);
+
+    return {
+      ok: true,
+      status: 201,
+      challengeId: id,
+      identifier: parsedIdent.identifier,
+      channel: parsedIdent.type,
+      purpose: cleanPurpose,
+      farmerName: existingFarmer?.name || '',
+      otpCode,
+      expiresAt,
+      expiresInSeconds: 600
+    };
+  }
+
+  deleteOtpChallenge(id) {
+    if (!id) return false;
+    const res = this.db.prepare('DELETE FROM otp_challenges WHERE id = ?').run(id);
+    return res.changes > 0;
+  }
+
+  verifyOtpChallenge({ identifier, purpose, otpCode } = {}) {
+    const cleanPurpose = String(purpose || '').trim();
+    if (!['register', 'reset_password'].includes(cleanPurpose)) {
+      return { ok: false, status: 400, message: 'Invalid OTP purpose.' };
+    }
+    const parsedIdent = normalizeIdentifier(identifier);
+    if (!parsedIdent) {
+      return {
+        ok: false,
+        status: 400,
+        message: 'Enter a valid 10-digit mobile number or email address.'
+      };
+    }
+
+    const cleanCode = String(otpCode || '').trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      return {
+        ok: false,
+        status: 400,
+        message: 'Enter the 6-digit OTP sent to your mobile number or email.'
+      };
+    }
+
+    const row = this.db
+      .prepare(
+        `SELECT * FROM otp_challenges
+         WHERE identifier = ? AND purpose = ? AND consumed_at = ''
+         ORDER BY created_at DESC, rowid DESC LIMIT 1`
+      )
+      .get(parsedIdent.identifier, cleanPurpose);
+
+    if (!row) {
+      return {
+        ok: false,
+        status: 400,
+        errorCode: 'OTP_NOT_FOUND',
+        message: 'No active OTP request found. Click Send OTP first.'
+      };
+    }
+
+    if (row.expires_at < nowIso()) {
+      return {
+        ok: false,
+        status: 400,
+        errorCode: 'OTP_EXPIRED',
+        message: 'This OTP has expired. Please request a new OTP.'
+      };
+    }
+
+    if (Number(row.attempts || 0) >= 5) {
+      return {
+        ok: false,
+        status: 429,
+        errorCode: 'OTP_ATTEMPTS_EXCEEDED',
+        message: 'Too many invalid OTP attempts. Please request a new OTP.'
+      };
+    }
+
+    if (!verifyPassword(cleanCode, row.otp_salt, row.otp_hash)) {
+      this.db
+        .prepare('UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = ?')
+        .run(row.id);
+      return {
+        ok: false,
+        status: 400,
+        errorCode: 'OTP_INVALID',
+        message: 'Incorrect OTP code. Please check and try again.'
+      };
+    }
+
+    const otpToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = this.hashOpaqueToken(otpToken);
+    const ts = nowIso();
+    const extendedExpiry = new Date(Date.now() + 15 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+    this.db
+      .prepare(
+        `UPDATE otp_challenges
+         SET verify_token_hash = ?, verified_at = ?, expires_at = ?
+         WHERE id = ?`
+      )
+      .run(tokenHash, ts, extendedExpiry, row.id);
+
+    return {
+      ok: true,
+      status: 200,
+      otpToken,
+      identifier: parsedIdent.identifier,
+      channel: parsedIdent.type,
+      purpose: cleanPurpose,
+      expiresAt: extendedExpiry
+    };
+  }
+
+  findVerifiedOtpRow(identifier, purpose, otpToken) {
+    const cleanToken = String(otpToken || '').trim();
+    if (!cleanToken) return null;
+    const tokenHash = this.hashOpaqueToken(cleanToken);
+    const row = this.db
+      .prepare(
+        `SELECT * FROM otp_challenges
+         WHERE identifier = ? AND purpose = ? AND verify_token_hash = ?
+           AND verified_at != '' AND consumed_at = ''
+         ORDER BY created_at DESC, rowid DESC LIMIT 1`
+      )
+      .get(identifier, purpose, tokenHash);
+    if (!row || row.expires_at < nowIso()) return null;
+    return row;
+  }
+
+  registerFarmer({
+    name,
+    mobileOrEmail,
+    identifier,
+    otpToken,
+    password,
+    confirmPassword,
+    state,
+    district,
+    city,
+    taluk = '',
+    village,
+    preferredLang,
+    preferredLanguage
+  } = {}) {
     const cleanName = String(name || '').trim();
     if (cleanName.length < 2 || cleanName.length > 80) {
       return { ok: false, status: 400, message: 'Farmer name must be 2 to 80 characters.' };
@@ -204,6 +451,16 @@ export class AgroGuideDatabase {
         ok: false,
         status: 400,
         message: 'Enter a valid 10-digit mobile number or email address.'
+      };
+    }
+
+    const otpRow = this.findVerifiedOtpRow(parsedIdent.identifier, 'register', otpToken);
+    if (!otpRow) {
+      return {
+        ok: false,
+        status: 400,
+        errorCode: 'OTP_VERIFICATION_REQUIRED',
+        message: 'Verify the OTP sent to your mobile number or email before creating an account.'
       };
     }
 
@@ -225,14 +482,14 @@ export class AgroGuideDatabase {
     }
 
     const cleanState = String(state || '').trim();
-    const cleanDistrict = String(district || '').trim();
+    const cleanDistrict = String(district || city || '').trim();
     const cleanTaluk = String(taluk || '').trim();
     const cleanVillage = String(village || '').trim();
     if (!cleanState || !cleanDistrict || !cleanVillage) {
       return {
         ok: false,
         status: 400,
-        message: 'State, district, and village are required.'
+        message: 'State, city/district, and village are required.'
       };
     }
 
@@ -253,36 +510,141 @@ export class AgroGuideDatabase {
     const rawLang = preferredLang ?? preferredLanguage ?? 'en';
     const lang = ALLOWED_LANGS.has(rawLang) ? rawLang : 'en';
 
-    this.db
-      .prepare(
-        `INSERT INTO farmers (
-          id, name, identifier, identifier_type, mobile_number, email,
-          password_salt, password_hash, state, district, taluk, village,
-          preferred_lang, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        id,
-        cleanName,
-        parsedIdent.identifier,
-        parsedIdent.type,
-        parsedIdent.mobileNumber,
-        parsedIdent.email,
-        salt,
-        hash,
-        cleanState,
-        cleanDistrict,
-        cleanTaluk,
-        cleanVillage,
-        lang,
-        ts,
-        ts
-      );
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const claim = this.db
+        .prepare(
+          `UPDATE otp_challenges SET consumed_at = ?
+           WHERE id = ? AND consumed_at = '' AND verified_at != ''`
+        )
+        .run(ts, otpRow.id);
+      if (!claim || claim.changes !== 1) {
+        this.db.exec('ROLLBACK');
+        return {
+          ok: false,
+          status: 400,
+          errorCode: 'OTP_VERIFICATION_REQUIRED',
+          message: 'Your OTP verification expired or was already used. Please verify a new OTP.'
+        };
+      }
+
+      this.db
+        .prepare(
+          `INSERT INTO farmers (
+            id, name, identifier, identifier_type, mobile_number, email,
+            password_salt, password_hash, state, district, taluk, village,
+            preferred_lang, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          id,
+          cleanName,
+          parsedIdent.identifier,
+          parsedIdent.type,
+          parsedIdent.mobileNumber,
+          parsedIdent.email,
+          salt,
+          hash,
+          cleanState,
+          cleanDistrict,
+          cleanTaluk,
+          cleanVillage,
+          lang,
+          ts,
+          ts
+        );
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
 
     const row = this.db.prepare('SELECT * FROM farmers WHERE id = ?').get(id);
     const farmer = sanitizeFarmerRow(row);
-    const token = this.signSessionToken(farmer);
-    return { ok: true, status: 201, farmer, token };
+    return { ok: true, status: 201, farmer };
+  }
+
+  resetPasswordWithOtp({ identifier, otpToken, newPassword, confirmPassword } = {}) {
+    const parsedIdent = normalizeIdentifier(identifier);
+    if (!parsedIdent) {
+      return {
+        ok: false,
+        status: 400,
+        message: 'Enter a valid registered 10-digit mobile number or email address.'
+      };
+    }
+
+    const row = this.db
+      .prepare('SELECT id FROM farmers WHERE identifier = ?')
+      .get(parsedIdent.identifier);
+    if (!row) {
+      return {
+        ok: false,
+        status: 404,
+        message: 'No farmer account found for this mobile number or email.'
+      };
+    }
+
+    const otpRow = this.findVerifiedOtpRow(parsedIdent.identifier, 'reset_password', otpToken);
+    if (!otpRow) {
+      return {
+        ok: false,
+        status: 400,
+        errorCode: 'OTP_VERIFICATION_REQUIRED',
+        message: 'Complete OTP verification before resetting your password.'
+      };
+    }
+
+    const pwd = String(newPassword || '');
+    if (pwd.length < 8 || pwd.length > 128) {
+      return {
+        ok: false,
+        status: 400,
+        message: 'New password must be at least 8 characters.'
+      };
+    }
+    if (pwd !== String(confirmPassword || '')) {
+      return {
+        ok: false,
+        status: 400,
+        message: 'New password and confirmation do not match.'
+      };
+    }
+
+    const { salt, hash } = hashPassword(pwd);
+    const ts = nowIso();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const claim = this.db
+        .prepare(
+          `UPDATE otp_challenges SET consumed_at = ?
+           WHERE id = ? AND consumed_at = '' AND verified_at != ''`
+        )
+        .run(ts, otpRow.id);
+      if (!claim || claim.changes !== 1) {
+        this.db.exec('ROLLBACK');
+        return {
+          ok: false,
+          status: 400,
+          errorCode: 'OTP_VERIFICATION_REQUIRED',
+          message: 'Your OTP verification expired or was already used. Please request a new OTP.'
+        };
+      }
+
+      this.db
+        .prepare('UPDATE farmers SET password_salt = ?, password_hash = ?, updated_at = ? WHERE id = ?')
+        .run(salt, hash, ts, row.id);
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      message: 'Password reset successfully. Sign in with your new password.'
+    };
   }
 
   loginFarmer({ identifier, password }) {
