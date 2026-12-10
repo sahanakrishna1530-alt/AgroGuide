@@ -2517,17 +2517,6 @@ export function createApp({
     if (config.geminiApiKey) {
       safeMsg = safeMsg.split(config.geminiApiKey).join('[REDACTED]');
     }
-    console.error('[AgroGuide Gemini]', {
-      name: err?.name || 'Error',
-      status,
-      code: errCodeRaw,
-      rpcStatus: rpcInfo.rpcStatus || undefined,
-      reason: rpcInfo.reason || undefined,
-      quotaIds: rpcInfo.quotaIds.length ? rpcInfo.quotaIds : undefined,
-      quotaMetrics: rpcInfo.quotaMetrics.length ? rpcInfo.quotaMetrics : undefined,
-      retryAfterSeconds: rpcInfo.retryAfterSeconds || undefined,
-      message: safeMsg
-    });
     const combined = `${errCodeRaw} ${rpcInfo.rpcStatus} ${rpcInfo.reason} ${safeMsg}`;
 
     if (
@@ -3067,7 +3056,22 @@ export function createApp({
         parts: [{ text: clippedText }]
       });
     }
-    const safeHistory = trimmedReversed.reverse();
+    const rawSafeHistory = trimmedReversed.reverse();
+    while (rawSafeHistory.length > 0 && rawSafeHistory[0].role === 'model') {
+      rawSafeHistory.shift();
+    }
+    const safeHistory = [];
+    for (const turn of rawSafeHistory) {
+      const prev = safeHistory[safeHistory.length - 1];
+      if (prev && prev.role === turn.role) {
+        prev.parts[0].text = `${prev.parts[0].text}\n${turn.parts[0].text}`.slice(0, 1400);
+      } else {
+        safeHistory.push(turn);
+      }
+    }
+    if (safeHistory.length > 0 && safeHistory[safeHistory.length - 1].role === 'user') {
+      safeHistory.pop();
+    }
 
     const contents = [
       ...safeHistory,
@@ -3076,7 +3080,8 @@ export function createApp({
 
     let replyText = '';
     let lastClassifiedError = null;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    const retryDelaysMs = [800, 1600];
+    for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
       try {
         const response = await ai.models.generateContent({
           model: GEMINI_MODEL,
@@ -3091,10 +3096,10 @@ export function createApp({
         break;
       } catch (err) {
         lastClassifiedError = classifyGeminiError(err);
-        if (!lastClassifiedError.retryable || attempt === 1) {
+        if (!lastClassifiedError.retryable || attempt >= retryDelaysMs.length) {
           break;
         }
-        await new Promise((resolve) => setTimeout(resolve, 1200));
+        await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
       }
     }
 
