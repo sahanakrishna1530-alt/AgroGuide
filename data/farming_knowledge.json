@@ -49,9 +49,9 @@
       "category": "crop_selection_land_prep",
       "asksForContext": true,
       "keywords": [
-        "land preparation", "prepare land", "prepare my land", "plough", "ploughing", "tillage", "field prep", "seedbed", "furrow", "levelling",
-        "ಭೂಮಿ ಸಿದ್ಧತೆ", "ಭೂಮಿಯನ್ನು ಹೇಗೆ ಸಿದ್ಧಪಡಿಸಬೇಕು", "ಉಳುಮೆ", "ಹೊಲ", "ಮಡಿ",
-        "भूमि तैयारी", "भूमि कैसे तैयार", "जुताई", "खेत तैयार", "समतल", "क्यारी"
+        "land preparation", "prepare land", "prepare my land", "prepare soil", "soil preparation", "plough", "ploughing", "tillage", "field prep", "seedbed", "furrow", "levelling",
+        "ಭೂಮಿ ಸಿದ್ಧತೆ", "ಮಣ್ಣಿನ ಸಿದ್ಧತೆ", "ಮಣ್ಣು ಸಿದ್ಧತೆ", "ಭೂಮಿಯನ್ನು ಹೇಗೆ ಸಿದ್ಧಪಡಿಸಬೇಕು", "ಉಳುಮೆ", "ಹೊಲ", "ಮಡಿ",
+        "भूमि तैयारी", "मिट्टी की तैयारी", "भूमि कैसे तैयार", "जुताई", "खेत तैयार", "समतल", "क्यारी"
       ],
       "en": {
         "title": "Practical Land Preparation Before Sowing",

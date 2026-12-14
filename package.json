@@ -4,6 +4,10 @@
   "private": true,
   "description": "AgroGuide – From Seed to Sale: crop, weather, and market guidance for small and marginal farmers.",
   "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",

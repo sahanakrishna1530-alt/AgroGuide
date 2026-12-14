@@ -113,6 +113,42 @@ select {
   display: none;
 }
 
+.voice-alert-bar {
+  position: sticky;
+  top: 72px;
+  z-index: 95;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  width: min(1120px, 92%);
+  margin: 12px auto 0;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--deep-green-dark);
+  border: 2px solid var(--lime-green);
+  color: var(--text-on-dark);
+  font-size: 0.94rem;
+  font-weight: 500;
+  box-shadow: var(--shadow-md);
+}
+
+.voice-alert-bar[hidden] {
+  display: none;
+}
+
+.voice-alert-text {
+  flex: 1 1 260px;
+}
+
+.voice-alert-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 /* --------------------------------------------------------------------------
    NAVIGATION BAR (DEEP GREEN HEADER WITH RESTRAINED FROSTED EFFECT)
    -------------------------------------------------------------------------- */

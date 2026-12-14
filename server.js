@@ -1,8 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
-import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
@@ -42,10 +41,83 @@ loadDotenvFile(path.join(PROJECT_ROOT, '.env'));
 
 const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 
+function parsePortEnv(rawPort, fallback = 3000) {
+  const parsed = Number.parseInt(String(rawPort ?? '').trim(), 10);
+  if (Number.isFinite(parsed) && parsed > 0 && parsed <= 65535) {
+    return parsed;
+  }
+  return fallback;
+}
+
+function resolveBindHost(rawHost) {
+  const cleaned = String(rawHost || '').trim();
+  const low = cleaned.toLowerCase();
+  if (!cleaned || low === 'localhost' || low === '127.0.0.1' || low === '::1' || low === '0:0:0:0:0:0:0:1') {
+    return '0.0.0.0';
+  }
+  return cleaned;
+}
+
+function isWritablePath(targetPath) {
+  try {
+    fs.accessSync(targetPath, fs.constants.R_OK | fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveRuntimeDataDir(defaultDir) {
+  const explicitDir = String(process.env.AGROGUIDE_DATA_DIR || '').trim();
+  const candidateDir = explicitDir || defaultDir;
+  const runtimeFiles = ['.agroguide.db', 'stored_mandi_prices.json', '.admin_auth.json', '.ceda_meta_cache.json'];
+  if (explicitDir) {
+    try {
+      fs.mkdirSync(explicitDir, { recursive: true });
+    } catch {
+      // fall through to tmpdir fallback if unwritable
+    }
+  }
+  const dirWritable = isWritablePath(candidateDir);
+  const existingFilesWritable =
+    dirWritable &&
+    runtimeFiles.every((fname) => {
+      const full = path.join(candidateDir, fname);
+      return !fs.existsSync(full) || isWritablePath(full);
+    });
+  if (existingFilesWritable) {
+    return candidateDir;
+  }
+
+  const fallbackDir = path.join(os.tmpdir(), 'agroguide-data');
+  try {
+    fs.mkdirSync(fallbackDir, { recursive: true });
+    for (const fname of runtimeFiles) {
+      const src = path.join(defaultDir, fname);
+      const dest = path.join(fallbackDir, fname);
+      if (fs.existsSync(src) && !fs.existsSync(dest)) {
+        try {
+          fs.copyFileSync(src, dest);
+        } catch {
+          // ignore read-only seed copy failures
+        }
+      }
+    }
+  } catch {
+    // ignore tmpdir setup failures; DB initializer has :memory: fallback
+  }
+  return fallbackDir;
+}
+
 export function buildConfig(overrides = {}) {
+  const projectDataDir = path.join(PROJECT_ROOT, 'data');
+  const hasPathOverride = Boolean(overrides.storedPricesPath || overrides.dbPath);
+  const runtimeDataDir = hasPathOverride ? projectDataDir : resolveRuntimeDataDir(projectDataDir);
+  const explicitDbPath = !hasPathOverride ? String(process.env.DB_PATH || '').trim() : '';
+
   const merged = {
-    host: process.env.HOST || '0.0.0.0',
-    port: Number.parseInt(process.env.PORT || '3000', 10) || 3000,
+    host: resolveBindHost(process.env.HOST),
+    port: parsePortEnv(process.env.PORT, 3000),
     dataGovInApiKey: process.env.DATA_GOV_IN_API_KEY || '',
     dataGovInResourceId:
       process.env.DATA_GOV_IN_RESOURCE_ID || '9ef84268-d588-465a-a308-a864a43d0070',
@@ -55,15 +127,20 @@ export function buildConfig(overrides = {}) {
     cedaBaseUrl: process.env.CEDA_BASE_URL || 'https://api.ceda.ashoka.edu.in/v1',
     adminPasscode: process.env.ADMIN_PASSCODE || '',
     geminiApiKey: process.env.GEMINI_API_KEY || process.env.AGROGUIDE || '',
+    googleCloudTtsApiKey: process.env.GOOGLE_CLOUD_TTS_API_KEY || '',
+    googleCloudTtsVoice: process.env.GOOGLE_CLOUD_TTS_VOICE || 'kn-IN-Standard-A',
+    googleApplicationCredentials: process.env.GOOGLE_APPLICATION_CREDENTIALS || '',
     sessionSecret: process.env.SESSION_SECRET || EPHEMERAL_SESSION_SECRET,
-    storedPricesPath: path.join(PROJECT_ROOT, 'data', 'stored_mandi_prices.json'),
-    adminAuthPath: path.join(PROJECT_ROOT, 'data', '.admin_auth.json'),
+    storedPricesPath: path.join(runtimeDataDir, 'stored_mandi_prices.json'),
+    adminAuthPath: path.join(runtimeDataDir, '.admin_auth.json'),
     cedaMetaCachePath: overrides.storedPricesPath
       ? path.join(path.dirname(overrides.storedPricesPath), '.ceda_meta_cache.json')
-      : path.join(PROJECT_ROOT, 'data', '.ceda_meta_cache.json'),
-    dbPath: overrides.storedPricesPath
+      : path.join(runtimeDataDir, '.ceda_meta_cache.json'),
+    dbPath: explicitDbPath
+      ? explicitDbPath
+      : overrides.storedPricesPath
       ? path.join(path.dirname(overrides.storedPricesPath), '.agroguide.db')
-      : path.join(PROJECT_ROOT, 'data', '.agroguide.db'),
+      : path.join(runtimeDataDir, '.agroguide.db'),
     requestTimeoutMs: Math.round(
       (Number.parseFloat(process.env.REQUEST_TIMEOUT_SECONDS || '8.0') || 8.0) * 1000
     ),
@@ -72,18 +149,6 @@ export function buildConfig(overrides = {}) {
     historicalCacheTtlSeconds:
       Number.parseInt(process.env.HISTORICAL_CACHE_TTL_SECONDS || '604800', 10) || 604800,
     allowedOrigins: process.env.ALLOWED_ORIGINS || '*',
-    resendApiKey: process.env.RESEND_API_KEY || '',
-    otpFromEmail: process.env.OTP_FROM_EMAIL || '',
-    smtpHost: process.env.SMTP_HOST || '',
-    smtpPort: Number.parseInt(process.env.SMTP_PORT || '587', 10) || 587,
-    smtpSecure: String(process.env.SMTP_SECURE || '').toLowerCase() === 'true',
-    smtpUser: process.env.SMTP_USER || '',
-    smtpPass: process.env.SMTP_PASS || '',
-    twilioAccountSid: process.env.TWILIO_ACCOUNT_SID || '',
-    twilioAuthToken: process.env.TWILIO_AUTH_TOKEN || '',
-    twilioFromNumber: process.env.TWILIO_FROM_NUMBER || '',
-    otpWebhookUrl: process.env.OTP_WEBHOOK_URL || '',
-    otpWebhookSecret: process.env.OTP_WEBHOOK_SECRET || '',
     ...overrides
   };
   merged.dataGovInApiKey = String(merged.dataGovInApiKey || '').trim();
@@ -99,16 +164,9 @@ export function buildConfig(overrides = {}) {
     .replace(/\/+$/, '');
   merged.adminPasscode = String(merged.adminPasscode || '').trim();
   merged.geminiApiKey = String(merged.geminiApiKey || '').trim();
-  merged.resendApiKey = String(merged.resendApiKey || '').trim();
-  merged.otpFromEmail = String(merged.otpFromEmail || '').trim();
-  merged.smtpHost = String(merged.smtpHost || '').trim();
-  merged.smtpUser = String(merged.smtpUser || '').trim();
-  merged.smtpPass = String(merged.smtpPass || '').trim();
-  merged.twilioAccountSid = String(merged.twilioAccountSid || '').trim();
-  merged.twilioAuthToken = String(merged.twilioAuthToken || '').trim();
-  merged.twilioFromNumber = String(merged.twilioFromNumber || '').trim();
-  merged.otpWebhookUrl = String(merged.otpWebhookUrl || '').trim();
-  merged.otpWebhookSecret = String(merged.otpWebhookSecret || '').trim();
+  merged.googleCloudTtsApiKey = String(merged.googleCloudTtsApiKey || '').trim();
+  merged.googleCloudTtsVoice = String(merged.googleCloudTtsVoice || 'kn-IN-Standard-A').trim();
+  merged.googleApplicationCredentials = String(merged.googleApplicationCredentials || '').trim();
   return merged;
 }
 
@@ -1140,131 +1198,103 @@ function cedaUnavailable(reason, { httpStatus = null, errorCode = 'ceda_unavaila
   };
 }
 
-async function sendSmtpEmail({ host, port = 587, secure = false, user = '', pass = '', from, to, subject, text, timeoutMs = 10000 }) {
-  const safePort = Number(port) || (secure ? 465 : 587);
-  const useImplicitTls = Boolean(secure || safePort === 465);
+function scrubSecretText(raw, secrets = []) {
+  let out = String(raw || '');
+  out = out.replace(/([?&]api-key=)[^&\s]+/gi, '$1REDACTED');
+  out = out.replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1REDACTED');
+  for (const s of secrets) {
+    if (s && s.length >= 4) {
+      out = out.split(s).join('REDACTED');
+    }
+  }
+  return out;
+}
 
-  return new Promise((resolve, reject) => {
-    let socket = useImplicitTls
-      ? tls.connect({ host, port: safePort, servername: host })
-      : net.connect({ host, port: safePort });
-    let buffer = '';
-    let settled = false;
-    let waitQueue = [];
+function stripMarkdownForTts(rawText) {
+  let text = String(rawText || '');
+  if (!text.trim()) return '';
+  text = text.replace(/```[^\n]*\n?([\s\S]*?)```/g, ' $1 ');
+  text = text.replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1');
+  text = text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+  text = text.replace(/`([^`]*)`/g, '$1');
 
-    const cleanup = () => {
-      try {
-        socket.removeAllListeners();
-        socket.destroy();
-      } catch {
-        // ignore cleanup error
-      }
-    };
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const cleanedLines = [];
+  for (const rawLine of lines) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    if (/^[-*_]{3,}$/.test(line)) continue;
+    line = line.replace(/^#{1,6}\s+/, '').replace(/^>+\s*/, '');
+    line = line.replace(/^[-*+•]\s+/, '');
+    line = line
+      .replace(/\*\*\*([^*]+)\*\*\*/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/\*([^*\n]+)\*/g, '$1')
+      .replace(/___([^_]+)___/g, '$1')
+      .replace(/__([^_]+)__/g, '$1')
+      .replace(/(^|[\s(])_([^_\n]+)_([\s).,!?:;]|$)/g, '$1$2$3')
+      .replace(/~~([^~]+)~~/g, '$1');
+    line = line.replace(/[*`]+/g, ' ').replace(/(^|\s)#+(?=\s|$)/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    if (line) cleanedLines.push(line);
+  }
+  return cleanedLines
+    .map((line) => (/[.!?।॥,:;]$/.test(line) ? line : `${line}.`))
+    .join(' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
 
-    const fail = (err) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      const pending = waitQueue;
-      waitQueue = [];
-      for (const p of pending) p.reject(err);
-      reject(err);
-    };
-
-    const attachSocket = (sock) => {
-      sock.setEncoding('utf8');
-      sock.setTimeout(timeoutMs, () => fail(new Error('SMTP connection timed out')));
-      sock.on('error', (err) => fail(err));
-      sock.on('data', (chunk) => {
-        buffer += chunk;
-        const lines = buffer.split(/\r?\n/);
-        buffer = lines.pop() || '';
-        for (const line of lines) {
-          if (/^\d{3}\s/.test(line)) {
-            const code = Number.parseInt(line.slice(0, 3), 10);
-            const current = waitQueue.shift();
-            if (current) current.resolve({ code, line });
-          }
-        }
-      });
-    };
-
-    const nextReply = () =>
-      new Promise((resReply, rejReply) => {
-        waitQueue.push({ resolve: resReply, reject: rejReply });
-      });
-
-    const cmd = async (line, expectedCodes = [250]) => {
-      const replyPromise = nextReply();
-      socket.write(`${line}\r\n`);
-      const reply = await replyPromise;
-      if (!expectedCodes.includes(reply.code)) {
-        throw new Error(`SMTP error (${reply.code}): ${reply.line}`);
-      }
-      return reply;
-    };
-
-    attachSocket(socket);
-
-    (async () => {
-      const greeting = await nextReply();
-      if (greeting.code !== 220) {
-        throw new Error(`Unexpected SMTP greeting (${greeting.code})`);
-      }
-
-      const ehlo = await cmd('EHLO agroguide.local', [250]);
-      if (!useImplicitTls && (safePort === 587 || /STARTTLS/i.test(ehlo.line))) {
-        await cmd('STARTTLS', [220]);
-        socket = await new Promise((resTls, rejTls) => {
-          const tlsSock = tls.connect({ socket, servername: host }, () => resTls(tlsSock));
-          tlsSock.once('error', rejTls);
-        });
-        buffer = '';
-        attachSocket(socket);
-        await cmd('EHLO agroguide.local', [250]);
-      }
-
-      if (user && pass) {
-        await cmd('AUTH LOGIN', [334]);
-        await cmd(Buffer.from(user, 'utf8').toString('base64'), [334]);
-        await cmd(Buffer.from(pass, 'utf8').toString('base64'), [235]);
-      }
-
-      await cmd(`MAIL FROM:<${from}>`, [250]);
-      await cmd(`RCPT TO:<${to}>`, [250, 251]);
-      await cmd('DATA', [354]);
-      const msgLines = [
-        `From: AgroGuide <${from}>`,
-        `To: <${to}>`,
-        `Subject: ${subject}`,
-        'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset=UTF-8',
-        '',
-        text,
-        '.'
-      ]
-        .join('\r\n');
-      await cmd(msgLines, [250]);
-      await cmd('QUIT', [221]).catch(() => {});
-      if (!settled) {
-        settled = true;
-        cleanup();
-        resolve({ ok: true });
-      }
-    })().catch(fail);
-  });
+function truncateUtf8ToSentenceLimit(text, maxBytes = 4500) {
+  const input = String(text || '').trim();
+  if (Buffer.byteLength(input, 'utf8') <= maxBytes) return input;
+  const sentences = input.split(/(?<=[.!?।॥])\s+/);
+  let out = '';
+  for (const s of sentences) {
+    const candidate = out ? `${out} ${s}` : s;
+    if (Buffer.byteLength(candidate, 'utf8') > maxBytes) break;
+    out = candidate;
+  }
+  if (out) return out;
+  let trimmed = '';
+  for (const ch of input) {
+    if (Buffer.byteLength(trimmed + ch, 'utf8') > maxBytes) break;
+    trimmed += ch;
+  }
+  return trimmed.trim();
 }
 
 export function createApp({
   config: configOverrides = {},
   fetchImpl = globalThis.fetch,
   aiClientFactory = null,
-  otpSender = null
+  ttsSynthesizer = null
 } = {}) {
   const config = buildConfig(configOverrides);
   const marketCache = new InMemoryMarketCache();
   const storedStore = new StoredMandiStore(config.storedPricesPath);
-  const farmerDb = new AgroGuideDatabase(config.dbPath, config.sessionSecret);
+  const scrubSecrets = (txt) =>
+    scrubSecretText(txt, [
+      config.dataGovInApiKey,
+      config.cedaApiKey,
+      config.geminiApiKey,
+      config.googleCloudTtsApiKey
+    ]);
+  let farmerDb;
+  try {
+    farmerDb = new AgroGuideDatabase(config.dbPath, config.sessionSecret);
+  } catch (err) {
+    const tmpDbPath = path.join(os.tmpdir(), 'agroguide-data', '.agroguide.db');
+    if (config.dbPath !== tmpDbPath && config.dbPath !== ':memory:') {
+      try {
+        farmerDb = new AgroGuideDatabase(tmpDbPath, config.sessionSecret);
+      } catch {
+        farmerDb = new AgroGuideDatabase(':memory:', config.sessionSecret);
+      }
+    } else {
+      farmerDb = new AgroGuideDatabase(':memory:', config.sessionSecret);
+    }
+    console.warn(`AgroGuide SQLite fallback active (${err?.message || 'disk storage unavailable'}).`);
+  }
 
   function cedaHeaders() {
     return {
@@ -1284,7 +1314,21 @@ export function createApp({
   }
 
   const cedaInFlight = new Map();
+  const cedaPriceInFlight = new Map();
   let cedaRateLimitUntilMs = 0;
+  let cedaPriceQueue = Promise.resolve();
+
+  function scheduleCedaPriceRequest(task) {
+    const run = cedaPriceQueue.then(async () => {
+      const out = await task();
+      if (fetchImpl === globalThis.fetch) {
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      return out;
+    });
+    cedaPriceQueue = run.catch(() => {});
+    return run;
+  }
 
   function checkCedaRateLimitCooldown() {
     const remainingSec = Math.ceil((cedaRateLimitUntilMs - Date.now()) / 1000);
@@ -1299,7 +1343,7 @@ export function createApp({
 
   function noteCedaRateLimitResponse(resp) {
     const retryAfter = Number.parseInt(resp?.headers?.get?.('retry-after') || '', 10);
-    const cooldownSec = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 120) : 35;
+    const cooldownSec = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 60) : 25;
     cedaRateLimitUntilMs = Date.now() + cooldownSec * 1000;
   }
 
@@ -1337,6 +1381,56 @@ export function createApp({
     }
   }
 
+  function cedaPriceCacheFilePath() {
+    if (!config.cedaMetaCachePath) return '';
+    return path.join(path.dirname(config.cedaMetaCachePath), '.ceda_price_cache.json');
+  }
+
+  function readCedaDiskPrice(cacheKey, maxAgeSeconds, allowStale = false) {
+    try {
+      const filePath = cedaPriceCacheFilePath();
+      if (!filePath || !fs.existsSync(filePath)) return null;
+      const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+      const entry = raw && raw[cacheKey];
+      if (!entry || !entry.savedAtMs || !entry.payload) return null;
+      const ageSec = (Date.now() - entry.savedAtMs) / 1000;
+      if (!allowStale && ageSec > maxAgeSeconds) return null;
+      return { payload: entry.payload, cached_at: new Date(entry.savedAtMs).toISOString() };
+    } catch {
+      return null;
+    }
+  }
+
+  function writeCedaDiskPrice(cacheKey, payload) {
+    const filePath = cedaPriceCacheFilePath();
+    if (!filePath) return;
+    try {
+      let existing = {};
+      if (fs.existsSync(filePath)) {
+        try {
+          existing = JSON.parse(fs.readFileSync(filePath, 'utf-8')) || {};
+        } catch {
+          existing = {};
+        }
+      }
+      // Keep disk cache bounded to most recent 80 entries
+      const keys = Object.keys(existing);
+      if (keys.length >= 80) {
+        keys
+          .sort((a, b) => (existing[a]?.savedAtMs || 0) - (existing[b]?.savedAtMs || 0))
+          .slice(0, keys.length - 79)
+          .forEach((k) => delete existing[k]);
+      }
+      existing[cacheKey] = { savedAtMs: Date.now(), payload };
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(existing), 'utf-8');
+      fs.renameSync(tmp, filePath);
+    } catch {
+      // ignore optional disk price cache errors
+    }
+  }
+
   function extractCedaList(body, primaryKey) {
     if (Array.isArray(body)) return body;
     if (!body || typeof body !== 'object') return null;
@@ -1371,6 +1465,70 @@ export function createApp({
     return `{${parts.join(', ')}}`;
   }
 
+  function normalizeCedaCommodityItem(c) {
+    if (!c || typeof c !== 'object') return null;
+    const id = Number(c.id ?? c.commodity_id);
+    const name = String(c.name ?? c.commodity_name ?? '').trim();
+    if (!Number.isFinite(id) || id <= 0 || !name) return null;
+    return {
+      ...c,
+      id,
+      name,
+      commodity_id: id,
+      commodity_name: name
+    };
+  }
+
+  function normalizeCedaCommoditiesList(items) {
+    if (!Array.isArray(items)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of items) {
+      const item = normalizeCedaCommodityItem(raw);
+      if (!item || seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push(item);
+    }
+    return out;
+  }
+
+  function normalizeCedaGeographiesList(geographies) {
+    if (!Array.isArray(geographies)) return [];
+    const byState = new Map();
+    for (const entry of geographies) {
+      if (!entry || typeof entry !== 'object') continue;
+      const sid = Number(entry.state_id ?? entry.census_state_id);
+      const sname = String(entry.state_name ?? entry.census_state_name ?? '').trim();
+      if (!Number.isFinite(sid) || sid <= 0 || !sname) continue;
+      if (!byState.has(sid)) {
+        byState.set(sid, { state_id: sid, state_name: sname, districts: [], _seenDistricts: new Set() });
+      }
+      const st = byState.get(sid);
+      if (Array.isArray(entry.districts)) {
+        for (const d of entry.districts) {
+          if (!d || typeof d !== 'object') continue;
+          const did = Number(d.district_id ?? d.census_district_id);
+          const dname = String(d.district_name ?? d.census_district_name ?? '').trim();
+          if (!Number.isFinite(did) || did <= 0 || !dname || st._seenDistricts.has(did)) continue;
+          st._seenDistricts.add(did);
+          st.districts.push({ district_id: did, district_name: dname });
+        }
+      } else {
+        const did = Number(entry.district_id ?? entry.census_district_id);
+        const dname = String(entry.district_name ?? entry.census_district_name ?? '').trim();
+        if (Number.isFinite(did) && did > 0 && dname && !st._seenDistricts.has(did)) {
+          st._seenDistricts.add(did);
+          st.districts.push({ district_id: did, district_name: dname });
+        }
+      }
+    }
+    return Array.from(byState.values()).map(({ state_id, state_name, districts }) => ({
+      state_id,
+      state_name,
+      districts: districts.sort((a, b) => a.district_name.localeCompare(b.district_name))
+    }));
+  }
+
   async function fetchCedaCommodities() {
     const cacheParams = { endpoint: 'ceda_commodities' };
     const cached = marketCache.get('ceda_meta', cacheParams, config.historicalCacheTtlSeconds);
@@ -1379,8 +1537,14 @@ export function createApp({
     }
     const diskCached = readCedaDiskMeta('commodities');
     if (diskCached && Array.isArray(diskCached.commodities) && diskCached.commodities.length > 0) {
-      marketCache.set('ceda_meta', cacheParams, diskCached);
-      return { ...diskCached, data_status: 'cached' };
+      const normalizedDisk = {
+        ...diskCached,
+        commodities: normalizeCedaCommoditiesList(diskCached.commodities)
+      };
+      if (normalizedDisk.commodities.length > 0) {
+        marketCache.set('ceda_meta', cacheParams, normalizedDisk);
+        return { ...normalizedDisk, data_status: 'cached' };
+      }
     }
 
     if (!config.cedaApiKey) {
@@ -1437,13 +1601,14 @@ export function createApp({
         return cedaUnavailable('CEDA returned invalid JSON.', { errorCode: 'invalid_json' });
       }
 
-      const items = extractCedaList(body, 'commodities');
-      if (!items) {
+      const rawItems = extractCedaList(body, 'commodities');
+      if (!rawItems) {
         return cedaUnavailable(
           `Unexpected CEDA commodities response shape (${describeJsonShape(body)}).`,
           { errorCode: 'unexpected_shape' }
         );
       }
+      const items = normalizeCedaCommoditiesList(rawItems);
 
       const result = {
         ok: true,
@@ -1474,8 +1639,14 @@ export function createApp({
     }
     const diskCached = readCedaDiskMeta('geographies');
     if (diskCached && Array.isArray(diskCached.geographies) && diskCached.geographies.length > 0) {
-      marketCache.set('ceda_meta', cacheParams, diskCached);
-      return { ...diskCached, data_status: 'cached' };
+      const normalizedDisk = {
+        ...diskCached,
+        geographies: normalizeCedaGeographiesList(diskCached.geographies)
+      };
+      if (normalizedDisk.geographies.length > 0) {
+        marketCache.set('ceda_meta', cacheParams, normalizedDisk);
+        return { ...normalizedDisk, data_status: 'cached' };
+      }
     }
 
     if (!config.cedaApiKey) {
@@ -1525,13 +1696,14 @@ export function createApp({
         return cedaUnavailable('CEDA geographies returned invalid JSON.', { errorCode: 'invalid_json' });
       }
 
-      const geographies = extractCedaList(body, 'geographies');
-      if (!geographies) {
+      const rawGeos = extractCedaList(body, 'geographies');
+      if (!rawGeos) {
         return cedaUnavailable(
           `Unexpected CEDA geographies response shape (${describeJsonShape(body)}).`,
           { errorCode: 'unexpected_shape' }
         );
       }
+      const geographies = normalizeCedaGeographiesList(rawGeos);
 
       const result = {
         ok: true,
@@ -1560,15 +1732,21 @@ export function createApp({
     const candidates = [queryName.trim(), ...(COMMODITY_ALIASES[clean] || [])];
     for (const cand of candidates) {
       const cl = cand.toLowerCase();
-      const exact = commodities.find((c) => String(c.name || '').trim().toLowerCase() === cl);
-      if (exact) return exact;
+      const exact = commodities.find(
+        (c) => String(c.name ?? c.commodity_name ?? '').trim().toLowerCase() === cl
+      );
+      if (exact) return normalizeCedaCommodityItem(exact) || exact;
     }
     for (const cand of candidates) {
       const cl = cand.toLowerCase();
       const matches = commodities
-        .filter((c) => String(c.name || '').toLowerCase().includes(cl))
-        .sort((a, b) => String(a.name).length - String(b.name).length);
-      if (matches.length > 0) return matches[0];
+        .filter((c) => String(c.name ?? c.commodity_name ?? '').toLowerCase().includes(cl))
+        .sort(
+          (a, b) =>
+            String(a.name ?? a.commodity_name ?? '').length -
+            String(b.name ?? b.commodity_name ?? '').length
+        );
+      if (matches.length > 0) return normalizeCedaCommodityItem(matches[0]) || matches[0];
     }
     return null;
   }
@@ -1655,47 +1833,61 @@ export function createApp({
     if (!config.cedaApiKey || !commodityId || !stateId || !districtId) {
       return { ok: false, markets: [], error_code: 'invalid_params' };
     }
+    const flightKey = `markets:${commodityId}:${stateId}:${districtId}`;
+    if (cedaInFlight.has(flightKey)) {
+      return cedaInFlight.get(flightKey);
+    }
     const cooldownErr = checkCedaRateLimitCooldown();
     if (cooldownErr) return { ok: false, markets: [], http_status: 429, error_code: 'rate_limited_429', message: cooldownErr.message };
-    try {
-      const resp = await fetchImpl(`${config.cedaBaseUrl}/agmarknet/markets`, {
-        method: 'POST',
-        headers: cedaHeaders(),
-        body: JSON.stringify({
-          commodity_id: Number(commodityId),
-          state_id: Number(stateId),
-          district_id: Number(districtId),
-          indicator: 'price'
-        }),
-        signal: AbortSignal.timeout(config.requestTimeoutMs)
-      });
-      if (resp.status === 429) {
-        noteCedaRateLimitResponse(resp);
-      }
-      if (!resp.ok) {
-        const msg = await safeParseJsonMessage(resp);
+    const p = (async () => {
+      try {
+        const resp = await scheduleCedaPriceRequest(() =>
+          fetchImpl(`${config.cedaBaseUrl}/agmarknet/markets`, {
+            method: 'POST',
+            headers: cedaHeaders(),
+            body: JSON.stringify({
+              commodity_id: Number(commodityId),
+              state_id: Number(stateId),
+              district_id: Number(districtId),
+              indicator: 'price'
+            }),
+            signal: AbortSignal.timeout(config.requestTimeoutMs)
+          })
+        );
+        if (resp.status === 429) {
+          noteCedaRateLimitResponse(resp);
+        }
+        if (!resp.ok) {
+          const msg = await safeParseJsonMessage(resp);
+          return {
+            ok: false,
+            markets: [],
+            http_status: resp.status,
+            error_code: resp.status === 429 ? 'rate_limited_429' : `http_${resp.status}`,
+            message: msg || `CEDA markets returned HTTP ${resp.status}.`
+          };
+        }
+        const json = await resp.json();
+        const markets = extractCedaList(json, 'data') || [];
+        const result = { ok: true, markets };
+        if (markets.length > 0) {
+          marketCache.set('ceda_markets', cacheParams, result);
+        }
+        return result;
+      } catch (err) {
         return {
           ok: false,
           markets: [],
-          http_status: resp.status,
-          error_code: resp.status === 429 ? 'rate_limited_429' : `http_${resp.status}`,
-          message: msg || `CEDA markets returned HTTP ${resp.status}.`
+          error_code: err && (err.name === 'TimeoutError' || err.name === 'AbortError') ? 'timeout' : 'network_unreachable',
+          message: 'Could not reach CEDA markets endpoint.'
         };
       }
-      const json = await resp.json();
-      const markets = extractCedaList(json, 'data') || [];
-      const result = { ok: true, markets };
-      if (markets.length > 0) {
-        marketCache.set('ceda_markets', cacheParams, result);
-      }
-      return result;
-    } catch (err) {
-      return {
-        ok: false,
-        markets: [],
-        error_code: err && (err.name === 'TimeoutError' || err.name === 'AbortError') ? 'timeout' : 'network_unreachable',
-        message: 'Could not reach CEDA markets endpoint.'
-      };
+    })();
+    cedaInFlight.set(flightKey, p);
+    try {
+      return await p;
+    } finally {
+      cedaInFlight.delete(flightKey);
     }
   }
 
@@ -1718,7 +1910,7 @@ export function createApp({
     if (cooldownErr) return cooldownErr;
 
     const bodyPayload = {
-      commodity_id: Number(matchedCommodity.id),
+      commodity_id: Number(matchedCommodity.id ?? matchedCommodity.commodity_id),
       state_id: Number(geo.stateId),
       from_date: fromDate,
       to_date: toDate
@@ -1728,12 +1920,14 @@ export function createApp({
 
     let resp;
     try {
-      resp = await fetchImpl(`${config.cedaBaseUrl}/agmarknet/prices`, {
-        method: 'POST',
-        headers: cedaHeaders(),
-        body: JSON.stringify(bodyPayload),
-        signal: AbortSignal.timeout(config.requestTimeoutMs)
-      });
+      resp = await scheduleCedaPriceRequest(() =>
+        fetchImpl(`${config.cedaBaseUrl}/agmarknet/prices`, {
+          method: 'POST',
+          headers: cedaHeaders(),
+          body: JSON.stringify(bodyPayload),
+          signal: AbortSignal.timeout(config.requestTimeoutMs)
+        })
+      );
     } catch (err) {
       if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
         return cedaUnavailable('CEDA prices request timed out.', { errorCode: 'timeout' });
@@ -1776,20 +1970,30 @@ export function createApp({
     const normalized = [];
     for (const row of rawRows) {
       if (!row || typeof row !== 'object') continue;
-      const repDate = String(row.date || row.arrival_date || row.month || '').trim();
-      const sid = Number(row.census_state_id);
-      const did = Number(row.census_district_id);
+      const rawRepDate = String(row.date || row.arrival_date || row.month || '').trim();
+      const repDate = /^\d{4}-\d{2}-\d{2}/.test(rawRepDate)
+        ? rawRepDate.slice(0, 10)
+        : formatIsoDate(parseFlexibleDate(rawRepDate)) || rawRepDate;
+      const sid = Number(row.census_state_id ?? row.state_id);
+      const did = Number(row.census_district_id ?? row.district_id);
       const mid = Number(row.market_id);
       const resolvedState =
         row.state ||
+        row.census_state_name ||
         stateNameById.get(sid) ||
         (geo.stateId > 0 ? geo.stateName : '') ||
         stateLabel ||
         '';
       const resolvedDistrict =
-        row.district || districtNameById.get(did) || (geo.districtObj && geo.districtObj.district_name) || districtLabel || '';
+        row.district ||
+        row.census_district_name ||
+        districtNameById.get(did) ||
+        (geo.districtObj && geo.districtObj.district_name) ||
+        districtLabel ||
+        '';
       const resolvedMarket =
         row.market ||
+        row.market_name ||
         marketNameById.get(mid) ||
         (mid ? `APMC #${mid}` : resolvedDistrict ? `${resolvedDistrict} Aggregated` : 'State Aggregated');
 
@@ -1798,7 +2002,7 @@ export function createApp({
 
       normalized.push(
         normalizeMarketRecord({
-          commodity: String(row.commodity || matchedCommodity.name || commodityLabel),
+          commodity: String(row.commodity || row.commodity_name || matchedCommodity.name || matchedCommodity.commodity_name || commodityLabel),
           variety: row.variety || null,
           state: String(resolvedState),
           district: String(resolvedDistrict),
@@ -1852,13 +2056,15 @@ export function createApp({
     dateFrom,
     dateTo,
     limit = 100,
-    mode = 'historical'
+    mode = 'historical',
+    forceRefresh = false,
+    cacheOnly = false
   }) {
     if (!config.cedaApiKey) {
       return cedaUnavailable('CEDA_API_KEY is not configured.', { errorCode: 'missing_key' });
     }
 
-    const effectiveFrom = dateFrom || isoDateDaysAgo(mode === 'daily_recent' ? 30 : 365);
+    const effectiveFrom = dateFrom || isoDateDaysAgo(mode === 'daily_recent' ? 730 : 365 * 4);
     const effectiveTo = dateTo || isoDateDaysAgo(0);
 
     const cacheParams = {
@@ -1868,14 +2074,17 @@ export function createApp({
       district: (district || '').trim().toLowerCase(),
       market: (market || '').trim().toLowerCase(),
       date_from: effectiveFrom,
-      date_to: effectiveTo,
-      limit
+      date_to: effectiveTo
     };
 
     const ttl = mode === 'daily_recent' ? config.dailyCacheTtlSeconds : config.historicalCacheTtlSeconds;
     const namespace = mode === 'daily_recent' ? 'ceda_daily' : 'ceda_history';
-    const cached = marketCache.get(namespace, cacheParams, ttl);
+    const diskCacheKey = `${namespace}:${JSON.stringify(cacheParams)}`;
+    const cached = !forceRefresh
+      ? marketCache.get(namespace, cacheParams, ttl) || readCedaDiskPrice(diskCacheKey, ttl, false)
+      : null;
     if (cached) {
+      marketCache.set(namespace, cacheParams, cached.payload);
       return {
         ...cached.payload,
         data_status: 'cached',
@@ -1883,79 +2092,68 @@ export function createApp({
         records: (cached.payload.records || []).slice(0, limit).map((r) => ({ ...r, data_status: 'cached' }))
       };
     }
-
-    const commResp = await fetchCedaCommodities();
-    if (!commResp.ok) return commResp;
-    const geoResp = await fetchCedaGeographies();
-    if (!geoResp.ok) return geoResp;
-
-    const matchedCommodity = resolveCedaCommodity(commResp.commodities, commodity);
-    if (!matchedCommodity) {
-      return cedaUnavailable(`Commodity '${commodity}' was not found in CEDA commodity directory.`, {
-        errorCode: 'commodity_not_matched'
-      });
+    if (cacheOnly) {
+      return null;
     }
 
-    const geo = resolveCedaGeography(geoResp.geographies, state === undefined ? 'Karnataka' : state, district);
-    const districtNameById = new Map(geo.districtNameById);
-    for (const d of geo.allDistricts) {
-      districtNameById.set(Number(d.district_id), d.district_name);
+    const inFlightKey = !forceRefresh ? diskCacheKey : '';
+    if (inFlightKey && cedaPriceInFlight.has(inFlightKey)) {
+      return cedaPriceInFlight.get(inFlightKey);
     }
 
-    let districtIds = geo.districtObj ? [Number(geo.districtObj.district_id)] : undefined;
-    if (!districtIds && mode === 'daily_recent' && geo.allDistricts.length > 0) {
-      const nearbyTargets = ['Mandya', 'Mysuru', 'Mysore', 'Hassan', 'Tumakuru', 'Tumkur', 'Bangalore Rural', 'Bengaluru Rural'];
-      const picked = geo.allDistricts
-        .filter((d) => nearbyTargets.some((t) => String(d.district_name || '').toLowerCase() === t.toLowerCase()))
-        .map((d) => Number(d.district_id));
-      if (picked.length > 0) districtIds = picked;
-    }
+    const execPromise = (async () => {
+      const commResp = await fetchCedaCommodities();
+      if (!commResp.ok) return commResp;
+      const geoResp = await fetchCedaGeographies();
+      if (!geoResp.ok) return geoResp;
 
-    const marketNameById = new Map();
-    let marketIdsFilter;
-    if (geo.stateId > 0 && Array.isArray(districtIds) && districtIds.length === 1) {
-      const mr = await fetchCedaMarkets({
-        commodityId: matchedCommodity.id,
-        stateId: geo.stateId,
-        districtId: districtIds[0]
-      });
-      for (const m of mr.markets || []) {
-        marketNameById.set(Number(m.market_id), m.market_name);
+      const matchedCommodity = resolveCedaCommodity(commResp.commodities, commodity);
+      if (!matchedCommodity) {
+        return cedaUnavailable(`Commodity '${commodity}' was not found in CEDA commodity directory.`, {
+          errorCode: 'commodity_not_matched'
+        });
       }
-      if (market) {
-        const ml = market.trim().toLowerCase();
-        const matchingIds = [];
-        for (const [mid, mname] of marketNameById.entries()) {
-          if (String(mname).toLowerCase().includes(ml)) matchingIds.push(mid);
+
+      const geo = resolveCedaGeography(geoResp.geographies, state === undefined ? 'Karnataka' : state, district);
+      const districtNameById = new Map(geo.districtNameById);
+      for (const d of geo.allDistricts) {
+        districtNameById.set(Number(d.district_id), d.district_name);
+      }
+
+      let districtIds = geo.districtObj ? [Number(geo.districtObj.district_id)] : undefined;
+      if (!districtIds && mode === 'daily_recent' && geo.allDistricts.length > 0) {
+        const nearbyTargets = ['Mandya', 'Mysuru', 'Mysore', 'Hassan', 'Tumakuru', 'Tumkur', 'Bangalore Rural', 'Bengaluru Rural'];
+        const picked = geo.allDistricts
+          .filter((d) => nearbyTargets.some((t) => String(d.district_name || '').toLowerCase() === t.toLowerCase()))
+          .map((d) => Number(d.district_id));
+        if (picked.length > 0) districtIds = picked;
+      }
+
+      const marketNameById = new Map();
+      let marketIdsFilter;
+      if (geo.stateId > 0 && Array.isArray(districtIds) && districtIds.length === 1) {
+        const mr = await fetchCedaMarkets({
+          commodityId: matchedCommodity.id,
+          stateId: geo.stateId,
+          districtId: districtIds[0]
+        });
+        for (const m of mr.markets || []) {
+          marketNameById.set(Number(m.market_id), m.market_name);
         }
-        if (matchingIds.length > 0) marketIdsFilter = matchingIds;
+        if (market) {
+          const ml = market.trim().toLowerCase();
+          const matchingIds = [];
+          for (const [mid, mname] of marketNameById.entries()) {
+            if (String(mname).toLowerCase().includes(ml)) matchingIds.push(mid);
+          }
+          if (matchingIds.length > 0) marketIdsFilter = matchingIds;
+        }
       }
-    }
 
-    let result = await fetchCedaPricesOnce({
-      matchedCommodity,
-      geo,
-      districtIds,
-      marketIdsFilter,
-      districtNameById,
-      marketNameById,
-      stateNameById: geo.stateNameById,
-      commodityLabel: commodity,
-      stateLabel: state,
-      districtLabel: district,
-      fromDate: effectiveFrom,
-      toDate: effectiveTo,
-      mode
-    });
-
-    // If recent 30-day window returned 0 records and user did not restrict dateFrom/dateTo,
-    // widen to 365 days and try statewide if district filter was auto-picked or empty
-    if (result.ok && result.records.length === 0 && !dateFrom && !dateTo && mode === 'daily_recent') {
-      const widerFrom = isoDateDaysAgo(365);
-      const widerRes = await fetchCedaPricesOnce({
+      let result = await fetchCedaPricesOnce({
         matchedCommodity,
         geo,
-        districtIds: geo.districtObj ? [Number(geo.districtObj.district_id)] : undefined,
+        districtIds,
         marketIdsFilter,
         districtNameById,
         marketNameById,
@@ -1963,14 +2161,18 @@ export function createApp({
         commodityLabel: commodity,
         stateLabel: state,
         districtLabel: district,
-        fromDate: widerFrom,
+        fromDate: effectiveFrom,
         toDate: effectiveTo,
-        mode: 'daily_recent'
+        mode
       });
-      if (widerRes.ok && widerRes.records.length > 0) {
-        result = widerRes;
-      } else if (widerRes.ok && widerRes.records.length === 0 && geo.districtObj) {
-        // Fallback within the same state across all districts when selected district had zero rows
+
+      if (result.ok && result.records.length > 0 && mode === 'daily_recent' && result.is_delayed && !result.warning && result.reporting_date) {
+        result.warning = `Showing latest verified ${matchedCommodity.name} APMC prices from CEDA (latest available reporting date: ${result.reporting_date}).`;
+      }
+
+      // If district filter returned 0 records and user did not restrict dateFrom/dateTo,
+      // try statewide within the same state in a single fallback request.
+      if (result.ok && result.records.length === 0 && !dateFrom && !dateTo && mode === 'daily_recent' && geo.districtObj) {
         const stateWideRes = await fetchCedaPricesOnce({
           matchedCommodity,
           geo,
@@ -1982,29 +2184,60 @@ export function createApp({
           commodityLabel: commodity,
           stateLabel: state,
           districtLabel: '',
-          fromDate: widerFrom,
+          fromDate: effectiveFrom,
           toDate: effectiveTo,
           mode: 'daily_recent'
         });
         if (stateWideRes.ok && stateWideRes.records.length > 0) {
-          stateWideRes.warning = `No CEDA price rows matched ${district} alone; showing latest verified ${geo.stateName} APMC records instead.`;
+          stateWideRes.warning = `No CEDA price rows matched ${district} alone; showing latest verified ${geo.stateName} APMC records${stateWideRes.reporting_date ? ` (${stateWideRes.reporting_date})` : ''} instead.`;
           result = stateWideRes;
         }
       }
-    }
 
-    if (!result.ok) return result;
-    if (result.records.length > 0) {
-      const sliced = result.records.slice(0, limit);
-      const finalRes = { ...result, count: sliced.length, records: sliced };
-      marketCache.set(namespace, cacheParams, finalRes);
-      return finalRes;
-    }
+      if (!result.ok) {
+        if (result.error_code === 'rate_limited_429') {
+          const stale =
+            marketCache.get(namespace, cacheParams, ttl, true) ||
+            readCedaDiskPrice(diskCacheKey, ttl, true);
+          if (stale && Array.isArray(stale.payload?.records) && stale.payload.records.length > 0) {
+            return {
+              ...stale.payload,
+              data_status: 'cached',
+              cached_at: stale.cached_at,
+              warning: `${result.message} Showing previously cached CEDA prices.`,
+              records: stale.payload.records.slice(0, limit).map((r) => ({ ...r, data_status: 'cached' }))
+            };
+          }
+        }
+        return result;
+      }
 
-    return {
-      ...result,
-      message: `CEDA API responded successfully, but returned 0 market price records for ${matchedCommodity.name} (${geo.stateName}) in ${effectiveFrom} to ${effectiveTo}.`
-    };
+      if (result.records.length > 0) {
+        marketCache.set(namespace, cacheParams, result);
+        writeCedaDiskPrice(diskCacheKey, result);
+        storedStore.upsertRecords(
+          result.records.map((r) => ({ ...r, source: `${CEDA_SOURCE} (Stored)` }))
+        );
+        const sliced = result.records.slice(0, limit);
+        return { ...result, count: sliced.length, records: sliced };
+      }
+
+      return {
+        ...result,
+        message: `CEDA API responded successfully, but returned 0 market price records for ${matchedCommodity.name} (${geo.stateName}) in ${effectiveFrom} to ${effectiveTo}.`
+      };
+    })();
+
+    if (inFlightKey) {
+      cedaPriceInFlight.set(inFlightKey, execPromise);
+    }
+    try {
+      return await execPromise;
+    } finally {
+      if (inFlightKey && cedaPriceInFlight.get(inFlightKey) === execPromise) {
+        cedaPriceInFlight.delete(inFlightKey);
+      }
+    }
   }
 
   function agmarknetFallbackToStale(cacheParams, reason) {
@@ -2025,19 +2258,155 @@ export function createApp({
     return null;
   }
 
-  async function queryDataGovInOnce({ state, district, market, commodity, limit }) {
+  async function probeDataGovInOnce({ state = '', district = '', market = '', commodity = '', limit = 1 } = {}) {
+    if (!config.dataGovInApiKey) {
+      return {
+        rawJson: null,
+        detail: {
+          configured: false,
+          resource_id: config.dataGovInResourceId,
+          reachable: false,
+          classification: 'missing_api_key',
+          http_status: null,
+          content_type: null,
+          response_fields: [],
+          record_count: 0,
+          total: null,
+          error_code: 'missing_api_key',
+          error_message: 'DATA_GOV_IN_API_KEY is not configured.'
+        }
+      };
+    }
+
     const url = new URL(`${config.dataGovInBaseUrl}/${config.dataGovInResourceId}`);
     url.searchParams.set('api-key', config.dataGovInApiKey);
     url.searchParams.set('format', 'json');
     url.searchParams.set('limit', String(limit));
-    if (state) url.searchParams.set('filters[state]', state.trim());
-    if (district) url.searchParams.set('filters[district]', district.trim());
-    if (market) url.searchParams.set('filters[market]', market.trim());
-    if (commodity) url.searchParams.set('filters[commodity]', commodity.trim());
+    if (state) url.searchParams.set('filters[state]', String(state).trim());
+    if (district) url.searchParams.set('filters[district]', String(district).trim());
+    if (market) url.searchParams.set('filters[market]', String(market).trim());
+    if (commodity) url.searchParams.set('filters[commodity]', String(commodity).trim());
 
-    return fetchImpl(url.toString(), {
-      signal: AbortSignal.timeout(config.requestTimeoutMs)
-    });
+    let resp;
+    try {
+      resp = await fetchImpl(url.toString(), {
+        signal: AbortSignal.timeout(config.requestTimeoutMs)
+      });
+    } catch (err) {
+      const causeCode = String(err?.cause?.code || err?.code || '').trim();
+      const rawMsg = String(err?.cause?.message || err?.message || 'Network connection failure');
+      const isTimeout =
+        err?.name === 'TimeoutError' ||
+        err?.name === 'AbortError' ||
+        causeCode === 'ETIMEDOUT' ||
+        causeCode === 'UND_ERR_CONNECT_TIMEOUT';
+      let classification = 'network_connection_failure';
+      if (isTimeout) classification = 'network_timeout';
+      else if (causeCode === 'ECONNREFUSED' || /ECONNREFUSED/i.test(rawMsg)) classification = 'network_econnrefused';
+      else if (causeCode === 'ENOTFOUND' || causeCode === 'EAI_AGAIN' || /ENOTFOUND|EAI_AGAIN/i.test(rawMsg)) {
+        classification = 'network_dns_error';
+      }
+      return {
+        rawJson: null,
+        detail: {
+          configured: true,
+          resource_id: config.dataGovInResourceId,
+          reachable: false,
+          classification,
+          http_status: null,
+          content_type: null,
+          response_fields: [],
+          record_count: 0,
+          total: null,
+          error_code: causeCode || classification,
+          error_message: scrubSecrets(rawMsg)
+        }
+      };
+    }
+
+    const httpStatus = resp.status;
+    const contentType =
+      (resp.headers && typeof resp.headers.get === 'function' ? resp.headers.get('content-type') : '') || null;
+    let rawJson = null;
+    let rawText = '';
+    try {
+      if (typeof resp.text === 'function') {
+        rawText = await resp.text();
+        rawJson = rawText ? JSON.parse(rawText) : null;
+      } else if (typeof resp.json === 'function') {
+        rawJson = await resp.json();
+      }
+    } catch {
+      rawJson = null;
+    }
+
+    const responseFields =
+      rawJson && typeof rawJson === 'object' && !Array.isArray(rawJson) ? Object.keys(rawJson) : [];
+    const recordCount = Array.isArray(rawJson?.records) ? rawJson.records.length : 0;
+    const upstreamMsg = scrubSecrets(
+      String(rawJson?.message || rawJson?.error || rawJson?.title || rawJson?.detail || '')
+    ).trim();
+
+    let classification = 'ok';
+    let errorCode = null;
+    let errorMessage = null;
+
+    if (httpStatus === 401 || httpStatus === 403) {
+      classification = 'invalid_api_key';
+      errorCode = `http_${httpStatus}`;
+      errorMessage = upstreamMsg || `data.gov.in rejected authentication (HTTP ${httpStatus}).`;
+    } else if (httpStatus === 404) {
+      classification = 'incorrect_resource_id';
+      errorCode = 'http_404';
+      errorMessage = upstreamMsg || `Resource ID ${config.dataGovInResourceId} was not found (HTTP 404).`;
+    } else if (httpStatus === 429) {
+      classification = 'rate_limited';
+      errorCode = 'http_429';
+      errorMessage = upstreamMsg || 'data.gov.in API rate limit exceeded (HTTP 429).';
+    } else if (httpStatus >= 400) {
+      if (/api[-_\s]?key|invalid key|unauthorized/i.test(upstreamMsg)) {
+        classification = 'invalid_api_key';
+      } else if (/resource|index.*not found|invalid resource/i.test(upstreamMsg)) {
+        classification = 'incorrect_resource_id';
+      } else {
+        classification = 'upstream_http_error';
+      }
+      errorCode = `http_${httpStatus}`;
+      errorMessage = upstreamMsg || `data.gov.in returned HTTP ${httpStatus}.`;
+    } else if (!rawJson || typeof rawJson !== 'object') {
+      classification = 'invalid_response_format';
+      errorCode = 'invalid_json';
+      errorMessage = 'data.gov.in returned a non-JSON response.';
+    } else if (rawJson.status === 'error' && /api[-_\s]?key|unauthorized|forbidden/i.test(upstreamMsg)) {
+      classification = 'invalid_api_key';
+      errorCode = 'api_key_rejected';
+      errorMessage = upstreamMsg || 'data.gov.in rejected the API key.';
+    } else if (rawJson.status === 'error' && /resource|not found|invalid index/i.test(upstreamMsg)) {
+      classification = 'incorrect_resource_id';
+      errorCode = 'invalid_resource_id';
+      errorMessage = upstreamMsg || `Invalid resource ID ${config.dataGovInResourceId}.`;
+    } else if (!Array.isArray(rawJson.records)) {
+      classification = 'unexpected_response_shape';
+      errorCode = 'missing_records';
+      errorMessage = upstreamMsg || 'Unexpected response structure from data.gov.in (missing records list).';
+    }
+
+    return {
+      rawJson,
+      detail: {
+        configured: true,
+        resource_id: config.dataGovInResourceId,
+        reachable: true,
+        classification,
+        http_status: httpStatus,
+        content_type: contentType,
+        response_fields: responseFields,
+        record_count: recordCount,
+        total: rawJson && rawJson.total !== undefined ? rawJson.total : null,
+        error_code: errorCode,
+        error_message: errorMessage
+      }
+    };
   }
 
   function buildStoredFallbackResponse({
@@ -2079,7 +2448,8 @@ export function createApp({
     commodity,
     dateFrom,
     dateTo,
-    limit = 50
+    limit = 50,
+    forceRefresh = false
   }) {
     const cacheParams = {
       resource_id: config.dataGovInResourceId,
@@ -2092,7 +2462,7 @@ export function createApp({
       limit
     };
 
-    const fresh = marketCache.get('agmarknet_daily', cacheParams, config.dailyCacheTtlSeconds);
+    const fresh = !forceRefresh ? marketCache.get('agmarknet_daily', cacheParams, config.dailyCacheTtlSeconds) : null;
     if (fresh) {
       return {
         ...fresh.payload,
@@ -2104,6 +2474,7 @@ export function createApp({
 
     const diagnostics = {
       agmarknet_data_gov_in: 'not_attempted',
+      agmarknet_detail: null,
       stored_official_records: 'not_checked',
       ceda_optional: config.cedaApiKey ? 'configured_optional' : 'not_configured_optional'
     };
@@ -2112,172 +2483,223 @@ export function createApp({
     // 1. Prioritize official automated data.gov.in AGMARKNET daily feed
     if (!config.dataGovInApiKey) {
       diagnostics.agmarknet_data_gov_in = 'missing_api_key';
+      diagnostics.agmarknet_detail = {
+        configured: false,
+        resource_id: config.dataGovInResourceId,
+        reachable: false,
+        classification: 'missing_api_key',
+        http_status: null,
+        content_type: null,
+        response_fields: [],
+        record_count: 0,
+        total: null,
+        error_code: 'missing_api_key',
+        error_message: 'DATA_GOV_IN_API_KEY is not configured.'
+      };
       lastReason = 'DATA_GOV_IN_API_KEY is not configured.';
     } else {
-      try {
-        const candidates = commodity
-          ? [commodity, ...(COMMODITY_ALIASES[commodity.trim().toLowerCase()] || [])]
-          : [null];
-        const uniqueCandidates = Array.from(new Set(candidates));
+      const commodityCandidates = commodity
+        ? Array.from(new Set([commodity, ...(COMMODITY_ALIASES[commodity.trim().toLowerCase()] || [])]))
+        : [null];
+      const districtCandidates = district
+        ? Array.from(new Set([district, ...(DISTRICT_ALIASES[district.trim().toLowerCase()] || [])]))
+        : [null];
 
-        let chosenRecords = null;
+      let chosenRecords = null;
+      let usedStateWideFallback = false;
 
-        for (const candCommodity of uniqueCandidates) {
-          const resp = await queryDataGovInOnce({
-            state,
-            district,
-            market,
-            commodity: candCommodity,
-            limit
+      const queryPair = async (candCommodity, candDistrict, candMarket) => {
+        const probe = await probeDataGovInOnce({
+          state,
+          district: candDistrict,
+          market: candMarket,
+          commodity: candCommodity,
+          limit
+        });
+        diagnostics.agmarknet_detail = probe.detail;
+        diagnostics.agmarknet_data_gov_in = probe.detail.classification;
+
+        if (probe.detail.classification !== 'ok') {
+          lastReason = probe.detail.error_message || `data.gov.in failed (${probe.detail.classification}).`;
+          return { stop: true, records: null };
+        }
+        return { stop: false, records: probe.rawJson.records };
+      };
+
+      outerLoop:
+      for (const candCommodity of commodityCandidates) {
+        for (const candDistrict of districtCandidates) {
+          const res = await queryPair(candCommodity, candDistrict, market);
+          if (res.stop) break outerLoop;
+          if (Array.isArray(res.records) && res.records.length > 0) {
+            chosenRecords = res.records;
+            break outerLoop;
+          }
+          chosenRecords = res.records;
+        }
+      }
+
+      // If district/market filter had 0 live rows today, try one state-level query so the board stays populated
+      if (Array.isArray(chosenRecords) && chosenRecords.length === 0 && (district || market) && state) {
+        for (const candCommodity of commodityCandidates.slice(0, 2)) {
+          const stateRes = await queryPair(candCommodity, null, null);
+          if (stateRes.stop) break;
+          if (Array.isArray(stateRes.records) && stateRes.records.length > 0) {
+            chosenRecords = stateRes.records;
+            usedStateWideFallback = true;
+            break;
+          }
+        }
+      }
+
+      if (chosenRecords !== null) {
+        const retrievedAt = utcNowIso();
+        const normalized = [];
+        let skippedNonQuintal = 0;
+
+        for (const item of chosenRecords) {
+          if (!item || typeof item !== 'object') continue;
+          const rawUnit = String(
+            item.unit ?? item.Unit ?? item.price_unit ?? 'Rs/Quintal'
+          ).trim();
+          const unitLow = rawUnit.toLowerCase();
+          if (!unitLow.includes('quintal') && !unitLow.includes('qtl')) {
+            skippedNonQuintal += 1;
+            continue;
+          }
+          const rawRep = String(
+            item.arrival_date ?? item.Arrival_Date ?? item.reported_date ?? item.price_date ?? ''
+          ).trim();
+          const parsedRep = parseFlexibleDate(rawRep);
+          const repDate = formatIsoDate(parsedRep) || rawRep;
+          if (!matchesDateRange(repDate, dateFrom, dateTo)) continue;
+
+          const freshness = classifyDailyFreshness(repDate);
+          const rec = normalizeMarketRecord({
+            commodity: String(item.commodity ?? item.Commodity ?? ''),
+            variety: item.variety ?? item.Variety ?? item.grade ?? item.Grade ?? null,
+            state: String(item.state ?? item.State ?? ''),
+            district: String(item.district ?? item.District ?? ''),
+            market: String(item.market ?? item.Market ?? ''),
+            min_price: item.min_price ?? item.Min_Price ?? item.min_x0020_price,
+            max_price: item.max_price ?? item.Max_Price ?? item.max_x0020_price,
+            modal_price: item.modal_price ?? item.Modal_Price ?? item.modal_x0020_price,
+            unit: 'INR/quintal',
+            reporting_date: repDate,
+            source: AGMARKNET_SOURCE,
+            retrieved_at: retrievedAt,
+            is_uploaded: false,
+            data_status: freshness.status,
+            is_delayed: freshness.isDelayed
           });
-
-          if (resp.status === 429) {
-            lastReason = 'data.gov.in API rate limit exceeded (HTTP 429).';
-            diagnostics.agmarknet_data_gov_in = 'rate_limited_429';
-            break;
+          if (rec.modal_price !== null && rec.modal_price > 0) {
+            normalized.push(rec);
           }
-          if (resp.status === 401 || resp.status === 403) {
-            lastReason = `data.gov.in rejected authentication (HTTP ${resp.status}).`;
-            diagnostics.agmarknet_data_gov_in = `auth_failed_${resp.status}`;
-            break;
-          }
-          if (resp.status >= 400) {
-            lastReason = `data.gov.in returned HTTP ${resp.status}.`;
-            diagnostics.agmarknet_data_gov_in = `http_${resp.status}`;
-            break;
-          }
-
-          let rawJson;
-          try {
-            rawJson = await resp.json();
-          } catch {
-            lastReason = 'data.gov.in returned invalid JSON.';
-            diagnostics.agmarknet_data_gov_in = 'invalid_json';
-            break;
-          }
-
-          if (!rawJson || !Array.isArray(rawJson.records)) {
-            lastReason = 'Unexpected response structure from data.gov.in (missing records list).';
-            diagnostics.agmarknet_data_gov_in = 'unexpected_shape';
-            break;
-          }
-
-          chosenRecords = rawJson.records;
-          diagnostics.agmarknet_data_gov_in = 'ok';
-          if (chosenRecords.length > 0) break;
         }
 
-        if (chosenRecords !== null) {
-          const retrievedAt = utcNowIso();
-          const normalized = [];
-          let skippedNonQuintal = 0;
+        const sorted = sortMarketRecords(normalized);
+        if (sorted.length > 0) {
+          // Persist real verified data.gov.in records for offline/outage continuity
+          storedStore.upsertRecords(
+            sorted.map((r) => ({ ...r, source: 'Agmarknet via data.gov.in (Stored)' }))
+          );
 
-          for (const item of chosenRecords) {
-            if (!item || typeof item !== 'object') continue;
-            const rawUnit = String(item.unit || item.price_unit || 'Rs/Quintal').trim();
-            if (!rawUnit.toLowerCase().includes('quintal')) {
-              skippedNonQuintal += 1;
-              continue;
-            }
-            const rawRep = String(item.arrival_date || item.reported_date || '').trim();
-            const parsedRep = parseFlexibleDate(rawRep);
-            const repDate = formatIsoDate(parsedRep) || rawRep;
-            if (!matchesDateRange(repDate, dateFrom, dateTo)) continue;
+          const reportingDates = sorted
+            .map((r) => ({ raw: r.reporting_date, ts: parseFlexibleDate(r.reporting_date)?.getTime() || 0 }))
+            .filter((x) => x.raw)
+            .sort((a, b) => a.ts - b.ts);
+          const latestReportingDate =
+            reportingDates.length > 0 ? reportingDates[reportingDates.length - 1].raw : null;
 
-            const freshness = classifyDailyFreshness(repDate);
-            normalized.push(
-              normalizeMarketRecord({
-                commodity: String(item.commodity || ''),
-                variety: item.variety,
-                state: String(item.state || ''),
-                district: String(item.district || ''),
-                market: String(item.market || ''),
-                min_price: item.min_price,
-                max_price: item.max_price,
-                modal_price: item.modal_price,
-                unit: 'INR/quintal',
-                reporting_date: repDate,
-                source: AGMARKNET_SOURCE,
-                retrieved_at: retrievedAt,
-                is_uploaded: false,
-                data_status: freshness.status,
-                is_delayed: freshness.isDelayed
-              })
-            );
+          const topStatus = sorted.some((r) => r.data_status === 'live') ? 'live' : 'delayed';
+          const result = {
+            ok: true,
+            data_status: topStatus,
+            is_delayed: topStatus === 'delayed',
+            source: AGMARKNET_SOURCE,
+            source_url: AGMARKNET_URL,
+            licence: AGMARKNET_LICENCE,
+            reporting_date: latestReportingDate,
+            retrieved_at: retrievedAt,
+            unit: 'INR/quintal',
+            count: sorted.length,
+            records: sorted,
+            provider_diagnostics: diagnostics
+          };
+          if (usedStateWideFallback) {
+            result.warning = `No live AGMARKNET rows matched ${district || market} alone; showing latest verified ${state} APMC records instead.`;
           }
-
-          const sorted = sortMarketRecords(normalized);
-          if (sorted.length > 0) {
-            // Persist real verified data.gov.in records for offline/outage continuity
-            storedStore.upsertRecords(
-              sorted.map((r) => ({ ...r, source: 'Agmarknet via data.gov.in (Stored)' }))
-            );
-
-            const reportingDates = sorted
-              .map((r) => ({ raw: r.reporting_date, ts: parseFlexibleDate(r.reporting_date)?.getTime() || 0 }))
-              .filter((x) => x.raw)
-              .sort((a, b) => a.ts - b.ts);
-            const latestReportingDate =
-              reportingDates.length > 0 ? reportingDates[reportingDates.length - 1].raw : null;
-
-            const topStatus = sorted.some((r) => r.data_status === 'live') ? 'live' : 'delayed';
-            const result = {
-              ok: true,
-              data_status: topStatus,
-              is_delayed: topStatus === 'delayed',
-              source: AGMARKNET_SOURCE,
-              source_url: AGMARKNET_URL,
-              licence: AGMARKNET_LICENCE,
-              reporting_date: latestReportingDate,
-              retrieved_at: retrievedAt,
-              unit: 'INR/quintal',
-              count: sorted.length,
-              records: sorted
-            };
-            if (skippedNonQuintal) result.skipped_incompatible_units = skippedNonQuintal;
-            marketCache.set('agmarknet_daily', cacheParams, result);
-            return result;
-          }
-          lastReason = 'No matching AGMARKNET quintal records returned by data.gov.in for the selected filters.';
+          if (skippedNonQuintal) result.skipped_incompatible_units = skippedNonQuintal;
+          marketCache.set('agmarknet_daily', cacheParams, result);
+          return result;
         }
-      } catch (err) {
-        lastReason =
-          err && (err.name === 'TimeoutError' || err.name === 'AbortError')
-            ? 'data.gov.in request timed out.'
-            : 'Could not reach api.data.gov.in from this server.';
-        diagnostics.agmarknet_data_gov_in =
-          err && (err.name === 'TimeoutError' || err.name === 'AbortError')
-            ? 'timeout'
-            : 'network_unreachable';
+        lastReason = 'No matching AGMARKNET quintal records returned by data.gov.in for the selected filters.';
       }
     }
 
-    // 2. Fallback to stale in-memory cache if data.gov.in previously succeeded
-    const stale = agmarknetFallbackToStale(cacheParams, lastReason);
-    if (stale) return stale;
+    // 2. Fallback to stale in-memory cache if data.gov.in previously succeeded (unless explicitly refreshing)
+    if (!forceRefresh) {
+      const stale = agmarknetFallbackToStale(cacheParams, lastReason);
+      if (stale) return stale;
 
-    // 3. Fallback to verified stored records (uploaded official AGMARKNET/data.gov.in CSV or saved API snapshots)
-    const storedRecords = storedStore.query({
-      commodity,
-      state,
-      district,
-      market,
-      dateFrom,
-      dateTo,
-      limit
-    });
-    if (storedRecords.length > 0) {
-      diagnostics.stored_official_records = `matched_${storedRecords.length}`;
-      return buildStoredFallbackResponse({
-        records: storedRecords,
-        fallbackReason: lastReason || 'Automated official feed unavailable.',
-        diagnostics,
-        mode: 'daily'
-      });
+      if (config.cedaApiKey && commodity) {
+        const cedaCached = await fetchOptionalCedaPrices({
+          commodity,
+          state: state || 'Karnataka',
+          district,
+          market,
+          dateFrom,
+          dateTo,
+          limit,
+          mode: 'daily_recent',
+          cacheOnly: true
+        });
+        if (cedaCached && cedaCached.ok && cedaCached.records.length > 0) {
+          diagnostics.ceda_optional = 'cached';
+          cedaCached.provider_diagnostics = diagnostics;
+          return cedaCached;
+        }
+      }
     }
-    diagnostics.stored_official_records = 'no_matching_records';
 
-    // 4. CEDA Agri Market Data API fallback when data.gov.in / stored CSV are unavailable
+    // Helper to query stored verified records (exact -> state-wide commodity -> any commodity)
+    const findBestStoredRecords = () => {
+      const exact = storedStore.query({
+        commodity,
+        state,
+        district,
+        market,
+        dateFrom,
+        dateTo,
+        limit
+      });
+      if (exact.length > 0) return exact;
+      if (district || market || dateFrom || dateTo) {
+        const stateCrop = storedStore.query({ commodity, state, limit });
+        if (stateCrop.length > 0) return stateCrop;
+      }
+      if (state) {
+        const anyStateCrop = storedStore.query({ commodity, limit });
+        if (anyStateCrop.length > 0) return anyStateCrop;
+      }
+      return [];
+    };
+
+    // 3. When not explicitly forcing refresh, prefer verified stored records before external optional fallback
+    if (!forceRefresh) {
+      const storedRecords = findBestStoredRecords();
+      if (storedRecords.length > 0) {
+        diagnostics.stored_official_records = `matched_${storedRecords.length}`;
+        return buildStoredFallbackResponse({
+          records: storedRecords,
+          fallbackReason: lastReason || 'Automated official feed unavailable.',
+          diagnostics,
+          mode: 'daily'
+        });
+      }
+    }
+
+    // 4. CEDA Agri Market Data API fallback when data.gov.in is unavailable
     let cedaFailureMessage = '';
     if (config.cedaApiKey && commodity) {
       const cedaRecent = await fetchOptionalCedaPrices({
@@ -2288,7 +2710,8 @@ export function createApp({
         dateFrom,
         dateTo,
         limit,
-        mode: 'daily_recent'
+        mode: 'daily_recent',
+        forceRefresh
       });
       if (cedaRecent.ok && cedaRecent.records.length > 0) {
         diagnostics.ceda_optional = 'ok';
@@ -2301,7 +2724,20 @@ export function createApp({
       diagnostics.ceda_optional = 'requires_commodity';
     }
 
-    // 5. Honest unavailable response (no fabricated prices, farmer-friendly wording)
+    // 5. Fallback to verified stored records after CEDA fails (preserves previously retrieved prices on refresh)
+    const storedAfterCeda = findBestStoredRecords();
+    if (storedAfterCeda.length > 0) {
+      diagnostics.stored_official_records = `matched_${storedAfterCeda.length}`;
+      return buildStoredFallbackResponse({
+        records: storedAfterCeda,
+        fallbackReason: cedaFailureMessage || lastReason || 'Live market API temporarily unavailable.',
+        diagnostics,
+        mode: 'daily'
+      });
+    }
+    diagnostics.stored_official_records = 'no_matching_records';
+
+    // 6. Honest unavailable response (no fabricated prices, farmer-friendly wording)
     const guidance = cedaFailureMessage
       ? `Verified live APMC market prices could not be retrieved right now. ${cedaFailureMessage}`
       : !config.dataGovInApiKey && !config.cedaApiKey
@@ -2312,9 +2748,50 @@ export function createApp({
   }
 
   const app = express();
+  app.set('trust proxy', 1);
+
+  const explicitOriginAllowlist = String(config.allowedOrigins || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s && s !== '*');
 
   app.use((req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', config.allowedOrigins);
+    const reqOrigin = String(req.headers.origin || '').trim();
+    const isAuthRoute = req.path.startsWith('/api/auth') || req.path.startsWith('/api/farmer') || req.path.startsWith('/api/chat/conversations') || req.path.startsWith('/api/admin');
+    let allowedOriginHeader = '';
+
+    if (reqOrigin) {
+      if (explicitOriginAllowlist.length > 0) {
+        if (explicitOriginAllowlist.includes(reqOrigin)) {
+          allowedOriginHeader = reqOrigin;
+        }
+      } else {
+        try {
+          const parsedOrigin = new URL(reqOrigin);
+          const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(':')[0].toLowerCase();
+          const originHost = parsedOrigin.hostname.toLowerCase();
+          const isSameHost = Boolean(reqHost && originHost === reqHost);
+          const isKnownHosting =
+            originHost === 'sahanakrishna1530-alt.github.io' ||
+            originHost === 'localhost' ||
+            originHost === '127.0.0.1' ||
+            originHost.endsWith('.run.app');
+          if (isSameHost || isKnownHosting) {
+            allowedOriginHeader = reqOrigin;
+          } else if (!isAuthRoute && config.allowedOrigins === '*') {
+            allowedOriginHeader = '*';
+          }
+        } catch {
+          // ignore malformed Origin header
+        }
+      }
+    } else if (!isAuthRoute && config.allowedOrigins === '*') {
+      allowedOriginHeader = '*';
+    }
+
+    if (allowedOriginHeader) {
+      res.setHeader('Access-Control-Allow-Origin', allowedOriginHeader);
+    }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     res.setHeader('Vary', 'Origin');
@@ -2360,7 +2837,9 @@ export function createApp({
       'Max-Age=604800',
       isHttps ? 'SameSite=None' : 'SameSite=Lax'
     ];
-    if (isHttps) parts.push('Secure');
+    if (isHttps) {
+      parts.push('Secure', 'Partitioned');
+    }
     res.setHeader('Set-Cookie', parts.join('; '));
   }
 
@@ -2374,7 +2853,9 @@ export function createApp({
       'Max-Age=0',
       isHttps ? 'SameSite=None' : 'SameSite=Lax'
     ];
-    if (isHttps) parts.push('Secure');
+    if (isHttps) {
+      parts.push('Secure', 'Partitioned');
+    }
     res.setHeader('Set-Cookie', parts.join('; '));
   }
 
@@ -2604,8 +3085,249 @@ export function createApp({
     };
   }
 
+  let cachedSaToken = { token: '', expiresAtMs: 0, mode: 'none' };
+
+  async function resolveGoogleCloudTtsAuth() {
+    if (config.googleCloudTtsApiKey) {
+      return { mode: 'api_key', apiKey: config.googleCloudTtsApiKey };
+    }
+
+    const nowMs = Date.now();
+    if (cachedSaToken.token && cachedSaToken.expiresAtMs - 60000 > nowMs) {
+      return { mode: cachedSaToken.mode, accessToken: cachedSaToken.token };
+    }
+
+    // Service account JSON via GOOGLE_APPLICATION_CREDENTIALS
+    if (config.googleApplicationCredentials && fs.existsSync(config.googleApplicationCredentials)) {
+      try {
+        const sa = JSON.parse(fs.readFileSync(config.googleApplicationCredentials, 'utf8'));
+        if (sa && sa.client_email && sa.private_key) {
+          const iat = Math.floor(nowMs / 1000);
+          const exp = iat + 3600;
+          const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+          const claim = Buffer.from(
+            JSON.stringify({
+              iss: sa.client_email,
+              scope: 'https://www.googleapis.com/auth/cloud-platform',
+              aud: sa.token_uri || 'https://oauth2.googleapis.com/token',
+              exp,
+              iat
+            })
+          ).toString('base64url');
+          const signer = crypto.createSign('RSA-SHA256');
+          signer.update(`${header}.${claim}`);
+          const sig = signer.sign(sa.private_key, 'base64url');
+          const jwt = `${header}.${claim}.${sig}`;
+          const tokResp = await fetchImpl(sa.token_uri || 'https://oauth2.googleapis.com/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${encodeURIComponent(jwt)}`,
+            signal: AbortSignal.timeout(4000)
+          });
+          if (tokResp.ok) {
+            const tokJson = await tokResp.json();
+            if (tokJson && tokJson.access_token) {
+              cachedSaToken = {
+                token: tokJson.access_token,
+                expiresAtMs: nowMs + (Number(tokJson.expires_in || 3600) * 1000),
+                mode: 'service_account'
+              };
+              return { mode: 'service_account', accessToken: cachedSaToken.token };
+            }
+          }
+        }
+      } catch {
+        // fall through to metadata check if running in GCP
+      }
+    }
+
+    // Cloud Run / GCE Metadata Server OAuth token
+    if (process.env.K_SERVICE || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCE_METADATA_HOST) {
+      try {
+        const metaHost = String(process.env.GCE_METADATA_HOST || 'metadata.google.internal').trim();
+        const metaResp = await fetchImpl(
+          `http://${metaHost}/computeMetadata/v1/instance/service-accounts/default/token`,
+          {
+            headers: { 'Metadata-Flavor': 'Google' },
+            signal: AbortSignal.timeout(1500)
+          }
+        );
+        if (metaResp.ok) {
+          const metaJson = await metaResp.json();
+          if (metaJson && metaJson.access_token) {
+            cachedSaToken = {
+              token: metaJson.access_token,
+              expiresAtMs: nowMs + (Number(metaJson.expires_in || 1800) * 1000),
+              mode: 'cloud_run_metadata'
+            };
+            return { mode: 'cloud_run_metadata', accessToken: cachedSaToken.token };
+          }
+        }
+      } catch {
+        // metadata server unreachable
+      }
+    }
+
+    return { mode: 'none' };
+  }
+
+  async function synthesizeKannadaSpeech({ text }) {
+    const cleanedText = truncateUtf8ToSentenceLimit(stripMarkdownForTts(text), 4500);
+    if (!cleanedText) {
+      return {
+        ok: false,
+        httpStatus: 400,
+        errorCode: 'TTS_EMPTY_TEXT',
+        message: 'Text is required for Kannada speech synthesis.'
+      };
+    }
+
+    const voiceName = config.googleCloudTtsVoice || 'kn-IN-Standard-A';
+
+    if (typeof ttsSynthesizer === 'function') {
+      const custom = await ttsSynthesizer({
+        text: cleanedText,
+        languageCode: 'kn-IN',
+        voiceName
+      });
+      if (custom && custom.audioContent) {
+        return {
+          ok: true,
+          lang: 'kn-IN',
+          voice: custom.voice || voiceName,
+          mimeType: custom.mimeType || 'audio/mpeg',
+          audioContent: custom.audioContent,
+          authMode: custom.authMode || 'custom'
+        };
+      }
+      return {
+        ok: false,
+        httpStatus: custom?.httpStatus || 503,
+        errorCode: custom?.errorCode || 'TTS_UPSTREAM_ERROR',
+        message: custom?.message || 'Google Cloud Text-to-Speech failed to generate audio.'
+      };
+    }
+
+    const auth = await resolveGoogleCloudTtsAuth();
+    if (auth.mode === 'none') {
+      return {
+        ok: false,
+        httpStatus: 503,
+        errorCode: 'TTS_CREDENTIALS_MISSING',
+        message:
+          'Google Cloud Text-to-Speech credentials are not configured on the server. Set GOOGLE_CLOUD_TTS_API_KEY (or GOOGLE_APPLICATION_CREDENTIALS) and enable Cloud Text-to-Speech API (texttospeech.googleapis.com).'
+      };
+    }
+
+    const headers = { 'Content-Type': 'application/json' };
+    if (auth.mode === 'api_key') {
+      headers['X-Goog-Api-Key'] = auth.apiKey;
+    } else {
+      headers.Authorization = `Bearer ${auth.accessToken}`;
+    }
+
+    let resp;
+    try {
+      resp = await fetchImpl('https://texttospeech.googleapis.com/v1/text:synthesize', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          input: { text: cleanedText },
+          voice: {
+            languageCode: 'kn-IN',
+            name: voiceName
+          },
+          audioConfig: {
+            audioEncoding: 'MP3',
+            speakingRate: 0.95
+          }
+        }),
+        signal: AbortSignal.timeout(Math.max(config.requestTimeoutMs, 10000))
+      });
+    } catch (err) {
+      const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+      return {
+        ok: false,
+        httpStatus: 504,
+        errorCode: isTimeout ? 'TTS_TIMEOUT' : 'TTS_NETWORK_ERROR',
+        message: isTimeout
+          ? 'Google Cloud Text-to-Speech request timed out.'
+          : 'Network error reaching Google Cloud Text-to-Speech.'
+      };
+    }
+
+    const payload = await resp.json().catch(() => null);
+    if (!resp.ok) {
+      const errObj = payload?.error || {};
+      const errMsg = scrubSecrets(errObj.message || `Google Cloud TTS returned HTTP ${resp.status}.`);
+      const details = Array.isArray(errObj.details) ? errObj.details : [];
+      const errorInfo = details.find((d) => d && d.reason) || {};
+      const reason = String(errorInfo.reason || errObj.status || '');
+      const projectId = errorInfo?.metadata?.consumer ? String(errorInfo.metadata.consumer).replace(/^projects\//, '') : null;
+      const activationUrl = errorInfo?.metadata?.activationUrl || null;
+
+      if (reason === 'SERVICE_DISABLED' || /has not been used in project|is disabled/i.test(errMsg)) {
+        return {
+          ok: false,
+          httpStatus: 503,
+          errorCode: 'TTS_SERVICE_DISABLED',
+          projectId,
+          activationUrl,
+          message: `Google Cloud Text-to-Speech API (texttospeech.googleapis.com) is disabled on GCP project${projectId ? ` ${projectId}` : ''}. Enable it in Google Cloud Console${activationUrl ? ` (${activationUrl})` : ''} or set GOOGLE_CLOUD_TTS_API_KEY from a project with Cloud Text-to-Speech enabled.`
+        };
+      }
+      if (resp.status === 401 || resp.status === 403 || reason === 'API_KEY_INVALID') {
+        return {
+          ok: false,
+          httpStatus: 503,
+          errorCode: 'TTS_INVALID_CREDENTIALS',
+          message: `Google Cloud Text-to-Speech authentication failed (${reason || `HTTP ${resp.status}`}). Check GOOGLE_CLOUD_TTS_API_KEY or IAM permissions (Cloud Text-to-Speech User / texttospeech.googleapis.com).`
+        };
+      }
+      if (resp.status === 429 || errObj.status === 'RESOURCE_EXHAUSTED') {
+        return {
+          ok: false,
+          httpStatus: 429,
+          errorCode: 'TTS_RATE_LIMITED',
+          message: 'Google Cloud Text-to-Speech quota or rate limit was reached. Please retry shortly.'
+        };
+      }
+      return {
+        ok: false,
+        httpStatus: 502,
+        errorCode: 'TTS_UPSTREAM_ERROR',
+        message: errMsg
+      };
+    }
+
+    if (!payload || !payload.audioContent) {
+      return {
+        ok: false,
+        httpStatus: 502,
+        errorCode: 'TTS_EMPTY_AUDIO',
+        message: 'Google Cloud Text-to-Speech returned no audio data.'
+      };
+    }
+
+    return {
+      ok: true,
+      lang: 'kn-IN',
+      voice: voiceName,
+      mimeType: 'audio/mpeg',
+      audioContent: payload.audioContent,
+      authMode: auth.mode
+    };
+  }
+
   app.get('/api/health', (req, res) => {
     const storeSummary = storedStore.summary();
+    const ttsAuthMode = config.googleCloudTtsApiKey
+      ? 'api_key'
+      : config.googleApplicationCredentials
+      ? 'service_account'
+      : process.env.K_SERVICE || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCE_METADATA_HOST
+      ? 'cloud_run_metadata'
+      : 'none';
     res.json({
       status: 'ok',
       service: 'AgroGuide Backend (Node.js)',
@@ -2634,247 +3356,67 @@ export function createApp({
         gemini_ai: {
           configured: Boolean(config.geminiApiKey || typeof aiClientFactory === 'function')
         },
-        otp_delivery: getOtpProviderStatus()
+        google_cloud_tts: {
+          configured: Boolean(ttsAuthMode !== 'none' || typeof ttsSynthesizer === 'function'),
+          auth_mode: ttsAuthMode,
+          language_code: 'kn-IN',
+          voice: config.googleCloudTtsVoice
+        }
       }
     });
   });
 
-  function getOtpProviderStatus() {
-    const hasEmailResend = Boolean(config.resendApiKey && config.otpFromEmail);
-    const hasEmailSmtp = Boolean(config.smtpHost && config.otpFromEmail);
-    const hasSmsTwilio = Boolean(
-      config.twilioAccountSid && config.twilioAuthToken && config.twilioFromNumber
-    );
-    const hasSmsWebhook = Boolean(config.otpWebhookUrl);
-    const hasCustom = typeof otpSender === 'function';
-    return {
-      emailConfigured: hasCustom || hasEmailResend || hasEmailSmtp,
-      smsConfigured: hasCustom || hasSmsTwilio || hasSmsWebhook,
-      deliveryReady: hasCustom || hasEmailResend || hasEmailSmtp || hasSmsTwilio || hasSmsWebhook
-    };
-  }
-
-  function maskOtpRecipient(channel, identifier) {
-    if (channel === 'email') {
-      const [localPart, domain] = String(identifier).split('@');
-      if (!domain) return identifier;
-      const shown = localPart.length <= 2 ? localPart.slice(0, 1) : localPart.slice(0, 2);
-      return `${shown}***@${domain}`;
-    }
-    const digits = String(identifier || '');
-    return digits.length >= 4 ? `******${digits.slice(-4)}` : digits;
-  }
-
-  async function deliverOtpMessage({ channel, identifier, otpCode, purpose }) {
-    const actionLabel =
-      purpose === 'reset_password'
-        ? 'reset your AgroGuide account password'
-        : 'complete your AgroGuide farmer registration';
-    const messageBody = `Your AgroGuide verification OTP is ${otpCode}. Use it within 10 minutes to ${actionLabel}. Do not share this code with anyone.`;
-    const subject = 'AgroGuide Verification OTP';
-
-    if (typeof otpSender === 'function') {
-      await otpSender({ channel, identifier, otpCode, purpose, subject, text: messageBody });
-      return { ok: true, provider: 'custom' };
-    }
-
-    if (channel === 'email') {
-      if (config.resendApiKey && config.otpFromEmail) {
-        const resp = await fetchImpl('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${config.resendApiKey}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            from: config.otpFromEmail,
-            to: [identifier],
-            subject,
-            text: messageBody
-          }),
-          signal: AbortSignal.timeout(config.requestTimeoutMs)
-        });
-        if (!resp.ok) {
-          throw new Error(`Email OTP provider returned HTTP ${resp.status}`);
-        }
-        return { ok: true, provider: 'resend' };
-      }
-
-      if (config.smtpHost && config.otpFromEmail) {
-        await sendSmtpEmail({
-          host: config.smtpHost,
-          port: config.smtpPort,
-          secure: config.smtpSecure,
-          user: config.smtpUser,
-          pass: config.smtpPass,
-          from: config.otpFromEmail,
-          to: identifier,
-          subject,
-          text: messageBody,
-          timeoutMs: config.requestTimeoutMs
-        });
-        return { ok: true, provider: 'smtp' };
-      }
-
-      return {
-        ok: false,
-        httpStatus: 503,
-        errorCode: 'OTP_PROVIDER_NOT_CONFIGURED',
-        configured: false,
-        channel: 'email',
-        requiredEnvVars: ['RESEND_API_KEY + OTP_FROM_EMAIL (or SMTP_HOST + SMTP_USER + SMTP_PASS + OTP_FROM_EMAIL)'],
-        message:
-          'Real Email OTP delivery is not configured on this server. Configure SMTP or Resend credentials in server secrets, or verify with a 10-digit mobile number if SMS OTP is configured.'
-      };
-    }
-
-    if (config.twilioAccountSid && config.twilioAuthToken && config.twilioFromNumber) {
-      const toE164 = identifier.startsWith('+') ? identifier : `+91${identifier}`;
-      const formBody = new URLSearchParams({
-        To: toE164,
-        From: config.twilioFromNumber,
-        Body: messageBody
-      });
-      const basicAuth = Buffer.from(
-        `${config.twilioAccountSid}:${config.twilioAuthToken}`,
-        'utf8'
-      ).toString('base64');
-      const resp = await fetchImpl(
-        `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(config.twilioAccountSid)}/Messages.json`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Basic ${basicAuth}`,
-            'Content-Type': 'application/x-www-form-urlencoded'
-          },
-          body: formBody.toString(),
-          signal: AbortSignal.timeout(config.requestTimeoutMs)
-        }
-      );
-      if (!resp.ok) {
-        throw new Error(`SMS OTP provider returned HTTP ${resp.status}`);
-      }
-      return { ok: true, provider: 'twilio' };
-    }
-
-    if (config.otpWebhookUrl) {
-      const headers = { 'Content-Type': 'application/json' };
-      if (config.otpWebhookSecret) {
-        headers.Authorization = `Bearer ${config.otpWebhookSecret}`;
-      }
-      const resp = await fetchImpl(config.otpWebhookUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          channel: 'mobile',
-          to: identifier.startsWith('+') ? identifier : `+91${identifier}`,
-          purpose,
-          otp: otpCode,
-          message: messageBody
-        }),
-        signal: AbortSignal.timeout(config.requestTimeoutMs)
-      });
-      if (!resp.ok) {
-        throw new Error(`SMS OTP webhook returned HTTP ${resp.status}`);
-      }
-      return { ok: true, provider: 'webhook' };
-    }
-
-    return {
-      ok: false,
-      httpStatus: 503,
-      errorCode: 'OTP_PROVIDER_NOT_CONFIGURED',
-      configured: false,
-      channel: 'mobile',
-      requiredEnvVars: ['TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN + TWILIO_FROM_NUMBER (or OTP_WEBHOOK_URL)'],
-      message:
-        'Real SMS OTP delivery is not configured on this server. Configure Twilio credentials or OTP_WEBHOOK_URL in server secrets, or verify with an email address if Email OTP is configured.'
-    };
-  }
-
-  // Farmer Authentication & Profile Routes
-  app.get('/api/auth/otp/status', (req, res) => {
+  app.get('/api/tts/status', async (req, res) => {
+    const auth = typeof ttsSynthesizer === 'function' ? { mode: 'custom' } : await resolveGoogleCloudTtsAuth();
     return res.json({
       ok: true,
-      ...getOtpProviderStatus()
+      provider: 'google_cloud_tts',
+      languageCode: 'kn-IN',
+      voice: config.googleCloudTtsVoice,
+      configured: auth.mode !== 'none',
+      authMode: auth.mode
     });
   });
 
-  app.post('/api/auth/otp/send', express.json({ limit: '16kb' }), async (req, res) => {
-    const identifier = req.body?.identifier ?? req.body?.mobileOrEmail;
-    const purpose = req.body?.purpose || 'register';
-    const created = farmerDb.createOtpChallenge({ identifier, purpose });
-    if (!created.ok) {
-      return res.status(created.status).json({
+  app.post('/api/tts', express.json({ limit: '64kb' }), async (req, res) => {
+    const rawText = typeof req.body?.text === 'string' ? req.body.text : '';
+    const langRaw = String(req.body?.lang || 'kn-IN').trim().toLowerCase();
+    if (!rawText.trim()) {
+      return res.status(400).json({
         ok: false,
-        errorCode: created.errorCode || 'OTP_SEND_REJECTED',
-        message: created.message
+        errorCode: 'TTS_EMPTY_TEXT',
+        message: 'Text is required for Kannada audio synthesis.'
+      });
+    }
+    if (rawText.length > 6000) {
+      return res.status(400).json({
+        ok: false,
+        errorCode: 'TTS_TEXT_TOO_LONG',
+        message: 'Text exceeds the 6,000-character audio synthesis limit.'
+      });
+    }
+    if (langRaw && !langRaw.startsWith('kn')) {
+      return res.status(400).json({
+        ok: false,
+        errorCode: 'TTS_LANGUAGE_UNSUPPORTED',
+        message: 'Server-side Google Cloud TTS fallback is dedicated to Kannada (kn-IN).'
       });
     }
 
-    try {
-      const delivery = await deliverOtpMessage({
-        channel: created.channel,
-        identifier: created.identifier,
-        otpCode: created.otpCode,
-        purpose: created.purpose
-      });
-      if (!delivery.ok) {
-        farmerDb.deleteOtpChallenge(created.challengeId);
-        return res.status(delivery.httpStatus || 503).json({
-          ok: false,
-          configured: false,
-          errorCode: delivery.errorCode,
-          channel: delivery.channel,
-          requiredEnvVars: delivery.requiredEnvVars,
-          message: delivery.message
-        });
-      }
-
-      return res.status(200).json({
-        ok: true,
-        channel: created.channel,
-        maskedRecipient: maskOtpRecipient(created.channel, created.identifier),
-        purpose: created.purpose,
-        expiresInSeconds: created.expiresInSeconds,
-        message:
-          created.channel === 'email'
-            ? `A 6-digit verification OTP has been sent to ${maskOtpRecipient(created.channel, created.identifier)}.`
-            : `A 6-digit verification OTP has been sent via SMS to ${maskOtpRecipient(created.channel, created.identifier)}.`
-      });
-    } catch {
-      farmerDb.deleteOtpChallenge(created.challengeId);
-      return res.status(502).json({
+    const result = await synthesizeKannadaSpeech({ text: rawText });
+    if (!result.ok) {
+      return res.status(result.httpStatus || 503).json({
         ok: false,
-        errorCode: 'OTP_DELIVERY_FAILED',
-        message: 'Could not deliver OTP right now. Check the recipient address/number or server messaging configuration and retry.'
+        errorCode: result.errorCode,
+        projectId: result.projectId || undefined,
+        activationUrl: result.activationUrl || undefined,
+        message: result.message
       });
     }
+    return res.json(result);
   });
 
-  app.post('/api/auth/otp/verify', express.json({ limit: '16kb' }), (req, res) => {
-    const identifier = req.body?.identifier ?? req.body?.mobileOrEmail;
-    const purpose = req.body?.purpose || 'register';
-    const otpCode = req.body?.otpCode ?? req.body?.otp;
-    const verified = farmerDb.verifyOtpChallenge({ identifier, purpose, otpCode });
-    if (!verified.ok) {
-      return res.status(verified.status).json({
-        ok: false,
-        errorCode: verified.errorCode || 'OTP_VERIFY_FAILED',
-        message: verified.message
-      });
-    }
-    return res.status(200).json({
-      ok: true,
-      verified: true,
-      otpToken: verified.otpToken,
-      channel: verified.channel,
-      purpose: verified.purpose,
-      expiresAt: verified.expiresAt,
-      message: 'OTP verified successfully.'
-    });
-  });
-
+  // Farmer Authentication & Profile Routes
   app.post('/api/auth/register', express.json({ limit: '32kb' }), (req, res) => {
     const result = farmerDb.registerFarmer(req.body || {});
     if (!result.ok) {
@@ -2925,24 +3467,12 @@ export function createApp({
     return res.status(result.status).json({ ok: result.ok, message: result.message });
   });
 
-  app.post('/api/auth/reset-password', express.json({ limit: '16kb' }), (req, res) => {
-    const result = farmerDb.resetPasswordWithOtp(req.body || {});
-    return res.status(result.status).json({
-      ok: result.ok,
-      errorCode: result.errorCode || undefined,
-      message: result.message
-    });
-  });
-
   app.post('/api/auth/forgot-password', express.json({ limit: '16kb' }), (req, res) => {
-    const otpStatus = getOtpProviderStatus();
-    return res.status(503).json({
+    return res.status(400).json({
       ok: false,
-      configured: otpStatus.deliveryReady,
-      errorCode: 'USE_OTP_RESET_ENDPOINT',
-      message: otpStatus.deliveryReady
-        ? 'Use /api/auth/otp/send with purpose="reset_password", verify the OTP, and call /api/auth/reset-password.'
-        : 'Real SMS/Email OTP delivery is not configured on this server. Configure SMTP/Resend or Twilio/Webhook secrets to enable Forgot Password recovery.'
+      errorCode: 'SELF_RESET_UNAVAILABLE',
+      message:
+        'Automated password reset without verification is disabled for account safety. If you are signed in on a device, update your password under Change Password; otherwise contact your AgroGuide administrator or register a new account.'
     });
   });
 
@@ -3135,6 +3665,11 @@ export function createApp({
   app.post('/api/chat/ask', express.json({ limit: '32kb' }), async (req, res) => {
     const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
     const reqLang = ['en', 'kn', 'hi'].includes(req.body?.language) ? req.body.language : 'en';
+    const effectiveLang = /[\u0C80-\u0CFF]/.test(rawMessage)
+      ? 'kn'
+      : /[\u0900-\u097F]/.test(rawMessage)
+      ? 'hi'
+      : reqLang;
     const context = req.body?.context && typeof req.body.context === 'object' ? req.body.context : {};
     const history = Array.isArray(req.body?.history) ? req.body.history : [];
 
@@ -3144,7 +3679,7 @@ export function createApp({
 
     const result = await requestGeminiReply({
       rawMessage,
-      reqLang,
+      reqLang: effectiveLang,
       context,
       farmer: req.farmer || null,
       history
@@ -3153,7 +3688,7 @@ export function createApp({
     if (!result.ok) {
       const kbResult = searchFarmingKnowledge({
         message: rawMessage,
-        language: reqLang,
+        language: effectiveLang,
         context
       });
       if (kbResult.matched) {
@@ -3162,11 +3697,11 @@ export function createApp({
           ok: true,
           fallbackUsed: true,
           fallbackReason: result.errorCode,
-          userMessage: { role: 'user', content: rawMessage, language: reqLang, createdAt: ts },
+          userMessage: { role: 'user', content: rawMessage, language: effectiveLang, createdAt: ts },
           assistantMessage: {
             role: 'assistant',
             content: kbResult.replyText,
-            language: reqLang,
+            language: effectiveLang,
             source: kbResult.source,
             sourceLabel: kbResult.sourceLabel,
             topicId: kbResult.topicId,
@@ -3189,15 +3724,15 @@ export function createApp({
         quotaReason: result.quotaReason || null,
         quotaMetrics: result.quotaMetrics || [],
         quotaIds: result.quotaIds || [],
-        message: formatOfflineUnavailableReply(reqLang)
+        message: formatOfflineUnavailableReply(effectiveLang, rawMessage)
       });
     }
 
     const ts = utcNowIso();
     return res.status(200).json({
       ok: true,
-      userMessage: { role: 'user', content: rawMessage, language: reqLang, createdAt: ts },
-      assistantMessage: { role: 'assistant', content: result.replyText, language: reqLang, source: GEMINI_MODEL, createdAt: ts }
+      userMessage: { role: 'user', content: rawMessage, language: effectiveLang, createdAt: ts },
+      assistantMessage: { role: 'assistant', content: result.replyText, language: effectiveLang, source: GEMINI_MODEL, createdAt: ts }
     });
   });
 
@@ -3209,6 +3744,11 @@ export function createApp({
 
     const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
     const reqLang = ['en', 'kn', 'hi'].includes(req.body?.language) ? req.body.language : 'en';
+    const effectiveLang = /[\u0C80-\u0CFF]/.test(rawMessage)
+      ? 'kn'
+      : /[\u0900-\u097F]/.test(rawMessage)
+      ? 'hi'
+      : reqLang;
     const context = req.body?.context && typeof req.body.context === 'object' ? req.body.context : {};
 
     if (!rawMessage || rawMessage.length > 2000) {
@@ -3217,7 +3757,7 @@ export function createApp({
 
     const result = await requestGeminiReply({
       rawMessage,
-      reqLang,
+      reqLang: effectiveLang,
       context,
       farmer: req.farmer,
       history: conv.messages
@@ -3235,7 +3775,7 @@ export function createApp({
     } else {
       const kbResult = searchFarmingKnowledge({
         message: rawMessage,
-        language: reqLang,
+        language: effectiveLang,
         context: {
           ...context,
           locationLabel:
@@ -3258,7 +3798,7 @@ export function createApp({
           quotaReason: result.quotaReason || null,
           quotaMetrics: result.quotaMetrics || [],
           quotaIds: result.quotaIds || [],
-          message: formatOfflineUnavailableReply(reqLang)
+          message: formatOfflineUnavailableReply(effectiveLang, rawMessage)
         });
       }
       assistantContent = kbResult.replyText;
@@ -3548,6 +4088,27 @@ export function createApp({
     });
   });
 
+  app.get('/api/markets/data-gov-in/status', async (req, res) => {
+    const [state, errState] = validateOptionalText(req.query.state, 'state');
+    if (errState) return res.status(400).json({ ok: false, message: errState });
+    const [district, errDistrict] = validateOptionalText(req.query.district, 'district');
+    if (errDistrict) return res.status(400).json({ ok: false, message: errDistrict });
+    const [commodity, errCommodity] = validateOptionalText(req.query.commodity, 'commodity');
+    if (errCommodity) return res.status(400).json({ ok: false, message: errCommodity });
+
+    const probe = await probeDataGovInOnce({
+      state: state || '',
+      district: district || '',
+      commodity: commodity || '',
+      limit: 1
+    });
+    return res.status(200).json({
+      ok: probe.detail.classification === 'ok',
+      checked_at: utcNowIso(),
+      ...probe.detail
+    });
+  });
+
   app.get('/api/markets/prices', async (req, res) => {
     const [state, errState] = validateOptionalText(req.query.state, 'state');
     if (errState) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errState });
@@ -3596,6 +4157,7 @@ export function createApp({
       }
     }
 
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const result = await fetchDailyPrices({
       state,
       district,
@@ -3603,7 +4165,8 @@ export function createApp({
       commodity,
       dateFrom,
       dateTo,
-      limit
+      limit,
+      forceRefresh
     });
     const statusCode = result.data_status !== 'unavailable' || result.ok ? 200 : 503;
     return res.status(statusCode).json(result);
@@ -3630,6 +4193,7 @@ export function createApp({
     if (errDateFrom) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errDateFrom });
     const [dateTo, errDateTo] = validateOptionalDate(req.query.date_to, 'date_to');
     if (errDateTo) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errDateTo });
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
 
     // 1. Check verified stored records (from official AGMARKNET CSV uploads or saved official fetches)
     const storedHistory = storedStore.query({
@@ -3641,7 +4205,7 @@ export function createApp({
       dateTo,
       limit: 5000
     });
-    if (storedHistory.length > 0) {
+    if (storedHistory.length > 0 && !forceRefresh) {
       return res.status(200).json(
         buildStoredFallbackResponse({
           records: storedHistory,
@@ -3663,12 +4227,24 @@ export function createApp({
         dateFrom,
         dateTo,
         limit: 500,
-        mode: 'historical'
+        mode: 'historical',
+        forceRefresh
       });
       if (cedaRes.ok && cedaRes.records.length > 0) {
         return res.status(200).json(cedaRes);
       }
       cedaFailureMessage = cedaRes.message || '';
+    }
+
+    if (storedHistory.length > 0) {
+      return res.status(200).json(
+        buildStoredFallbackResponse({
+          records: storedHistory,
+          fallbackReason: cedaFailureMessage || 'Using verified stored official AGMARKNET records.',
+          diagnostics: { stored_official_records: `matched_${storedHistory.length}` },
+          mode: 'history'
+        })
+      );
     }
 
     return res.status(503).json({
@@ -4035,12 +4611,35 @@ export function createApp({
   return { app, config, marketCache, storedStore, farmerDb };
 }
 
-const isDirectRun =
-  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename);
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(__filename);
+  }
+}
 
-if (isDirectRun) {
-  const { app, config } = createApp();
-  app.listen(config.port, config.host, () => {
+if (isMainModule()) {
+  const { app, config, farmerDb } = createApp();
+  const server = app.listen(config.port, config.host, () => {
     console.log(`AgroGuide server listening on http://${config.host}:${config.port}`);
   });
+  server.on('error', (err) => {
+    console.error(`AgroGuide server failed to bind on ${config.host}:${config.port}:`, err?.message || err);
+    process.exit(1);
+  });
+  const shutdown = () => {
+    server.close(() => {
+      try {
+        farmerDb?.db?.close?.();
+      } catch {
+        // ignore close error on shutdown
+      }
+      process.exit(0);
+    });
+    server.closeAllConnections?.();
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }

@@ -8,6 +8,7 @@
   <meta property="og:title" content="AgroGuide – From Seed to Sale" />
   <meta property="og:description" content="Your Hard Work Deserves a Better Harvest. Smart crop recommendations and practical farming guidance to help farmers make better decisions." />
   <meta name="theme-color" content="#1E5B2B" />
+  <meta name="agroguide-api-base" content="" />
 
   <link
     rel="icon"
@@ -101,6 +102,13 @@
   </div>
 
   <main id="main-content">
+    <div id="global-voice-alert" class="voice-alert-bar" role="alert" aria-live="assertive" hidden>
+      <span id="global-voice-alert-text" class="voice-alert-text"></span>
+      <div class="voice-alert-actions">
+        <button type="button" id="voice-alert-retry-btn" class="btn btn-lime btn-compact" data-i18n="btn_retry_voice">Retry Voice</button>
+        <button type="button" id="voice-alert-close-btn" class="btn btn-outline-light btn-compact" data-i18n="btn_dismiss">Dismiss</button>
+      </div>
+    </div>
     <!-- =======================================================
          PAGE 1: CLEAN LANDING HOME (BRANDING + 9 FEATURES)
          ======================================================= -->
@@ -1113,6 +1121,7 @@
 
             <div id="mandi-quick-crops" class="mandi-quick-crops" aria-label="Quick crop selection"></div>
             <div id="mandi-status-banner" class="weather-notice" role="status" aria-live="polite" hidden></div>
+            <p id="mandi-last-updated" class="field-hint" hidden></p>
 
             <div id="mandi-msp-strip" class="mandi-msp-strip" hidden>
               <span class="status-tag is-verified" data-i18n="mandi_msp_badge">Official Govt MSP / FRP (Not APMC rate)</span>
@@ -1251,6 +1260,9 @@
             <p class="weather-notice" data-i18n="static_host_account_notice">
               Sign in, new farmer registration, and cloud account sync require the AgroGuide Node.js + SQLite server and are unavailable on static GitHub Pages hosting. Your farm profile, Soil Health Card values, and crop recommendations still save automatically on this device.
             </p>
+            <p class="field-hint" data-i18n="static_host_api_hint">
+              Hosting tip: To connect this GitHub Pages frontend to your own deployed AgroGuide Node.js server, open the site with ?api=https://your-server-url.
+            </p>
             <div class="auth-form-actions">
               <a href="#/farm" data-route="/farm" class="btn btn-deep-green" data-i18n="static_host_farm_btn">Open My Farm (Device Storage)</a>
               <a href="#/find-crop" data-route="/find-crop" class="btn btn-lime" data-i18n="static_host_find_crop_btn">Open Find a Crop</a>
@@ -1269,7 +1281,7 @@
               </button>
               <button type="button" id="auth-choice-register-btn" class="auth-choice-btn is-secondary">
                 <span class="auth-choice-title" data-i18n="auth_choice_register">New Registration</span>
-                <span class="auth-choice-sub" data-i18n="auth_choice_register_sub">Verify your mobile or email and create a farmer account</span>
+                <span class="auth-choice-sub" data-i18n="auth_choice_register_sub">Create a farmer account to save your farm profile &amp; chats</span>
               </button>
             </div>
 
@@ -1295,49 +1307,21 @@
               </form>
             </div>
 
-            <!-- View 3: Forgot Password (Real Server OTP Reset) -->
+            <!-- View 3: Forgot Password (Honest guidance without fake SMS/email reset) -->
             <div id="auth-forgot-view" class="auth-subview" hidden>
               <div class="auth-subview-head">
-                <h3 class="card-title" data-i18n="auth_forgot_heading">Reset Password</h3>
+                <h3 class="card-title" data-i18n="auth_forgot_heading">Forgot Password</h3>
                 <button type="button" id="auth-forgot-back-btn" class="btn btn-outline-dark btn-compact" data-i18n="auth_btn_back_signin">Back to Sign In</button>
               </div>
-              <form id="auth-forgot-form" class="auth-form" novalidate>
-                <div class="form-group">
-                  <label for="forgot-identifier" class="form-label" data-i18n="auth_label_ident">Mobile Number or Email</label>
-                  <div class="auth-otp-row">
-                    <input type="text" id="forgot-identifier" class="form-input" autocomplete="username" placeholder="10-digit mobile or name@email.com" required />
-                    <button type="button" id="forgot-send-otp-btn" class="btn btn-deep-green btn-compact" data-i18n="auth_btn_send_otp">Send OTP</button>
-                  </div>
-                </div>
-
-                <div id="forgot-otp-box" class="auth-otp-panel" hidden>
-                  <div class="form-group">
-                    <label for="forgot-otp-code" class="form-label" data-i18n="auth_label_otp">OTP Verification Code</label>
-                    <div class="auth-otp-row">
-                      <input type="text" id="forgot-otp-code" class="form-input" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" />
-                      <button type="button" id="forgot-verify-otp-btn" class="btn btn-lime btn-compact" data-i18n="auth_btn_verify_otp">Verify OTP</button>
-                    </div>
-                  </div>
-                  <p id="forgot-otp-status" class="field-hint" role="status" aria-live="polite"></p>
-                </div>
-
-                <div id="forgot-newpw-box" class="auth-form" hidden>
-                  <div class="form-group">
-                    <label for="forgot-new-pw" class="form-label" data-i18n="auth_label_new_pw">New Password (min 8 characters)</label>
-                    <input type="password" id="forgot-new-pw" class="form-input" autocomplete="new-password" minlength="8" required />
-                  </div>
-                  <div class="form-group">
-                    <label for="forgot-confirm-pw" class="form-label" data-i18n="auth_label_confirm_password">Confirm Password</label>
-                    <input type="password" id="forgot-confirm-pw" class="form-input" autocomplete="new-password" minlength="8" required />
-                  </div>
-                  <div class="auth-form-actions">
-                    <button type="submit" id="forgot-reset-submit-btn" class="btn btn-lime" data-i18n="auth_btn_reset_pw">Reset Password</button>
-                  </div>
-                </div>
-              </form>
+              <p class="weather-notice" data-i18n="auth_forgot_note">
+                Automated password reset is unavailable because SMS and email verification are disabled. If you are already signed in on a device, update your password under Change Password. Otherwise, contact your AgroGuide administrator or create a new account.
+              </p>
+              <div class="auth-form-actions">
+                <button type="button" id="auth-forgot-register-btn" class="btn btn-lime" data-i18n="auth_choice_register">New Registration</button>
+              </div>
             </div>
 
-            <!-- View 4: New Registration View ONLY (Exact Field Sequence) -->
+            <!-- View 4: New Registration View ONLY (Direct 7-Field Registration) -->
             <div id="auth-register-view" class="auth-subview" hidden>
               <div class="auth-subview-head">
                 <h3 class="card-title" data-i18n="auth_choice_register">New Registration</h3>
@@ -1352,21 +1336,6 @@
                 <div class="form-group">
                   <label for="reg-identifier" class="form-label" data-i18n="auth_label_ident">Mobile Number or Email</label>
                   <input type="text" id="reg-identifier" class="form-input" autocomplete="username" placeholder="10-digit mobile or name@email.com" required />
-                </div>
-
-                <div class="auth-otp-panel">
-                  <div class="auth-otp-head">
-                    <span class="form-label" data-i18n="auth_label_otp_verification">OTP Verification</span>
-                    <span id="reg-otp-badge" class="status-tag" data-i18n="auth_otp_pending">Verification Required</span>
-                  </div>
-                  <div class="auth-otp-row">
-                    <button type="button" id="reg-send-otp-btn" class="btn btn-deep-green btn-compact" data-i18n="auth_btn_send_otp">Send OTP</button>
-                    <input type="text" id="reg-otp-code" class="form-input" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit OTP" aria-label="Enter 6-digit OTP" />
-                    <button type="button" id="reg-verify-otp-btn" class="btn btn-lime btn-compact" data-i18n="auth_btn_verify_otp">Verify OTP</button>
-                  </div>
-                  <p id="reg-otp-status" class="field-hint" role="status" aria-live="polite" data-i18n="auth_otp_instruction">
-                    Click Send OTP and verify the 6-digit code sent to your mobile number or email before creating your account.
-                  </p>
                 </div>
 
                 <div class="auth-reg-grid">
@@ -1390,7 +1359,7 @@
                     </select>
                   </div>
                   <div class="form-group">
-                    <label for="reg-district" class="form-label" data-i18n="auth_label_city">City</label>
+                    <label for="reg-district" class="form-label" data-i18n="auth_label_city">District / City</label>
                     <select id="reg-district" class="form-select"></select>
                   </div>
                   <div class="form-group stage4-full-col">
@@ -1400,7 +1369,7 @@
                 </div>
 
                 <div class="auth-form-actions">
-                  <button type="submit" id="register-submit-btn" class="btn btn-lime" disabled data-i18n="auth_btn_register">Create Account</button>
+                  <button type="submit" id="register-submit-btn" class="btn btn-lime" data-i18n="auth_btn_register">Create Account</button>
                 </div>
               </form>
             </div>
@@ -1410,7 +1379,7 @@
               <span class="status-tag is-live" data-i18n="auth_reg_success_badge">Registered</span>
               <h3 class="card-title" data-i18n="auth_reg_success_title">Account Created Successfully</h3>
               <p class="section-desc" data-i18n="auth_reg_success_desc">
-                Your AgroGuide farmer account has been verified and saved. Proceed to Sign In using your mobile number or email and password.
+                Your AgroGuide farmer account has been saved. Proceed to Sign In using your mobile number or email and password.
               </p>
               <div class="auth-form-actions">
                 <button type="button" id="auth-proceed-signin-btn" class="btn btn-lime" data-i18n="auth_btn_proceed_signin">Proceed to Sign In</button>

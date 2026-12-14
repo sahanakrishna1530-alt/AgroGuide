@@ -639,10 +639,14 @@ test('harvest_market_advisor.js evaluates harvest readiness, nearby markets vs M
   assert.equal(mhSchemes.schemes.length, 3);
 });
 
-test('Farmer Account 2-option entry, real OTP verification & recovery, SQLite persistence, and no sessionStorage token leakage', async () => {
+test('Farmer Account 2-option entry, direct 7-field registration without OTP, SQLite persistence, and no sessionStorage token leakage', async () => {
   const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const scriptJs = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
   assert.equal(scriptJs.includes('sessionStorage'), false, 'Client script.js must not store session tokens in sessionStorage');
+
+  // Verify OTP flows are completely removed from frontend
+  assert.equal(/reg-send-otp-btn|reg-verify-otp-btn|forgot-send-otp-btn|reg-otp-code/i.test(indexHtml), false);
+  assert.equal(/\/api\/auth\/otp/i.test(scriptJs), false);
 
   const acctMatch = indexHtml.match(/<section id="page-account"[\s\S]*?<\/section>/);
   assert.ok(acctMatch, 'Expected #page-account section in index.html');
@@ -659,6 +663,10 @@ test('Farmer Account 2-option entry, real OTP verification & recovery, SQLite pe
   assert.ok(choiceMatch[0].includes('id="auth-choice-register-btn"'));
   assert.equal(choiceMatch[0].includes('<form'), false, 'Initial choice view must contain ONLY Sign In & New Registration buttons');
 
+  const regBtnMatch = acctHtml.match(/<button[^>]*id="register-submit-btn"[^>]*>/);
+  assert.ok(regBtnMatch, 'Expected #register-submit-btn in registration view');
+  assert.equal(/\bdisabled\b/.test(regBtnMatch[0]), false, 'Registration submit button must not be disabled');
+
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agroguide-auth-'));
   const dbPath = path.join(tmpDir, 'agroguide.db');
   const config = {
@@ -669,102 +677,36 @@ test('Farmer Account 2-option entry, real OTP verification & recovery, SQLite pe
   };
 
   try {
-    // 1. Without configured email/SMS OTP provider, /api/auth/otp/send fails honestly with 503 OTP_PROVIDER_NOT_CONFIGURED
-    const { app: uncfgApp } = createApp({ config });
-    await withServer(uncfgApp, async (base) => {
-      const otpSt = await (await fetch(`${base}/api/auth/otp/status`)).json();
-      assert.equal(otpSt.deliveryReady, false);
-
-      const sendFail = await fetch(`${base}/api/auth/otp/send`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: '9876543210', purpose: 'register' })
-      });
-      assert.equal(sendFail.status, 503);
-      const sendFailJson = await sendFail.json();
-      assert.equal(sendFailJson.errorCode, 'OTP_PROVIDER_NOT_CONFIGURED');
-      assert.equal('otp' in sendFailJson, false, 'Must NEVER return or leak fake OTPs');
-
-      const forgot503 = await fetch(`${base}/api/auth/forgot-password`, { method: 'POST' });
-      assert.equal(forgot503.status, 503);
-      const forgotJson = await forgot503.json();
-      assert.equal(forgotJson.errorCode, 'USE_OTP_RESET_ENDPOINT');
-    });
-
-    // 2. With real OTP transport hook, verify complete OTP-gated registration -> explicit Sign In -> Forgot Password OTP reset -> SQLite restart
-    const deliveredOtps = [];
-    const otpSender = async ({ channel, identifier, otpCode, purpose }) => {
-      deliveredOtps.push({ channel, identifier, otpCode, purpose });
-      return { delivered: true, provider: 'test_hook' };
-    };
-
-    const { app: app1 } = createApp({ config, otpSender });
+    const { app: app1 } = createApp({ config });
     let token = '';
 
     await withServer(app1, async (base) => {
       const unauth = await fetch(`${base}/api/auth/me`);
       assert.equal(unauth.status, 401);
 
-      // Registering without verified OTP must be rejected
-      const noOtpReg = await fetch(`${base}/api/auth/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: 'Ravi Kumar',
-          identifier: '9876543210',
-          password: 'password123',
-          confirmPassword: 'password123',
-          state: 'karnataka',
-          district: 'Mandya',
-          village: 'Maddur'
-        })
-      });
-      assert.equal(noOtpReg.status, 400);
-
-      // Send real OTP for registration
-      const otpSend = await fetch(`${base}/api/auth/otp/send`, {
+      // Removed OTP endpoints return 404
+      const otpStatusRes = await fetch(`${base}/api/auth/otp/status`);
+      assert.equal(otpStatusRes.status, 404);
+      const otpSendRes = await fetch(`${base}/api/auth/otp/send`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: '9876543210', purpose: 'register' })
       });
-      assert.equal(otpSend.status, 200);
-      const otpSendJson = await otpSend.json();
-      assert.equal(otpSendJson.ok, true);
-      assert.equal('otp' in otpSendJson, false, 'API response must never expose OTP code');
-      assert.equal('otpCode' in otpSendJson, false, 'API response must never expose OTP code');
-      assert.equal(deliveredOtps.length, 1);
-      const sentRegOtp = deliveredOtps[0].otpCode;
-      assert.match(sentRegOtp, /^\d{6}$/);
+      assert.equal(otpSendRes.status, 404);
 
-      // Wrong OTP must fail cleanly without issuing token
-      const badVerify = await fetch(`${base}/api/auth/otp/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: '9876543210', purpose: 'register', otpCode: '000000' })
-      });
-      if (sentRegOtp !== '000000') {
-        assert.equal(badVerify.status, 400);
-      }
+      // Forgot password does not pretend email/SMS verification works or allow insecure unauth overwrite
+      const forgotRes = await fetch(`${base}/api/auth/forgot-password`, { method: 'POST' });
+      assert.equal(forgotRes.status, 400);
+      const forgotJson = await forgotRes.json();
+      assert.equal(forgotJson.errorCode, 'SELF_RESET_UNAVAILABLE');
 
-      // Correct OTP verify issues single-use otpToken
-      const goodVerify = await fetch(`${base}/api/auth/otp/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: '9876543210', purpose: 'register', otpCode: sentRegOtp })
-      });
-      assert.equal(goodVerify.status, 200);
-      const verifyJson = await goodVerify.json();
-      assert.equal(verifyJson.ok, true);
-      assert.ok(verifyJson.otpToken);
-
-      // Mismatched confirmPassword rejected even with valid otpToken
+      // Mismatched confirmPassword rejected cleanly
       const mismatch = await fetch(`${base}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: 'Ravi Kumar',
-          identifier: '9876543210',
-          otpToken: verifyJson.otpToken,
+          mobileOrEmail: '9876543210',
           password: 'password123',
           confirmPassword: 'different123',
           state: 'karnataka',
@@ -774,14 +716,29 @@ test('Farmer Account 2-option entry, real OTP verification & recovery, SQLite pe
       });
       assert.equal(mismatch.status, 400);
 
-      // Valid registration succeeds and does NOT auto-log in (no session cookie, requiresLogin: true)
+      // Missing village rejected cleanly
+      const missingVillage = await fetch(`${base}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Ravi Kumar',
+          mobileOrEmail: '9876543210',
+          password: 'password123',
+          confirmPassword: 'password123',
+          state: 'karnataka',
+          city: 'Mandya',
+          village: ''
+        })
+      });
+      assert.equal(missingVillage.status, 400);
+
+      // Valid 7-field registration succeeds directly (201) without OTP and does NOT auto-sign in
       const reg = await fetch(`${base}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: 'Ravi Kumar',
-          identifier: '9876543210',
-          otpToken: verifyJson.otpToken,
+          mobileOrEmail: '9876543210',
           password: 'password123',
           confirmPassword: 'password123',
           state: 'karnataka',
@@ -798,7 +755,23 @@ test('Farmer Account 2-option entry, real OTP verification & recovery, SQLite pe
       assert.equal(regData.farmer.district, 'Mandya');
       assert.equal(regData.farmer.village, 'Maddur');
 
-      // Now proceed to Sign In explicitly
+      // Duplicate mobile/email registration returns 409
+      const dupReg = await fetch(`${base}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Ravi Clone',
+          mobileOrEmail: '9876543210',
+          password: 'password123',
+          confirmPassword: 'password123',
+          state: 'karnataka',
+          city: 'Mandya',
+          village: 'Maddur'
+        })
+      });
+      assert.equal(dupReg.status, 409);
+
+      // Proceed to Sign In explicitly
       const loginRes = await fetch(`${base}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -828,40 +801,24 @@ test('Farmer Account 2-option entry, real OTP verification & recovery, SQLite pe
       assert.equal(upData.farmer.landSizeAcres, 3.5);
       assert.equal(upData.farmer.preferredLang, 'kn');
 
-      // Forgot Password via real OTP reset flow
-      const resetOtpSend = await fetch(`${base}/api/auth/otp/send`, {
+      // Authenticated password change works
+      const chPwRes = await fetch(`${base}/api/auth/change-password`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: '9876543210', purpose: 'reset_password' })
-      });
-      assert.equal(resetOtpSend.status, 200);
-      assert.equal(deliveredOtps.length, 2);
-      const sentResetOtp = deliveredOtps[1].otpCode;
-
-      const resetVerify = await fetch(`${base}/api/auth/otp/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: '9876543210', purpose: 'reset_password', otpCode: sentResetOtp })
-      });
-      assert.equal(resetVerify.status, 200);
-      const resetVerifyJson = await resetVerify.json();
-      assert.ok(resetVerifyJson.otpToken);
-
-      const resetDone = await fetch(`${base}/api/auth/reset-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
         body: JSON.stringify({
-          identifier: '9876543210',
-          otpToken: resetVerifyJson.otpToken,
-          newPassword: 'resetpassword789',
-          confirmPassword: 'resetpassword789'
+          currentPassword: 'password123',
+          newPassword: 'updatedpassword789',
+          confirmPassword: 'updatedpassword789'
         })
       });
-      assert.equal(resetDone.status, 200);
+      assert.equal(chPwRes.status, 200);
     });
 
-    // Restart app against same SQLite DB file and verify persisted profile & reset password
-    const { app: app2 } = createApp({ config, otpSender });
+    // Restart app against same SQLite DB file and verify persisted profile & changed password
+    const { app: app2 } = createApp({ config });
     await withServer(app2, async (base) => {
       const badLogin = await fetch(`${base}/api/auth/login`, {
         method: 'POST',
@@ -873,7 +830,7 @@ test('Farmer Account 2-option entry, real OTP verification & recovery, SQLite pe
       const goodLogin = await fetch(`${base}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: '9876543210', password: 'resetpassword789' })
+        body: JSON.stringify({ identifier: '9876543210', password: 'updatedpassword789' })
       });
       assert.equal(goodLogin.status, 200);
       const loginJson = await goodLogin.json();
@@ -891,34 +848,13 @@ test('Two-layer AI Farmer Assistant: Gemini online + offline farming knowledge f
     dbPath: path.join(os.tmpdir(), `agroguide-chat-${Date.now()}.db`)
   });
 
-  const otpInbox = [];
-  const otpSender = async ({ identifier, otpCode, purpose }) => {
-    otpInbox.push({ identifier, otpCode, purpose });
-    return { delivered: true, provider: 'test_hook' };
-  };
-
   async function registerAndLogin(base, { name, identifier, district, village, password = 'password123' }) {
-    const sendRes = await fetch(`${base}/api/auth/otp/send`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, purpose: 'register' })
-    });
-    assert.equal(sendRes.status, 200);
-    const otpCode = otpInbox[otpInbox.length - 1].otpCode;
-    const vRes = await fetch(`${base}/api/auth/otp/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, purpose: 'register', otpCode })
-    });
-    assert.equal(vRes.status, 200);
-    const vJson = await vRes.json();
     const regRes = await fetch(`${base}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name,
-        identifier,
-        otpToken: vJson.otpToken,
+        mobileOrEmail: identifier,
         password,
         confirmPassword: password,
         state: 'karnataka',
@@ -937,7 +873,7 @@ test('Two-layer AI Farmer Assistant: Gemini online + offline farming knowledge f
   }
 
   try {
-    const { app: noKeyApp } = createApp({ config, otpSender });
+    const { app: noKeyApp } = createApp({ config });
     await withServer(noKeyApp, async (base) => {
       const st = await (await fetch(`${base}/api/chat/status`)).json();
       assert.equal(st.geminiConfigured, false);
@@ -1005,7 +941,7 @@ test('Two-layer AI Farmer Assistant: Gemini online + offline farming knowledge f
       }
     });
 
-    const { app: chatApp } = createApp({ config, otpSender, aiClientFactory: mockAiFactory });
+    const { app: chatApp } = createApp({ config, aiClientFactory: mockAiFactory });
     await withServer(chatApp, async (base) => {
       const loginA = await (
         await fetch(`${base}/api/auth/login`, {
@@ -1780,3 +1716,691 @@ test('GitHub Pages (/AgroGuide/) compatibility: base-aware assets, SW lifecycle/
     }
   }, tmpDir);
 });
+
+test('Cloud Run production startup: dynamic PORT, 0.0.0.0 bind override, static/API serving, and non-writable data fallback', async () => {
+  const { buildConfig } = await import('../server.js');
+  const net = await import('node:net');
+  const { spawn } = await import('node:child_process');
+
+  const prevPort = process.env.PORT;
+  const prevHost = process.env.HOST;
+  try {
+    delete process.env.PORT;
+    process.env.HOST = '127.0.0.1';
+    const fallbackCfg = buildConfig();
+    assert.equal(fallbackCfg.port, 3000);
+    assert.equal(fallbackCfg.host, '0.0.0.0');
+
+    process.env.PORT = '8080';
+    process.env.HOST = 'localhost';
+    const cloudCfg = buildConfig();
+    assert.equal(cloudCfg.port, 8080);
+    assert.equal(cloudCfg.host, '0.0.0.0');
+  } finally {
+    if (prevPort === undefined) delete process.env.PORT;
+    else process.env.PORT = prevPort;
+    if (prevHost === undefined) delete process.env.HOST;
+    else process.env.HOST = prevHost;
+  }
+
+  // Pick a free ephemeral port and launch node server.js directly under NODE_ENV=production
+  const freePort = await new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.listen(0, '0.0.0.0', () => {
+      const p = probe.address().port;
+      probe.close(() => resolve(p));
+    });
+    probe.on('error', reject);
+  });
+
+  const roDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agroguide-ro-'));
+  const blockerFile = path.join(roDir, 'file-blocker');
+  fs.writeFileSync(blockerFile, 'not-a-directory');
+  const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      PORT: String(freePort),
+      HOST: '127.0.0.1',
+      AGROGUIDE_DATA_DIR: path.join(blockerFile, 'nested')
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (d) => {
+    stdout += d.toString();
+  });
+  child.stderr.on('data', (d) => {
+    stderr += d.toString();
+  });
+
+  try {
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        reject(new Error(`Server failed to listen in time. stdout=${stdout} stderr=${stderr}`));
+      }, 5000);
+      const checkReady = () => {
+        if (stdout.includes(`http://0.0.0.0:${freePort}`)) {
+          clearTimeout(timeout);
+          resolve();
+        }
+      };
+      child.stdout.on('data', checkReady);
+      child.once('exit', (code) => {
+        clearTimeout(timeout);
+        reject(new Error(`Server exited early with code ${code}. stdout=${stdout} stderr=${stderr}`));
+      });
+      checkReady();
+    });
+
+    const base = `http://127.0.0.1:${freePort}`;
+    const healthRes = await fetch(`${base}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = await healthRes.json();
+    assert.equal(healthJson.status, 'ok');
+
+    const rootRes = await fetch(`${base}/`);
+    assert.equal(rootRes.status, 200);
+    const rootHtml = await rootRes.text();
+    assert.match(rootHtml, /AgroGuide/);
+
+    const cssRes = await fetch(`${base}/style.css`);
+    assert.equal(cssRes.status, 200);
+
+    const jsRes = await fetch(`${base}/script.js`);
+    assert.equal(jsRes.status, 200);
+  } finally {
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    child.kill('SIGTERM');
+    await Promise.race([
+      exited,
+      new Promise((resolve) => setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch {}
+        resolve();
+      }, 2000))
+    ]);
+    fs.rmSync(roDir, { recursive: true, force: true });
+  }
+});
+
+test('CEDA raw schema normalization, ISO date slicing, 730-day fallback, and ?refresh=1 cache bypass', async () => {
+  const { tmpDir, config } = makeTempStoreConfig({
+    cedaApiKey: 'test-ceda-key',
+    dataGovInApiKey: ''
+  });
+  const { app } = createApp({
+    config,
+    fetchImpl: async (url, init) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/agmarknet/commodities')) {
+        return jsonResponse({
+          output: {
+            data: [{ commodity_id: 28, commodity_name: 'Ragi (Finger Millet)' }]
+          }
+        });
+      }
+      if (urlStr.includes('/agmarknet/geographies')) {
+        return jsonResponse({
+          output: {
+            data: [
+              {
+                census_state_id: 29,
+                census_state_name: 'Karnataka',
+                census_district_id: 573,
+                census_district_name: 'Mandya'
+              }
+            ]
+          }
+        });
+      }
+      if (urlStr.includes('/agmarknet/markets')) {
+        return jsonResponse({
+          output: {
+            data: [{ market_id: 141, market_name: 'Mandya APMC' }]
+          }
+        });
+      }
+      if (urlStr.includes('/agmarknet/prices')) {
+        const body = JSON.parse(init?.body || '{}');
+        const fromYear = Number(String(body.from_date || '').slice(0, 4));
+        const curYear = new Date().getUTCFullYear();
+        // Return empty for <= 365-day window, return real schema row when fallback widens to 730 days
+        if (curYear - fromYear < 2) {
+          return jsonResponse({ output: { data: [] } });
+        }
+        return jsonResponse({
+          output: {
+            data: [
+              {
+                commodity_id: 28,
+                census_state_id: 29,
+                census_district_id: 573,
+                market_id: 141,
+                date: '2025-10-27T00:00:00.000Z',
+                min_price: 2900,
+                max_price: 3400,
+                modal_price: 3200
+              }
+            ]
+          }
+        });
+      }
+      throw new Error(`Unexpected URL: ${urlStr}`);
+    }
+  });
+
+  await withServer(app, async (base) => {
+    const first = await fetch(`${base}/api/markets/prices?state=Karnataka&district=Mandya&commodity=Ragi&limit=5`);
+    assert.equal(first.status, 200);
+    const firstJson = await first.json();
+    assert.equal(firstJson.ok, true);
+    assert.equal(firstJson.records.length, 1);
+    assert.equal(firstJson.records[0].reporting_date, '2025-10-27');
+    assert.equal(firstJson.records[0].market, 'Mandya APMC');
+    assert.equal(firstJson.records[0].modal_price, 3200);
+    assert.equal(firstJson.data_status, 'delayed');
+
+    // Second request without ?refresh=1 uses cache
+    const cachedRes = await fetch(`${base}/api/markets/prices?state=Karnataka&district=Mandya&commodity=Ragi&limit=5`);
+    const cachedJson = await cachedRes.json();
+    assert.equal(cachedJson.data_status, 'cached');
+
+    // Explicit ?refresh=1 bypasses cache
+    const freshRes = await fetch(`${base}/api/markets/prices?state=Karnataka&district=Mandya&commodity=Ragi&limit=5&refresh=1`);
+    const freshJson = await freshRes.json();
+    assert.equal(freshJson.data_status, 'delayed');
+    assert.equal(freshJson.records[0].reporting_date, '2025-10-27');
+  }, tmpDir);
+});
+
+test('Kannada/Hindi TTS script detection and configurable GitHub Pages backend origin resolver', async () => {
+  const { detectSpeechLangFromText, getConfiguredApiOrigin } = await import('../script.js');
+
+  assert.equal(detectSpeechLangFromText('ರಾಗಿ ಬೆಳೆಗೆ ಉತ್ತಮ ಸಮಯ', 'en-IN'), 'kn-IN');
+  assert.equal(detectSpeechLangFromText('Ragi: ಮಂಡ್ಯ APMC ದರ', 'en-IN'), 'kn-IN');
+  assert.equal(detectSpeechLangFromText('मंडी में आज का भाव', 'en-IN'), 'hi-IN');
+  assert.equal(detectSpeechLangFromText('Grow Ragi in Kharif season', 'en-IN'), 'en-IN');
+
+  const prevWindow = globalThis.window;
+  try {
+    const store = new Map();
+    globalThis.window = {
+      location: {
+        protocol: 'https:',
+        hostname: 'sahanakrishna1530-alt.github.io',
+        search: '?api=https://agroguide-api.example.com/',
+        hash: '#/account'
+      },
+      localStorage: {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k)
+      }
+    };
+    assert.equal(getConfiguredApiOrigin(), 'https://agroguide-api.example.com');
+
+    globalThis.window.location.search = '';
+    assert.equal(getConfiguredApiOrigin(), 'https://agroguide-api.example.com');
+
+    globalThis.window.location.search = '?api=clear';
+    assert.equal(getConfiguredApiOrigin(), '');
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test('cleanTextForSpeech strips Markdown in EN/KN/HI without leaving asterisks or hashes, and waitForSpeechVoices waits for target language', async () => {
+  const { cleanTextForSpeech, getVoiceForSpeechLang, waitForSpeechVoices } = await import('../script.js');
+
+  const mdEn = '### Soil Care\n* **Step 1:** Apply `compost` & check [Guide](https://example.com)\n- Keep *moisture* steady';
+  const cleanEn = cleanTextForSpeech(mdEn);
+  assert.equal(/[*#`\[\]]/.test(cleanEn), false, `Unexpected Markdown artifacts in: ${cleanEn}`);
+  assert.match(cleanEn, /Soil Care/);
+  assert.match(cleanEn, /Step 1: Apply compost & check Guide/);
+  assert.match(cleanEn, /Keep moisture steady/);
+
+  const mdKn = '## **ರಾಗಿ ಬೆಳೆ ಸಲಹೆ**\n* ಮಣ್ಣಿನ ಪರೀಕ್ಷೆ `pH 6.0` ಉತ್ತಮ\n- ಮಳೆ ನೀರು ನಿರ್ವಹಣೆ';
+  const cleanKn = cleanTextForSpeech(mdKn);
+  assert.equal(/[*#`]/.test(cleanKn), false, `Unexpected Markdown artifacts in Kannada: ${cleanKn}`);
+  assert.match(cleanKn, /ರಾಗಿ ಬೆಳೆ ಸಲಹೆ/);
+  assert.match(cleanKn, /ಮಣ್ಣಿನ ಪರೀಕ್ಷೆ pH 6\.0 ಉತ್ತಮ/);
+
+  const mdHi = '### **सिंचाई सलाह**\n* मिट्टी की नमी *नियमित* जांचें';
+  const cleanHi = cleanTextForSpeech(mdHi);
+  assert.equal(/[*#`]/.test(cleanHi), false, `Unexpected Markdown artifacts in Hindi: ${cleanHi}`);
+  assert.match(cleanHi, /सिंचाई सलाह/);
+  assert.match(cleanHi, /मिट्टी की नमी नियमित जांचें/);
+
+  const prevWindow = globalThis.window;
+  try {
+    let voices = [{ lang: 'en-US', name: 'English US' }];
+    const listeners = new Map();
+    globalThis.window = {
+      setTimeout,
+      speechSynthesis: {
+        getVoices: () => voices,
+        addEventListener: (ev, cb) => {
+          if (!listeners.has(ev)) listeners.set(ev, new Set());
+          listeners.get(ev).add(cb);
+        },
+        removeEventListener: (ev, cb) => {
+          listeners.get(ev)?.delete(cb);
+        }
+      }
+    };
+
+    // English voice must NEVER be returned for Kannada or Hindi
+    assert.equal(getVoiceForSpeechLang('kn-IN'), null);
+    assert.equal(getVoiceForSpeechLang('hi-IN'), null);
+
+    // Trigger remote kn_IN voice arrival via voiceschanged after 40ms
+    const waitPromise = waitForSpeechVoices(400, 'kn-IN');
+    setTimeout(() => {
+      voices = [
+        { lang: 'en-US', name: 'English US' },
+        { lang: 'kn_IN', name: 'Google ಕನ್ನಡ' }
+      ];
+      for (const cb of listeners.get('voiceschanged') || []) cb();
+    }, 40);
+
+    const loaded = await waitPromise;
+    assert.equal(loaded.length, 2);
+    const knVoice = getVoiceForSpeechLang('kn-IN');
+    assert.ok(knVoice, 'Expected kn_IN voice to match kn-IN cleanly');
+    assert.equal(knVoice.lang, 'kn_IN');
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test('data.gov.in DISTRICT_ALIASES, capitalized field parsing, state-level fallback, and storedStore persistence on refresh failure', async () => {
+  const todayIst = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  const [y, m, d] = todayIst.split('-');
+  const todayDdMmYyyy = `${d}/${m}/${y}`;
+
+  const seenUrls = [];
+  let failUpstream = false;
+
+  const mockFetch = async (url) => {
+    const u = String(url);
+    seenUrls.push(u);
+    if (failUpstream) {
+      const err = new Error('connect ECONNREFUSED 164.100.61.198:443');
+      err.code = 'ECONNREFUSED';
+      throw err;
+    }
+    const parsed = new URL(u);
+    const dist = parsed.searchParams.get('filters[district]');
+    // Simulate district=Mysuru returning empty, alias district=Mysore returning empty,
+    // and state-wide fallback (no filters[district]) returning capitalized AGMARKNET fields
+    if (dist) {
+      return jsonResponse({ records: [] });
+    }
+    return jsonResponse({
+      records: [
+        {
+          Commodity: 'Finger Millet(Ragi)',
+          Variety: 'Local',
+          State: 'Karnataka',
+          District: 'Mandya',
+          Market: 'Maddur',
+          Min_Price: '3100',
+          Max_Price: '3550',
+          Modal_Price: '3350',
+          Unit: 'Rs/Qtl',
+          Arrival_Date: todayDdMmYyyy
+        }
+      ]
+    });
+  };
+
+  const { tmpDir, config } = makeTempStoreConfig({
+    dataGovInApiKey: 'test_dgov_key',
+    cedaApiKey: ''
+  });
+  const { app } = createApp({ config, fetchImpl: mockFetch });
+
+  await withServer(app, async (base) => {
+    const r1 = await fetch(`${base}/api/markets/prices?state=Karnataka&district=Mysuru&commodity=Ragi`);
+    assert.equal(r1.status, 200);
+    const d1 = await r1.json();
+    assert.equal(d1.ok, true);
+    assert.equal(d1.data_status, 'live');
+    assert.equal(d1.records.length, 1);
+    assert.equal(d1.records[0].modal_price, 3350);
+    assert.equal(d1.records[0].market, 'Maddur');
+    assert.match(d1.warning || '', /Karnataka APMC records/i);
+    assert.ok(seenUrls.some((u) => u.includes('filters%5Bdistrict%5D=Mysuru')), 'Should query Mysuru');
+    assert.ok(seenUrls.some((u) => u.includes('filters%5Bdistrict%5D=Mysore')), 'Should query DISTRICT_ALIASES Mysore');
+
+    // Now simulate upstream outage + ?refresh=1: stored verified records must still be returned instead of failing
+    failUpstream = true;
+    const r2 = await fetch(`${base}/api/markets/prices?state=Karnataka&district=Mysuru&commodity=Ragi&refresh=1`);
+    assert.equal(r2.status, 200);
+    const d2 = await r2.json();
+    assert.equal(d2.ok, true);
+    assert.equal(d2.data_status, 'stored');
+    assert.equal(d2.is_stored_fallback, true);
+    assert.equal(d2.records.length, 1);
+    assert.equal(d2.records[0].modal_price, 3350);
+    assert.equal(d2.records[0].reporting_date, todayIst);
+  }, tmpDir);
+});
+
+test('Layer 2 offline KB detects Kannada/Hindi script even when UI language is English', async () => {
+  const { searchFarmingKnowledge } = await import('../knowledge_base.js');
+
+  const knAns = searchFarmingKnowledge({ message: 'ರಾಗಿ ಬೆಳೆಗೆ ಮಣ್ಣಿನ ಸಿದ್ಧತೆ ಹೇಗೆ?', language: 'en' });
+  assert.equal(knAns.matched, true);
+  assert.equal(knAns.topicId, 'land_preparation');
+  assert.match(knAns.replyText, /[\u0C80-\u0CFF]/, 'Expected Kannada response text');
+
+  const hiAns = searchFarmingKnowledge({ message: 'रागी की सिंचाई कब करें?', language: 'en' });
+  assert.equal(hiAns.matched, true);
+  assert.equal(hiAns.topicId, 'irrigation_management');
+  assert.match(hiAns.replyText, /[\u0900-\u097F]/, 'Expected Hindi response text');
+});
+
+test('speakText uses server-side /api/tts Kannada audio fallback when kn-IN voice is unavailable, attaches browser kn-IN voice when available, and supports stopSpeech()', async () => {
+  const vm = await import('node:vm');
+  const trCode = fs.readFileSync(path.join(ROOT, 'translations.js'), 'utf-8');
+  const trSandbox = { window: {} };
+  vm.runInNewContext(trCode, trSandbox);
+
+  const { speakText, stopSpeech } = await import('../script.js');
+
+  const prevWindow = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevUtterance = globalThis.SpeechSynthesisUtterance;
+  const prevFetch = globalThis.fetch;
+  const prevAudio = globalThis.Audio;
+  try {
+    let availableVoices = [{ lang: 'en-US', name: 'English US' }];
+    const spoken = [];
+    const ttsFetchCalls = [];
+    const audioInstances = [];
+
+    class MockUtterance {
+      constructor(text) {
+        this.text = text;
+        this.lang = '';
+        this.voice = null;
+        this.rate = 1;
+        this.onend = null;
+        this.onerror = null;
+      }
+    }
+
+    class MockAudio {
+      constructor(src) {
+        this.src = src;
+        this.paused = true;
+        this.ended = false;
+        this.onended = null;
+        this.onerror = null;
+        this.playCalled = false;
+        this.pauseCalled = false;
+        audioInstances.push(this);
+      }
+      async play() {
+        this.playCalled = true;
+        this.paused = false;
+      }
+      pause() {
+        this.pauseCalled = true;
+        this.paused = true;
+      }
+    }
+
+    globalThis.SpeechSynthesisUtterance = MockUtterance;
+    globalThis.Audio = MockAudio;
+    globalThis.document = { getElementById: () => null };
+    globalThis.fetch = async (url, opts) => {
+      ttsFetchCalls.push({ url: String(url), opts });
+      return jsonResponse({
+        ok: true,
+        lang: 'kn-IN',
+        voice: 'kn-IN-Standard-A',
+        mimeType: 'audio/mpeg',
+        audioContent: Buffer.from('FAKE_MP3_BYTES').toString('base64')
+      });
+    };
+    globalThis.window = {
+      TRANSLATIONS: trSandbox.window.TRANSLATIONS,
+      location: { protocol: 'http:', hostname: '127.0.0.1', origin: 'http://127.0.0.1:3000', search: '', hash: '' },
+      setTimeout,
+      speechSynthesis: {
+        speaking: false,
+        cancel: () => {},
+        getVoices: () => availableVoices,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        speak: (utt) => {
+          spoken.push(utt);
+        }
+      }
+    };
+
+    // 1. When getVoices() only lists en-US, Kannada speakText MUST call /api/tts with cleaned text and play audio
+    await speakText('### **ರಾಗಿ ಬೆಳೆ ಸಲಹೆ**\n* ಮಳೆ ನೀರು ನಿರ್ವಹಣೆ', null);
+    assert.equal(spoken.length, 0, 'Should NOT use English browser TTS for Kannada');
+    assert.equal(ttsFetchCalls.length, 1);
+    assert.match(ttsFetchCalls[0].url, /\/api\/tts$/);
+    const ttsReqBody = JSON.parse(ttsFetchCalls[0].opts.body);
+    assert.equal(ttsReqBody.lang, 'kn-IN');
+    assert.equal(/[*#`]/.test(ttsReqBody.text), false, `Markdown stripped in /api/tts payload: ${ttsReqBody.text}`);
+    assert.match(ttsReqBody.text, /ರಾಗಿ ಬೆಳೆ ಸಲಹೆ/);
+    assert.equal(audioInstances.length, 1);
+    assert.equal(audioInstances[0].playCalled, true);
+
+    stopSpeech();
+    assert.equal(audioInstances[0].pauseCalled, true);
+
+    // 2. When a genuine Kannada browser voice IS available, use it cleanly
+    availableVoices = [
+      { lang: 'en-US', name: 'English US' },
+      { lang: 'kn_IN', name: 'Google ಕನ್ನಡ' }
+    ];
+    await speakText('ಮಂಡ್ಯದಲ್ಲಿ ರಾಗಿ ಬಿತ್ತನೆ ಸಮಯ', null);
+    assert.equal(spoken.length, 1);
+    assert.equal(spoken[0].lang, 'kn_IN');
+    assert.ok(spoken[0].voice && spoken[0].voice.name === 'Google ಕನ್ನಡ');
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDoc;
+    globalThis.SpeechSynthesisUtterance = prevUtterance;
+    globalThis.fetch = prevFetch;
+    globalThis.Audio = prevAudio;
+  }
+});
+
+test('GET /api/markets/data-gov-in/status classifies missing key, 401/403, 404 resource, 429 rate limit, ECONNREFUSED, and ok without exposing key', async () => {
+  const { tmpDir, config: baseCfg } = makeTempStoreConfig({ dataGovInApiKey: '', cedaApiKey: '' });
+  const { app: missingApp } = createApp({ config: baseCfg });
+  await withServer(missingApp, async (base) => {
+    const r = await fetch(`${base}/api/markets/data-gov-in/status`);
+    const j = await r.json();
+    assert.equal(j.configured, false);
+    assert.equal(j.classification, 'missing_api_key');
+    assert.equal(j.resource_id, '9ef84268-d588-465a-a308-a864a43d0070');
+  }, tmpDir);
+
+  const scenarios = [
+    {
+      name: 'invalid_api_key_403',
+      mock: async () => jsonResponse({ status: 'error', message: 'Invalid API key' }, 403),
+      expected: { classification: 'invalid_api_key', http_status: 403, reachable: true }
+    },
+    {
+      name: 'incorrect_resource_id_404',
+      mock: async () => jsonResponse({ status: 'error', message: 'Resource not found' }, 404),
+      expected: { classification: 'incorrect_resource_id', http_status: 404, reachable: true }
+    },
+    {
+      name: 'rate_limited_429',
+      mock: async () => jsonResponse({ status: 'error', message: 'Too many requests' }, 429),
+      expected: { classification: 'rate_limited', http_status: 429, reachable: true }
+    },
+    {
+      name: 'network_econnrefused',
+      mock: async () => {
+        const err = new Error('fetch failed');
+        err.cause = { code: 'ECONNREFUSED', message: 'connect ECONNREFUSED 164.100.61.198:443' };
+        throw err;
+      },
+      expected: { classification: 'network_econnrefused', http_status: null, reachable: false }
+    },
+    {
+      name: 'ok',
+      mock: async () =>
+        jsonResponse({
+          status: 'ok',
+          total: 1,
+          records: [{ commodity: 'Ragi', state: 'Karnataka', modal_price: '3300' }]
+        }),
+      expected: { classification: 'ok', http_status: 200, reachable: true, record_count: 1 }
+    }
+  ];
+
+  for (const sc of scenarios) {
+    const { tmpDir: sDir, config } = makeTempStoreConfig({
+      dataGovInApiKey: 'SUPER_SECRET_DGOV_KEY_999',
+      cedaApiKey: ''
+    });
+    const { app } = createApp({ config, fetchImpl: sc.mock });
+    await withServer(app, async (base) => {
+      const resp = await fetch(`${base}/api/markets/data-gov-in/status`);
+      assert.equal(resp.status, 200, sc.name);
+      const raw = await resp.text();
+      assert.equal(raw.includes('SUPER_SECRET_DGOV_KEY_999'), false, `Key leaked in ${sc.name}`);
+      const j = JSON.parse(raw);
+      assert.equal(j.configured, true, sc.name);
+      assert.equal(j.classification, sc.expected.classification, sc.name);
+      assert.equal(j.http_status, sc.expected.http_status, sc.name);
+      assert.equal(j.reachable, sc.expected.reachable, sc.name);
+      if (sc.expected.record_count !== undefined) {
+        assert.equal(j.record_count, sc.expected.record_count, sc.name);
+        assert.ok(j.response_fields.includes('records'));
+      }
+    }, sDir);
+  }
+});
+
+test('POST /api/tts synthesizes genuine kn-IN audio, strips Markdown, classifies SERVICE_DISABLED & missing creds without leaking keys', async () => {
+  // 1. Missing credentials
+  const prevKService = process.env.K_SERVICE;
+  const prevGcpProject = process.env.GOOGLE_CLOUD_PROJECT;
+  const prevMeta = process.env.GCE_METADATA_HOST;
+  delete process.env.K_SERVICE;
+  delete process.env.GOOGLE_CLOUD_PROJECT;
+  delete process.env.GCE_METADATA_HOST;
+
+  try {
+    const { tmpDir: mDir, config: mCfg } = makeTempStoreConfig({
+      googleCloudTtsApiKey: '',
+      googleApplicationCredentials: ''
+    });
+    const { app: noCredsApp } = createApp({ config: mCfg });
+    await withServer(noCredsApp, async (base) => {
+      const r = await fetch(`${base}/api/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'ರಾಗಿ ಬೆಳೆ ಸಲಹೆ', lang: 'kn-IN' })
+      });
+      assert.equal(r.status, 503);
+      const j = await r.json();
+      assert.equal(j.errorCode, 'TTS_CREDENTIALS_MISSING');
+    }, mDir);
+  } finally {
+    if (prevKService !== undefined) process.env.K_SERVICE = prevKService;
+    if (prevGcpProject !== undefined) process.env.GOOGLE_CLOUD_PROJECT = prevGcpProject;
+    if (prevMeta !== undefined) process.env.GCE_METADATA_HOST = prevMeta;
+  }
+
+  // 2. SERVICE_DISABLED classification
+  const { tmpDir: dDir, config: dCfg } = makeTempStoreConfig({
+    googleCloudTtsApiKey: 'SECRET_TTS_KEY_ABC'
+  });
+  const { app: disabledApp } = createApp({
+    config: dCfg,
+    fetchImpl: async () =>
+      jsonResponse(
+        {
+          error: {
+            code: 403,
+            status: 'PERMISSION_DENIED',
+            message: 'Cloud Text-to-Speech API has not been used in project 657202844114 before or it is disabled.',
+            details: [
+              {
+                reason: 'SERVICE_DISABLED',
+                metadata: {
+                  consumer: 'projects/657202844114',
+                  activationUrl: 'https://console.developers.google.com/apis/api/texttospeech.googleapis.com/overview?project=657202844114'
+                }
+              }
+            ]
+          }
+        },
+        403
+      )
+  });
+  await withServer(disabledApp, async (base) => {
+    const r = await fetch(`${base}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'ರಾಗಿ ಬೆಳೆ ಸಲಹೆ', lang: 'kn-IN' })
+    });
+    assert.equal(r.status, 503);
+    const raw = await r.text();
+    assert.equal(raw.includes('SECRET_TTS_KEY_ABC'), false);
+    const j = JSON.parse(raw);
+    assert.equal(j.errorCode, 'TTS_SERVICE_DISABLED');
+    assert.equal(j.projectId, '657202844114');
+  }, dDir);
+
+  // 3. Successful kn-IN synthesis
+  let capturedTtsPayload = null;
+  let capturedHeaders = null;
+  const { tmpDir: okDir, config: okCfg } = makeTempStoreConfig({
+    googleCloudTtsApiKey: 'SECRET_TTS_KEY_XYZ',
+    googleCloudTtsVoice: 'kn-IN-Standard-A'
+  });
+  const { app: okApp } = createApp({
+    config: okCfg,
+    fetchImpl: async (url, init) => {
+      assert.equal(String(url), 'https://texttospeech.googleapis.com/v1/text:synthesize');
+      capturedHeaders = init.headers;
+      capturedTtsPayload = JSON.parse(init.body);
+      return jsonResponse({
+        audioContent: Buffer.from('ID3_TEST_AUDIO').toString('base64')
+      });
+    }
+  });
+  await withServer(okApp, async (base) => {
+    const r = await fetch(`${base}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: '## **ರಾಗಿ ಬೆಳೆ**\n* ಮಂಡ್ಯ ಜಿಲ್ಲೆ', lang: 'kn-IN' })
+    });
+    assert.equal(r.status, 200);
+    const raw = await r.text();
+    assert.equal(raw.includes('SECRET_TTS_KEY_XYZ'), false);
+    const j = JSON.parse(raw);
+    assert.equal(j.ok, true);
+    assert.equal(j.lang, 'kn-IN');
+    assert.equal(j.voice, 'kn-IN-Standard-A');
+    assert.equal(j.mimeType, 'audio/mpeg');
+    assert.equal(capturedHeaders['X-Goog-Api-Key'], 'SECRET_TTS_KEY_XYZ');
+    assert.equal(capturedTtsPayload.voice.languageCode, 'kn-IN');
+    assert.equal(capturedTtsPayload.voice.name, 'kn-IN-Standard-A');
+    assert.equal(/[*#`]/.test(capturedTtsPayload.input.text), false);
+  }, okDir);
+});
+
+
+
+
+

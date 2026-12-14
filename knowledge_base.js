@@ -190,9 +190,16 @@ function formatKnowledgeEntry(topic, lang, context = {}) {
   return lines.join('\n');
 }
 
+export function detectQueryScriptLanguage(text, fallbackLang = 'en') {
+  const sample = String(text || '');
+  if (/[\u0C80-\u0CFF]/.test(sample)) return 'kn';
+  if (/[\u0900-\u097F]/.test(sample)) return 'hi';
+  return ['en', 'kn', 'hi'].includes(fallbackLang) ? fallbackLang : 'en';
+}
+
 export function searchFarmingKnowledge({ message, language = 'en', context = {}, kbPath } = {}) {
   const cleanMsg = String(message || '').trim();
-  const safeLang = ['en', 'kn', 'hi'].includes(language) ? language : 'en';
+  const safeLang = detectQueryScriptLanguage(cleanMsg, language);
 
   if (!cleanMsg) {
     return { matched: false, reason: 'empty_query' };
@@ -275,8 +282,8 @@ export function searchFarmingKnowledge({ message, language = 'en', context = {},
   };
 }
 
-export function formatOfflineUnavailableReply(language = 'en') {
-  const safeLang = ['en', 'kn', 'hi'].includes(language) ? language : 'en';
+export function formatOfflineUnavailableReply(language = 'en', message = '') {
+  const safeLang = detectQueryScriptLanguage(message, language);
   if (safeLang === 'kn') {
     return 'ಪ್ರಸ್ತುತ ಆನ್‌ಲೈನ್ AI ಸೇವೆ ಲಭ್ಯವಿಲ್ಲ, ಮತ್ತು ಈ ಪ್ರಶ್ನೆಗೆ AgroGuide ಆಫ್‌ಲೈನ್ ಕೃಷಿ ಜ್ಞಾನ ಕೋಶದಲ್ಲಿ ದೃಢೀಕೃತ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ. ಮಣ್ಣು, ಭೂಮಿ ಸಿದ್ಧತೆ, ಬೀಜೋಪಚಾರ, ನೀರಾವರಿ, ಕೀಟ-ರೋಗ ಮುನ್ನೆಚ್ಚರಿಕೆ, ಕೊಯ್ಲು ಅಥವಾ ಸಂಗ್ರಹಣೆ ಕುರಿತು ಕೇಳಿ, ಅಥವಾ ಕಿಸಾನ್ ಕಾಲ್ ಸೆಂಟರ್ (1800-180-1551) ಸಂಪರ್ಕಿಸಿ.';
   }

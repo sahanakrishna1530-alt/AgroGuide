@@ -47,6 +47,8 @@ const ASSUMPTIONS_STORAGE_KEY = 'agroguide_crop_assumptions_v1';
 const DATA_CACHE_PREFIX = 'agroguide_data_';
 const WEATHER_CACHE_KEY = 'agroguide_weather_cache_v1';
 const MARKET_CACHE_KEY = 'agroguide_market_cache_v1';
+const MANDI_BOARD_CACHE_KEY = 'agroguide_mandi_board_cache_v1';
+const API_BASE_STORAGE_KEY = 'agroguide_api_base_v1';
 const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const OPEN_METEO_GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const NOMINATIM_REVERSE_URL = 'https://nominatim.openstreetmap.org/reverse';
@@ -68,8 +70,67 @@ function isGitHubPagesHost() {
   return host === 'github.io' || host.endsWith('.github.io');
 }
 
+function normalizeExternalApiOrigin(rawUrl) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.origin}${cleanPath === '/' ? '' : cleanPath}`;
+  } catch (_) {
+    return '';
+  }
+}
+
+function getConfiguredApiOrigin() {
+  if (typeof window === 'undefined' || !window.location) return '';
+  try {
+    let queryApi = new URLSearchParams(window.location.search || '').get('api');
+    if (queryApi === null && window.location.hash && window.location.hash.includes('?')) {
+      const hashQ = window.location.hash.slice(window.location.hash.indexOf('?') + 1);
+      queryApi = new URLSearchParams(hashQ).get('api');
+    }
+    if (queryApi !== null) {
+      const low = String(queryApi).trim().toLowerCase();
+      if (low === 'off' || low === 'clear' || low === 'none' || low === '') {
+        window.localStorage.removeItem(API_BASE_STORAGE_KEY);
+        return '';
+      }
+      const validFromQuery = normalizeExternalApiOrigin(queryApi);
+      if (validFromQuery) {
+        window.localStorage.setItem(API_BASE_STORAGE_KEY, validFromQuery);
+        return validFromQuery;
+      }
+    }
+  } catch (_) {}
+
+  if (typeof window.AGROGUIDE_API_BASE === 'string') {
+    const validGlobal = normalizeExternalApiOrigin(window.AGROGUIDE_API_BASE);
+    if (validGlobal) return validGlobal;
+  }
+
+  if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+    const meta = document.querySelector('meta[name="agroguide-api-base"]');
+    const validMeta = normalizeExternalApiOrigin(meta ? meta.getAttribute('content') : '');
+    if (validMeta) return validMeta;
+  }
+
+  try {
+    const saved = window.localStorage.getItem(API_BASE_STORAGE_KEY);
+    const validSaved = normalizeExternalApiOrigin(saved);
+    if (validSaved) return validSaved;
+  } catch (_) {}
+
+  return '';
+}
+
 function resolveApiUrl(apiPath) {
   const cleaned = String(apiPath || '').replace(/^\/+/, '');
+  const configuredOrigin = getConfiguredApiOrigin();
+  if (configuredOrigin) {
+    return `${configuredOrigin}/${cleaned}`;
+  }
   if (typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) {
     return new URL(cleaned, APP_BASE_URL).toString();
   }
@@ -79,6 +140,7 @@ function resolveApiUrl(apiPath) {
 let VERIFIED_DISTRICTS = {};
 let LOCATION_HIERARCHY = null;
 let MARKET_CONFIG = DEFAULT_MARKET_CONFIG;
+let REFERENCE_PRICES_DATA = null;
 let CALENDAR_DATA = null;
 let IRRIGATION_DATA = null;
 let DISEASES_DATA = null;
@@ -185,8 +247,14 @@ async function apiFetch(url, options = {}) {
   const targetUrl = String(url || '').startsWith('api/') || String(url || '').startsWith('/api/')
     ? resolveApiUrl(url)
     : url;
+  let isCrossOrigin = false;
+  if (typeof window !== 'undefined' && window.location && /^https?:/i.test(String(targetUrl))) {
+    try {
+      isCrossOrigin = new URL(targetUrl).origin !== window.location.origin;
+    } catch (_) {}
+  }
   return fetch(targetUrl, {
-    credentials: 'same-origin',
+    credentials: isCrossOrigin ? 'omit' : 'same-origin',
     ...options,
     headers
   });
@@ -321,6 +389,24 @@ async function loadMarketConfig() {
     if (cached && cached.riskThresholds) {
       MARKET_CONFIG = cached;
     }
+  }
+}
+
+async function loadPricesData() {
+  const cacheKey = `${DATA_CACHE_PREFIX}reference_prices_v1`;
+  try {
+    const response = await fetch(resolveAppUrl('data/prices.json'), { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    if (payload && payload.crops && typeof payload.crops === 'object') {
+      REFERENCE_PRICES_DATA = payload;
+      writeStorageJSON(cacheKey, payload);
+      return;
+    }
+  } catch (_) {}
+  const cached = readStorageJSON(cacheKey, null);
+  if (cached && cached.crops && typeof cached.crops === 'object') {
+    REFERENCE_PRICES_DATA = cached;
   }
 }
 
@@ -537,8 +623,8 @@ const appState = {
   weatherForecast: null,
   weatherMode: 'unavailable', // 'live' | 'cached' | 'unavailable'
   backendChecked: false,
-  backendAvailable: !isGitHubPagesHost(),
-  isStaticHost: isGitHubPagesHost(),
+  backendAvailable: !isGitHubPagesHost() || Boolean(getConfiguredApiOrigin()),
+  isStaticHost: isGitHubPagesHost() && !getConfiguredApiOrigin(),
   backendHealth: null,
   authFarmer: null,
   chat: {
@@ -566,6 +652,7 @@ const appState = {
     dailyStatus: 'unavailable',
     historyStatus: 'unavailable',
     reportingDate: '',
+    lastCheckedAt: '',
     isDelayed: false,
     staticUnavailable: false,
     message: '',
@@ -689,24 +776,180 @@ function saveFarmerProfile() {
 /* ==========================================================================
    6. SPEECH SYNTHESIS (LISTEN / READ ALOUD)
    ========================================================================== */
+let lastVoiceRetryPayload = null;
+let activeTtsAudio = null;
+let activeTtsAudioUrl = '';
+let activeTtsRequestId = 0;
+
+function isAudioPlaybackActive() {
+  const synthSpeaking =
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    Boolean(window.speechSynthesis.speaking);
+  const audioPlaying = Boolean(
+    activeTtsAudio && !activeTtsAudio.paused && !activeTtsAudio.ended
+  );
+  return synthSpeaking || audioPlaying;
+}
+
+function canListenForLanguage(lang = appState.lang) {
+  const shortLang = String(lang || 'en').toLowerCase().split('-')[0];
+  const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const audioSupported = typeof Audio !== 'undefined';
+  return synthSupported || (shortLang === 'kn' && audioSupported);
+}
+
+function base64AudioToSrc(base64Audio, mimeType = 'audio/mpeg') {
+  const cleanB64 = String(base64Audio || '').trim();
+  try {
+    if (typeof atob === 'function' && typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      const bin = atob(cleanB64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: mimeType });
+      const objectUrl = URL.createObjectURL(blob);
+      return { src: objectUrl, objectUrl };
+    }
+  } catch (_) {}
+  return { src: `data:${mimeType};base64,${cleanB64}`, objectUrl: '' };
+}
+
+function cleanTextForSpeech(rawText) {
+  let text = String(rawText || '');
+  if (!text.trim()) return '';
+
+  // Remove fenced code blocks' triple backticks while keeping readable words inside
+  text = text.replace(/```[^\n]*\n?([\s\S]*?)```/g, ' $1 ');
+  // Convert markdown images ![alt](url) and links [label](url) to readable label/alt
+  text = text.replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1');
+  text = text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+  // Strip inline code backticks
+  text = text.replace(/`([^`]*)`/g, '$1');
+
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const cleanedLines = [];
+  for (const rawLine of lines) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    // Skip pure horizontal rules (---, ***, ___)
+    if (/^[-*_]{3,}$/.test(line)) continue;
+    // Strip markdown headings (#, ##, ###...) and blockquotes (>)
+    line = line.replace(/^#{1,6}\s+/, '').replace(/^>+\s*/, '');
+    // Strip bullet list markers (- , * , + , • )
+    line = line.replace(/^[-*+•]\s+/, '');
+    // Strip bold/italic/strikethrough emphasis wrappers cleanly
+    line = line
+      .replace(/\*\*\*([^*]+)\*\*\*/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/\*([^*\n]+)\*/g, '$1')
+      .replace(/___([^_]+)___/g, '$1')
+      .replace(/__([^_]+)__/g, '$1')
+      .replace(/(^|[\s(])_([^_\n]+)_([\s).,!?:;]|$)/g, '$1$2$3')
+      .replace(/~~([^~]+)~~/g, '$1');
+    // Remove any remaining stray Markdown asterisks, backticks, or heading hashes
+    line = line.replace(/[*`]+/g, ' ').replace(/(^|\s)#+(?=\s|$)/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    if (line) cleanedLines.push(line);
+  }
+
+  return cleanedLines
+    .map((line) => (/[.!?।॥,:;]$/.test(line) ? line : `${line}.`))
+    .join(' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function detectSpeechLangFromText(text, fallbackLang = 'en-IN') {
+  const sample = String(text || '');
+  if (/[\u0C80-\u0CFF]/.test(sample)) return 'kn-IN';
+  if (/[\u0900-\u097F]/.test(sample)) return 'hi-IN';
+  return fallbackLang || 'en-IN';
+}
+
 function getVoiceForSpeechLang(speechLang) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
   try {
     const voices = window.speechSynthesis.getVoices();
     if (!voices || voices.length === 0) return null;
 
-    const targetLower = speechLang.toLowerCase();
+    const targetLower = String(speechLang || 'en-IN').replace(/_/g, '-').toLowerCase();
     const shortLang = targetLower.split('-')[0];
 
-    return (
-      voices.find((v) => v.lang && v.lang.toLowerCase() === targetLower) ||
-      voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(shortLang + '-')) ||
-      voices.find((v) => v.lang && v.lang.toLowerCase() === shortLang) ||
-      null
-    );
+    const byCode =
+      voices.find((v) => v.lang && v.lang.replace(/_/g, '-').toLowerCase() === targetLower) ||
+      voices.find((v) => v.lang && v.lang.replace(/_/g, '-').toLowerCase().startsWith(`${shortLang}-`)) ||
+      voices.find((v) => v.lang && v.lang.replace(/_/g, '-').toLowerCase() === shortLang);
+    if (byCode) return byCode;
+
+    if (shortLang === 'kn') {
+      return voices.find((v) => /kannada|ಕನ್ನಡ/i.test(`${v.name || ''} ${v.lang || ''}`)) || null;
+    }
+    if (shortLang === 'hi') {
+      return voices.find((v) => /hindi|हिन्दी|हिंदी/i.test(`${v.name || ''} ${v.lang || ''}`)) || null;
+    }
+    return null;
   } catch (_) {
     return null;
   }
+}
+
+function waitForSpeechVoices(timeoutMs = 1500, targetSpeechLang = '') {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return Promise.resolve([]);
+  }
+  try {
+    const existing = window.speechSynthesis.getVoices();
+    if (existing && existing.length > 0) {
+      if (!targetSpeechLang || getVoiceForSpeechLang(targetSpeechLang)) {
+        return Promise.resolve(existing);
+      }
+    }
+  } catch (_) {
+    return Promise.resolve([]);
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      try {
+        window.speechSynthesis.removeEventListener('voiceschanged', onVoicesChanged);
+      } catch (_) {}
+      try {
+        resolve(window.speechSynthesis.getVoices() || []);
+      } catch (_) {
+        resolve([]);
+      }
+    };
+    const onVoicesChanged = () => {
+      if (!targetSpeechLang || getVoiceForSpeechLang(targetSpeechLang)) {
+        finish();
+      }
+    };
+    try {
+      window.speechSynthesis.addEventListener('voiceschanged', onVoicesChanged);
+    } catch (_) {}
+    window.setTimeout(finish, timeoutMs);
+  });
+}
+
+function hideVoiceAlert() {
+  lastVoiceRetryPayload = null;
+  const bar = document.getElementById('global-voice-alert');
+  if (bar) bar.hidden = true;
+}
+
+function showVoiceAlert(message, retryPayload = null) {
+  lastVoiceRetryPayload = retryPayload;
+  const bar = document.getElementById('global-voice-alert');
+  const txt = document.getElementById('global-voice-alert-text');
+  const retryBtn = document.getElementById('voice-alert-retry-btn');
+  if (!bar || !txt) return;
+  txt.textContent = message || '';
+  if (retryBtn) retryBtn.hidden = !retryPayload;
+  bar.hidden = !message;
 }
 
 function syncStopAudioButtons(isSpeakingNow) {
@@ -716,35 +959,248 @@ function syncStopAudioButtons(isSpeakingNow) {
   });
 }
 
+function clearActiveTtsAudioElement() {
+  if (activeTtsAudio) {
+    try {
+      activeTtsAudio.onended = null;
+      activeTtsAudio.onerror = null;
+      activeTtsAudio.pause();
+      activeTtsAudio.src = '';
+    } catch (_) {}
+    activeTtsAudio = null;
+  }
+  if (activeTtsAudioUrl) {
+    try {
+      if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(activeTtsAudioUrl);
+      }
+    } catch (_) {}
+    activeTtsAudioUrl = '';
+  }
+}
+
 function stopSpeech() {
+  activeTtsRequestId += 1;
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
     } catch (_) {}
   }
+  clearActiveTtsAudioElement();
   appState.speakingCropId = null;
   syncStopAudioButtons(false);
 }
 
-function speakText(text, cardId = null) {
-  const t = getLangPack();
-  if (!t || typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+function reportKannadaTtsFailure(reasonMessage, rawPayload, cardId, t) {
+  const formatted = t && t.voice_kannada_server_unavailable_tpl
+    ? formatTemplate(t.voice_kannada_server_unavailable_tpl, { reason: reasonMessage })
+    : `Kannada voice audio could not be generated (${reasonMessage}).`;
+  showVoiceAlert(formatted, { text: rawPayload, cardId });
+  if (currentPageKey === 'chatbot') {
+    setChatNotice({ text: formatted, isError: true, showRetry: false });
+  }
+  const voiceNote = document.getElementById('results-voice-note');
+  if (voiceNote) {
+    voiceNote.textContent = formatted;
+    voiceNote.hidden = false;
+  }
+}
+
+async function playKannadaCloudTts({ payload, rawPayload, cardId, t, requestId }) {
+  if (typeof Audio === 'undefined') {
+    reportKannadaTtsFailure('Audio playback is unsupported on this browser.', rawPayload, cardId, t);
     return;
   }
 
-  const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
-  const matchedVoice = getVoiceForSpeechLang(speechLang);
+  if (appState.isStaticHost && !getConfiguredApiOrigin()) {
+    const staticMsg =
+      (t && (t.static_host_market_notice || t.static_host_api_hint)) ||
+      'Connect an AgroGuide Node.js backend (?api=https://...) for Kannada Google Cloud Text-to-Speech.';
+    reportKannadaTtsFailure(staticMsg, rawPayload, cardId, t);
+    return;
+  }
 
-  const wasSame = cardId && appState.speakingCropId === cardId && window.speechSynthesis.speaking;
+  hideVoiceAlert();
+  if (cardId) {
+    appState.speakingCropId = cardId;
+    renderResults(appState.recommendations);
+  }
+  syncStopAudioButtons(true);
+
+  const resetPlaybackUI = () => {
+    clearActiveTtsAudioElement();
+    syncStopAudioButtons(false);
+    if (cardId && appState.speakingCropId === cardId) {
+      appState.speakingCropId = null;
+      renderResults(appState.recommendations);
+    }
+  };
+
+  try {
+    const resp = await apiFetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: payload, lang: 'kn-IN' })
+    });
+    const data = await resp.json().catch(() => null);
+
+    if (requestId !== activeTtsRequestId) {
+      return;
+    }
+
+    if (!resp.ok || !data || !data.ok || !data.audioContent) {
+      resetPlaybackUI();
+      const reason =
+        (data && data.message) ||
+        `HTTP ${resp.status || 'error'} from server Kannada TTS endpoint`;
+      reportKannadaTtsFailure(reason, rawPayload, cardId, t);
+      return;
+    }
+
+    const srcInfo = base64AudioToSrc(data.audioContent, data.mimeType || 'audio/mpeg');
+    const audio = new Audio(srcInfo.src);
+    activeTtsAudio = audio;
+    activeTtsAudioUrl = srcInfo.objectUrl || '';
+
+    audio.onended = () => {
+      if (requestId !== activeTtsRequestId) return;
+      resetPlaybackUI();
+    };
+    audio.onerror = () => {
+      if (requestId !== activeTtsRequestId) return;
+      resetPlaybackUI();
+      reportKannadaTtsFailure('Audio playback failed in the browser.', rawPayload, cardId, t);
+    };
+
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      await playPromise.catch((playErr) => {
+        if (requestId !== activeTtsRequestId) return;
+        resetPlaybackUI();
+        reportKannadaTtsFailure(
+          (playErr && playErr.message) || 'Browser blocked audio playback. Click Retry Voice.',
+          rawPayload,
+          cardId,
+          t
+        );
+      });
+    }
+  } catch (err) {
+    if (requestId !== activeTtsRequestId) return;
+    resetPlaybackUI();
+    reportKannadaTtsFailure(
+      (err && err.message) || 'Could not reach the AgroGuide backend TTS service.',
+      rawPayload,
+      cardId,
+      t
+    );
+  }
+}
+
+async function speakText(text, cardId = null) {
+  const t = getLangPack();
+  const rawPayload = String(text || '').trim();
+  const payload = cleanTextForSpeech(rawPayload);
+  if (!t || !payload) return;
+
+  const defaultLang = (t.meta && t.meta.speechLang) || 'en-IN';
+  const targetSpeechLang = detectSpeechLangFromText(payload, defaultLang);
+  const shortLang = targetSpeechLang.toLowerCase().split('-')[0];
+  const requiresStrictBrowserVoice = shortLang === 'hi';
+
+  const wasSame = Boolean(cardId && appState.speakingCropId === cardId && isAudioPlaybackActive());
   stopSpeech();
   if (wasSame) {
     renderResults(appState.recommendations);
     return;
   }
 
+  const requestId = activeTtsRequestId;
+  const hasBrowserSpeech =
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof SpeechSynthesisUtterance !== 'undefined';
+
+  if (shortLang === 'kn') {
+    let matchedKnVoice = null;
+    if (hasBrowserSpeech) {
+      await waitForSpeechVoices(800, 'kn-IN');
+      if (requestId !== activeTtsRequestId) return;
+      matchedKnVoice = getVoiceForSpeechLang('kn-IN');
+    }
+
+    if (matchedKnVoice && hasBrowserSpeech) {
+      hideVoiceAlert();
+      try {
+        const utterance = new SpeechSynthesisUtterance(payload);
+        utterance.lang = matchedKnVoice.lang || 'kn-IN';
+        utterance.voice = matchedKnVoice;
+        utterance.rate = 0.95;
+
+        if (cardId) {
+          appState.speakingCropId = cardId;
+          renderResults(appState.recommendations);
+        }
+        syncStopAudioButtons(true);
+
+        const reset = () => {
+          syncStopAudioButtons(false);
+          if (cardId && appState.speakingCropId === cardId) {
+            appState.speakingCropId = null;
+            renderResults(appState.recommendations);
+          }
+        };
+        utterance.onend = reset;
+        utterance.onerror = () => {
+          if (requestId !== activeTtsRequestId) return;
+          reset();
+          playKannadaCloudTts({ payload, rawPayload, cardId, t, requestId });
+        };
+
+        window.speechSynthesis.speak(utterance);
+        return;
+      } catch (_) {
+        appState.speakingCropId = null;
+        syncStopAudioButtons(false);
+      }
+    }
+
+    await playKannadaCloudTts({ payload, rawPayload, cardId, t, requestId });
+    return;
+  }
+
+  if (!hasBrowserSpeech) {
+    const noApiMsg =
+      shortLang === 'hi'
+        ? t.voice_fallback_blocked_hi || t.voice_unavailable
+        : t.voice_unavailable;
+    showVoiceAlert(noApiMsg, null);
+    return;
+  }
+
+  await waitForSpeechVoices(800, targetSpeechLang);
+  if (requestId !== activeTtsRequestId) return;
+  const matchedVoice = getVoiceForSpeechLang(targetSpeechLang);
+
+  if (requiresStrictBrowserVoice && !matchedVoice) {
+    const blockedMsg = t.voice_fallback_blocked_hi || t.voice_unavailable;
+    showVoiceAlert(blockedMsg, { text: rawPayload, cardId });
+    if (currentPageKey === 'chatbot') {
+      setChatNotice({ text: blockedMsg, isError: false, showRetry: false });
+    }
+    const voiceNote = document.getElementById('results-voice-note');
+    if (voiceNote) {
+      voiceNote.textContent = blockedMsg;
+      voiceNote.hidden = false;
+    }
+    return;
+  }
+
+  hideVoiceAlert();
+
   try {
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = speechLang;
+    const utterance = new SpeechSynthesisUtterance(payload);
+    utterance.lang = (matchedVoice && matchedVoice.lang) || targetSpeechLang;
     if (matchedVoice) utterance.voice = matchedVoice;
     utterance.rate = 0.95;
 
@@ -1200,7 +1656,7 @@ function renderWeatherUI() {
   const weatherListenBtn = document.getElementById('weather-listen-btn');
   const lastUpdatedEl = document.getElementById('w-last-updated');
 
-  const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const synthSupported = canListenForLanguage();
 
   const forecast = appState.weatherForecast;
   if (!forecast || appState.weatherMode === 'unavailable') {
@@ -1584,6 +2040,8 @@ function getCropAssumption(cropId, cropObj) {
 function getMarketApiBase() {
   if (typeof window === 'undefined' || !window.location) return null;
   if (appState.backendChecked && !appState.backendAvailable) return null;
+  const configuredOrigin = getConfiguredApiOrigin();
+  if (configuredOrigin) return configuredOrigin;
   if (isGitHubPagesHost()) return null;
   if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
     const basePath = getAppBasePath().replace(/\/+$/, '');
@@ -1600,10 +2058,12 @@ async function detectRuntimeBackend() {
     appState.backendHealth = null;
     return false;
   }
-  if (isGitHubPagesHost() || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+  const configuredOrigin = getConfiguredApiOrigin();
+  const staticOnlyHost = isGitHubPagesHost() && !configuredOrigin;
+  if (staticOnlyHost || (typeof navigator !== 'undefined' && !navigator.onLine)) {
     appState.backendChecked = true;
     appState.backendAvailable = false;
-    appState.isStaticHost = isGitHubPagesHost();
+    appState.isStaticHost = staticOnlyHost;
     appState.backendHealth = null;
     return false;
   }
@@ -1611,7 +2071,7 @@ async function detectRuntimeBackend() {
   let health = null;
   try {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const tid = ctrl ? window.setTimeout(() => ctrl.abort(), 2500) : null;
+    const tid = ctrl ? window.setTimeout(() => ctrl.abort(), 3000) : null;
     const resp = await fetch(resolveApiUrl('/api/health'), {
       cache: 'no-cache',
       signal: ctrl ? ctrl.signal : undefined
@@ -1635,7 +2095,7 @@ async function detectRuntimeBackend() {
   return appState.backendAvailable;
 }
 
-async function fetchMarketIntelForCrops(cropIds = []) {
+async function fetchMarketIntelForCrops(cropIds = [], forceRefresh = false) {
   const t = getLangPack();
   const apiBase = getMarketApiBase();
   const stateName = getStateDisplayName(appState.state);
@@ -1732,6 +2192,7 @@ async function fetchMarketIntelForCrops(cropIds = []) {
         try {
           const qp = new URLSearchParams({ commodity: commodityName, state: stateName, limit: '5' });
           if (districtName) qp.set('district', districtName);
+          if (forceRefresh) qp.set('refresh', '1');
           const r = await fetch(`${apiBase}/api/markets/prices?${qp.toString()}`, { cache: 'no-cache' });
           const j = await r.json().catch(() => null);
           if (r.ok && j) {
@@ -1752,6 +2213,7 @@ async function fetchMarketIntelForCrops(cropIds = []) {
         try {
           const hp = new URLSearchParams({ commodity: commodityName, state: stateName });
           if (districtName) hp.set('district', districtName);
+          if (forceRefresh) hp.set('refresh', '1');
           const r = await fetch(`${apiBase}/api/markets/prices/history?${hp.toString()}`, { cache: 'no-cache' });
           const j = await r.json().catch(() => null);
           if (r.ok && j) {
@@ -1768,7 +2230,27 @@ async function fetchMarketIntelForCrops(cropIds = []) {
   );
 
   const retrievedAt = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
-  appState.marketDataByCrop = fetchedByCrop;
+  const prevByCrop = (localCache && localCache.byCrop) || appState.marketDataByCrop || {};
+  const mergedByCrop = {};
+  for (const crop of targetCrops) {
+    const nextEntry = fetchedByCrop[crop.id] || { dailyRecords: [], historyRecords: [], dailyStatus: 'unavailable', historyStatus: 'unavailable' };
+    const prevEntry = prevByCrop[crop.id];
+    if (nextEntry.dailyRecords.length === 0 && prevEntry && Array.isArray(prevEntry.dailyRecords) && prevEntry.dailyRecords.length > 0) {
+      nextEntry.dailyRecords = prevEntry.dailyRecords;
+      nextEntry.dailyStatus = 'cached';
+      sawCached = true;
+      if (!latestReportingDate && prevEntry.dailyRecords[0]?.reporting_date) {
+        latestReportingDate = prevEntry.dailyRecords[0].reporting_date;
+      }
+    }
+    if (nextEntry.historyRecords.length === 0 && prevEntry && Array.isArray(prevEntry.historyRecords) && prevEntry.historyRecords.length > 0) {
+      nextEntry.historyRecords = prevEntry.historyRecords;
+      nextEntry.historyStatus = 'cached';
+      sawCached = true;
+    }
+    mergedByCrop[crop.id] = nextEntry;
+  }
+  appState.marketDataByCrop = mergedByCrop;
   appState.marketUpdatedAt = retrievedAt;
 
   if (sawLive) {
@@ -1832,7 +2314,7 @@ async function fetchMarketIntelForCrops(cropIds = []) {
 
   if (appState.marketMode !== 'unavailable' && appState.marketMode !== 'cached') {
     writeStorageJSON(MARKET_CACHE_KEY, {
-      byCrop: fetchedByCrop,
+      byCrop: mergedByCrop,
       retrievedAt,
       reportingDate: latestReportingDate
     });
@@ -2419,20 +2901,21 @@ function renderResults(recommendations) {
   grid.innerHTML = '';
 
   const speechLang = (t.meta && t.meta.speechLang) || 'en-IN';
+  const shortLang = speechLang.toLowerCase().split('-')[0];
   const matchedVoice = getVoiceForSpeechLang(speechLang);
   const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const voicesLoaded = synthSupported && window.speechSynthesis.getVoices().length > 0;
-  const showListenBtn = synthSupported;
+  const showListenBtn = canListenForLanguage(speechLang);
 
   if (profileListenBtn) profileListenBtn.hidden = !showListenBtn;
   if (dashListenBtn) dashListenBtn.hidden = !showListenBtn;
 
   if (voiceNote) {
-    if (!synthSupported) {
-      voiceNote.textContent = t.voice_unavailable;
-      voiceNote.hidden = false;
-    } else if (voicesLoaded && !matchedVoice) {
-      voiceNote.textContent = t.voice_unavailable;
+    if ((!synthSupported && shortLang !== 'kn') || (shortLang === 'hi' && voicesLoaded && !matchedVoice)) {
+      voiceNote.textContent =
+        shortLang === 'hi'
+          ? t.voice_fallback_blocked_hi || t.voice_unavailable
+          : t.voice_unavailable;
       voiceNote.hidden = false;
     } else {
       voiceNote.hidden = true;
@@ -3123,8 +3606,7 @@ function renderCropDetailContent({
   }
 
   if (listenBtn) {
-    const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
-    listenBtn.hidden = !synthSupported;
+    listenBtn.hidden = !canListenForLanguage();
     listenBtn.onclick = () => {
       const speechText = formatTemplate(t.detail_speech_tpl, {
         crop: cropInfo.name,
@@ -3166,6 +3648,7 @@ function applyLanguage(lang) {
   saveLanguage(safeLang);
   saveFarmerProfile();
   stopSpeech();
+  hideVoiceAlert();
 
   document.documentElement.lang = safeLang;
   if (t.meta && t.meta.pageTitle) {
@@ -3232,7 +3715,7 @@ function applyLanguage(lang) {
   }
 }
 
-function runRecommendation(scrollToResults = false, skipMarketFetch = false) {
+function runRecommendation(scrollToResults = false, skipMarketFetch = false, forceRefreshMarket = false) {
   const input = {
     soil: appState.soil,
     season: appState.season,
@@ -3263,7 +3746,10 @@ function runRecommendation(scrollToResults = false, skipMarketFetch = false) {
   renderStage4();
 
   if (!skipMarketFetch && suitable.length > 0) {
-    fetchMarketIntelForCrops(suitable.map((item) => item.crop.id));
+    fetchMarketIntelForCrops(
+      suitable.map((item) => item.crop.id),
+      forceRefreshMarket
+    );
   }
 
   if (scrollToResults) {
@@ -3474,6 +3960,9 @@ function getQueryCropId(searchStr) {
 function renderRouteView(pageKey, routeOptions = {}) {
   const safePage = ROUTE_BY_PAGE[pageKey] ? pageKey : 'home';
   currentPageKey = safePage;
+  if (safePage !== 'market') {
+    clearMandiAutoRetry();
+  }
 
   document.querySelectorAll('.app-page[data-page]').forEach((sec) => {
     const isMatch = sec.getAttribute('data-page') === safePage;
@@ -3514,12 +4003,24 @@ function renderRouteView(pageKey, routeOptions = {}) {
     renderWeatherUI();
   } else if (safePage === 'calendar' || safePage === 'during-cultivation') {
     renderStage2();
+  } else if (safePage === 'find-crop' || safePage === 'before-cultivation') {
+    if (
+      Object.keys(appState.marketDataByCrop).length === 0 &&
+      appState.recommendations &&
+      appState.recommendations.length > 0
+    ) {
+      fetchMarketIntelForCrops(appState.recommendations.map((item) => item.crop.id));
+    }
   } else if (safePage === 'before-harvest') {
     renderStage3();
   } else if (safePage === 'after-harvest') {
     renderStage4();
   } else if (safePage === 'market') {
-    renderMandiDashboard();
+    if (!appState.mandiBoard.lastCheckedAt && !appState.mandiBoard.loading) {
+      loadMandiDashboard({ compareNearby: false });
+    } else {
+      renderMandiDashboard();
+    }
   } else if (safePage === 'account') {
     syncAuthUI();
   }
@@ -3757,39 +4258,20 @@ function initAuthHandlers() {
   const loginBackBtn = document.getElementById('auth-login-back-btn');
   const regBackBtn = document.getElementById('auth-reg-back-btn');
   const forgotBackBtn = document.getElementById('auth-forgot-back-btn');
+  const forgotRegisterBtn = document.getElementById('auth-forgot-register-btn');
   const proceedSigninBtn = document.getElementById('auth-proceed-signin-btn');
 
   const loginForm = document.getElementById('auth-login-form');
   const regForm = document.getElementById('auth-register-form');
-  const forgotForm = document.getElementById('auth-forgot-form');
   const feedbackEl = document.getElementById('auth-feedback-msg');
   const forgotBtn = document.getElementById('auth-forgot-btn');
 
   const regIdentInput = document.getElementById('reg-identifier');
-  const regSendOtpBtn = document.getElementById('reg-send-otp-btn');
-  const regVerifyOtpBtn = document.getElementById('reg-verify-otp-btn');
-  const regOtpCodeInput = document.getElementById('reg-otp-code');
-  const regOtpStatusEl = document.getElementById('reg-otp-status');
-  const regOtpBadgeEl = document.getElementById('reg-otp-badge');
   const regSubmitBtn = document.getElementById('register-submit-btn');
   const regStateSel = document.getElementById('reg-state');
   const regDistSel = document.getElementById('reg-district');
 
-  const forgotIdentInput = document.getElementById('forgot-identifier');
-  const forgotSendOtpBtn = document.getElementById('forgot-send-otp-btn');
-  const forgotOtpBox = document.getElementById('forgot-otp-box');
-  const forgotOtpCodeInput = document.getElementById('forgot-otp-code');
-  const forgotVerifyOtpBtn = document.getElementById('forgot-verify-otp-btn');
-  const forgotOtpStatusEl = document.getElementById('forgot-otp-status');
-  const forgotNewPwBox = document.getElementById('forgot-newpw-box');
-
-  const otpFlowState = {
-    regVerifiedIdent: '',
-    regOtpToken: '',
-    forgotVerifiedIdent: '',
-    forgotOtpToken: '',
-    lastRegisteredIdent: ''
-  };
+  let lastRegisteredIdent = '';
 
   const showAuthFeedback = (msg, isError = true) => {
     if (!feedbackEl) return;
@@ -3798,62 +4280,9 @@ function initAuthHandlers() {
     feedbackEl.hidden = !msg;
   };
 
-  const setOtpStatusLine = (el, msg, isError = false) => {
-    if (!el) return;
-    el.textContent = msg || '';
-    el.classList.toggle('is-error-hint', Boolean(msg && isError));
-  };
-
-  const syncRegOtpUI = () => {
-    const t = getLangPack();
-    const currentIdent = String(regIdentInput?.value || '').trim().toLowerCase();
-    const isVerified = Boolean(
-      otpFlowState.regOtpToken &&
-        currentIdent &&
-        currentIdent === otpFlowState.regVerifiedIdent
-    );
-    if (!isVerified && otpFlowState.regOtpToken) {
-      otpFlowState.regOtpToken = '';
-      otpFlowState.regVerifiedIdent = '';
-    }
-    if (regSubmitBtn) {
-      regSubmitBtn.disabled = !isVerified;
-    }
-    if (regOtpBadgeEl) {
-      regOtpBadgeEl.textContent = isVerified
-        ? (t && t.auth_otp_verified) || 'Verified'
-        : (t && t.auth_otp_pending) || 'Verification Required';
-      regOtpBadgeEl.classList.toggle('is-live', isVerified);
-    }
-  };
-
-  const resetRegOtpState = () => {
-    const t = getLangPack();
-    otpFlowState.regOtpToken = '';
-    otpFlowState.regVerifiedIdent = '';
-    if (regOtpCodeInput) regOtpCodeInput.value = '';
-    setOtpStatusLine(
-      regOtpStatusEl,
-      (t && t.auth_otp_instruction) ||
-        'Click Send OTP and verify the 6-digit code sent to your mobile number or email before creating your account.',
-      false
-    );
-    syncRegOtpUI();
-  };
-
-  const resetForgotState = () => {
-    otpFlowState.forgotOtpToken = '';
-    otpFlowState.forgotVerifiedIdent = '';
-    if (forgotOtpCodeInput) forgotOtpCodeInput.value = '';
-    if (forgotOtpBox) forgotOtpBox.hidden = true;
-    if (forgotNewPwBox) forgotNewPwBox.hidden = true;
-    setOtpStatusLine(forgotOtpStatusEl, '', false);
-  };
-
   const openSubview = (viewName) => {
     showAuthFeedback('');
     setAuthSubview(viewName);
-    if (viewName === 'register') syncRegOtpUI();
   };
 
   authSubviewResetFn = () => {
@@ -3873,17 +4302,20 @@ function initAuthHandlers() {
     regBackBtn.addEventListener('click', () => openSubview('choice'));
   }
   if (forgotBackBtn) {
-    forgotBackBtn.addEventListener('click', () => {
-      resetForgotState();
-      openSubview('login');
-    });
+    forgotBackBtn.addEventListener('click', () => openSubview('login'));
+  }
+  if (forgotRegisterBtn) {
+    forgotRegisterBtn.addEventListener('click', () => openSubview('register'));
+  }
+  if (forgotBtn) {
+    forgotBtn.addEventListener('click', () => openSubview('forgot'));
   }
   if (proceedSigninBtn) {
     proceedSigninBtn.addEventListener('click', () => {
       const loginIdent = document.getElementById('login-identifier');
       const loginPw = document.getElementById('login-password');
-      if (loginIdent && otpFlowState.lastRegisteredIdent) {
-        loginIdent.value = otpFlowState.lastRegisteredIdent;
+      if (loginIdent && lastRegisteredIdent) {
+        loginIdent.value = lastRegisteredIdent;
       }
       if (loginPw) loginPw.value = '';
       openSubview('login');
@@ -3895,221 +4327,6 @@ function initAuthHandlers() {
     populateDistrictSelectInto(regDistSel, regStateSel.value || 'karnataka', 'Mandya', false);
     regStateSel.addEventListener('change', () => {
       populateDistrictSelectInto(regDistSel, regStateSel.value, '', false);
-    });
-  }
-
-  if (regIdentInput) {
-    regIdentInput.addEventListener('input', () => {
-      const current = String(regIdentInput.value || '').trim().toLowerCase();
-      if (otpFlowState.regVerifiedIdent && current !== otpFlowState.regVerifiedIdent) {
-        resetRegOtpState();
-      } else {
-        syncRegOtpUI();
-      }
-    });
-  }
-
-  if (regSendOtpBtn) {
-    regSendOtpBtn.addEventListener('click', async () => {
-      const t = getLangPack();
-      const ident = String(regIdentInput?.value || '').trim();
-      showAuthFeedback('');
-      if (!ident) {
-        setOtpStatusLine(
-          regOtpStatusEl,
-          (t && t.auth_otp_ident_required) || 'Enter a valid 10-digit mobile number or email first to send an OTP.',
-          true
-        );
-        return;
-      }
-      if (appState.backendChecked && !appState.backendAvailable) {
-        showAuthFeedback((t && t.static_host_account_notice) || 'OTP verification requires the AgroGuide backend server.');
-        return;
-      }
-      regSendOtpBtn.disabled = true;
-      try {
-        const resp = await apiFetch('/api/auth/otp/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identifier: ident, purpose: 'register' })
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok || !data.ok) {
-          setOtpStatusLine(regOtpStatusEl, data.message || 'Could not send OTP.', true);
-          return;
-        }
-        setOtpStatusLine(regOtpStatusEl, data.message || 'Verification OTP sent.', false);
-        if (regOtpCodeInput) regOtpCodeInput.focus();
-      } catch (_) {
-        setOtpStatusLine(regOtpStatusEl, 'Could not reach server to send OTP.', true);
-      } finally {
-        regSendOtpBtn.disabled = false;
-      }
-    });
-  }
-
-  if (regVerifyOtpBtn) {
-    regVerifyOtpBtn.addEventListener('click', async () => {
-      const ident = String(regIdentInput?.value || '').trim();
-      const otpCode = String(regOtpCodeInput?.value || '').trim();
-      showAuthFeedback('');
-      if (!ident || !otpCode) {
-        setOtpStatusLine(regOtpStatusEl, 'Enter your mobile/email and the 6-digit OTP code.', true);
-        return;
-      }
-      regVerifyOtpBtn.disabled = true;
-      try {
-        const resp = await apiFetch('/api/auth/otp/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identifier: ident, purpose: 'register', otpCode })
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok || !data.ok || !data.otpToken) {
-          otpFlowState.regOtpToken = '';
-          otpFlowState.regVerifiedIdent = '';
-          syncRegOtpUI();
-          setOtpStatusLine(regOtpStatusEl, data.message || 'OTP verification failed.', true);
-          return;
-        }
-        otpFlowState.regOtpToken = data.otpToken;
-        otpFlowState.regVerifiedIdent = ident.toLowerCase();
-        syncRegOtpUI();
-        setOtpStatusLine(regOtpStatusEl, data.message || 'OTP verified successfully.', false);
-      } catch (_) {
-        setOtpStatusLine(regOtpStatusEl, 'Could not reach server to verify OTP.', true);
-      } finally {
-        regVerifyOtpBtn.disabled = false;
-      }
-    });
-  }
-
-  if (forgotBtn) {
-    forgotBtn.addEventListener('click', () => {
-      resetForgotState();
-      const loginVal = String(document.getElementById('login-identifier')?.value || '').trim();
-      if (forgotIdentInput && loginVal) forgotIdentInput.value = loginVal;
-      openSubview('forgot');
-    });
-  }
-
-  if (forgotIdentInput) {
-    forgotIdentInput.addEventListener('input', () => {
-      const current = String(forgotIdentInput.value || '').trim().toLowerCase();
-      if (otpFlowState.forgotVerifiedIdent && current !== otpFlowState.forgotVerifiedIdent) {
-        resetForgotState();
-      }
-    });
-  }
-
-  if (forgotSendOtpBtn) {
-    forgotSendOtpBtn.addEventListener('click', async () => {
-      const ident = String(forgotIdentInput?.value || '').trim();
-      showAuthFeedback('');
-      if (!ident) {
-        showAuthFeedback('Enter your registered mobile number or email first.');
-        return;
-      }
-      if (appState.backendChecked && !appState.backendAvailable) {
-        showAuthFeedback('Password recovery requires the AgroGuide backend server.');
-        return;
-      }
-      forgotSendOtpBtn.disabled = true;
-      try {
-        const resp = await apiFetch('/api/auth/otp/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identifier: ident, purpose: 'reset_password' })
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok || !data.ok) {
-          showAuthFeedback(data.message || 'Could not send recovery OTP.');
-          return;
-        }
-        if (forgotOtpBox) forgotOtpBox.hidden = false;
-        setOtpStatusLine(forgotOtpStatusEl, data.message || 'Recovery OTP sent.', false);
-        if (forgotOtpCodeInput) forgotOtpCodeInput.focus();
-      } catch (_) {
-        showAuthFeedback('Could not reach server to send recovery OTP.');
-      } finally {
-        forgotSendOtpBtn.disabled = false;
-      }
-    });
-  }
-
-  if (forgotVerifyOtpBtn) {
-    forgotVerifyOtpBtn.addEventListener('click', async () => {
-      const ident = String(forgotIdentInput?.value || '').trim();
-      const otpCode = String(forgotOtpCodeInput?.value || '').trim();
-      showAuthFeedback('');
-      if (!ident || !otpCode) {
-        setOtpStatusLine(forgotOtpStatusEl, 'Enter the 6-digit OTP to verify your account.', true);
-        return;
-      }
-      forgotVerifyOtpBtn.disabled = true;
-      try {
-        const resp = await apiFetch('/api/auth/otp/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identifier: ident, purpose: 'reset_password', otpCode })
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok || !data.ok || !data.otpToken) {
-          setOtpStatusLine(forgotOtpStatusEl, data.message || 'Invalid OTP.', true);
-          return;
-        }
-        otpFlowState.forgotOtpToken = data.otpToken;
-        otpFlowState.forgotVerifiedIdent = ident.toLowerCase();
-        setOtpStatusLine(forgotOtpStatusEl, data.message || 'OTP verified. Set your new password below.', false);
-        if (forgotNewPwBox) forgotNewPwBox.hidden = false;
-      } catch (_) {
-        setOtpStatusLine(forgotOtpStatusEl, 'Could not verify OTP right now.', true);
-      } finally {
-        forgotVerifyOtpBtn.disabled = false;
-      }
-    });
-  }
-
-  if (forgotForm) {
-    forgotForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const ident = String(forgotIdentInput?.value || '').trim();
-      const newPassword = document.getElementById('forgot-new-pw')?.value || '';
-      const confirmPassword = document.getElementById('forgot-confirm-pw')?.value || '';
-      showAuthFeedback('');
-      if (!otpFlowState.forgotOtpToken || ident.toLowerCase() !== otpFlowState.forgotVerifiedIdent) {
-        showAuthFeedback('Complete OTP verification before resetting your password.');
-        return;
-      }
-      if (newPassword.length < 8 || newPassword !== confirmPassword) {
-        showAuthFeedback('New password must be at least 8 characters and match Confirm Password.');
-        return;
-      }
-      try {
-        const resp = await apiFetch('/api/auth/reset-password', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            identifier: ident,
-            otpToken: otpFlowState.forgotOtpToken,
-            newPassword,
-            confirmPassword
-          })
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok || !data.ok) {
-          showAuthFeedback(data.message || 'Could not reset password.');
-          return;
-        }
-        resetForgotState();
-        forgotForm.reset();
-        const loginIdent = document.getElementById('login-identifier');
-        if (loginIdent) loginIdent.value = ident;
-        openSubview('login');
-        showAuthFeedback(data.message || 'Password updated. Sign in with your new password.', false);
-      } catch (_) {
-        showAuthFeedback('Could not reach server to reset password.');
-      }
     });
   }
 
@@ -4168,7 +4385,6 @@ function initAuthHandlers() {
       const payload = {
         name: (document.getElementById('reg-name')?.value || '').trim(),
         mobileOrEmail: ident,
-        otpToken: otpFlowState.regOtpToken,
         password: document.getElementById('reg-password')?.value || '',
         confirmPassword: document.getElementById('reg-confirm-password')?.value || '',
         state: document.getElementById('reg-state')?.value || 'karnataka',
@@ -4178,11 +4394,6 @@ function initAuthHandlers() {
         preferredLang: appState.lang
       };
       showAuthFeedback('');
-      if (!payload.otpToken || ident.toLowerCase() !== otpFlowState.regVerifiedIdent) {
-        showAuthFeedback((t && t.auth_otp_required_err) || 'Please complete OTP verification before creating your account.');
-        syncRegOtpUI();
-        return;
-      }
       if (
         !payload.name ||
         !payload.mobileOrEmail ||
@@ -4199,6 +4410,7 @@ function initAuthHandlers() {
         showAuthFeedback((t && t.auth_reg_validation_mismatch) || 'Passwords do not match or are shorter than 8 characters.');
         return;
       }
+      if (regSubmitBtn) regSubmitBtn.disabled = true;
       try {
         const resp = await apiFetch('/api/auth/register', {
           method: 'POST',
@@ -4210,12 +4422,16 @@ function initAuthHandlers() {
           showAuthFeedback(data.message || 'Registration failed.');
           return;
         }
-        otpFlowState.lastRegisteredIdent = ident;
+        lastRegisteredIdent = ident;
         regForm.reset();
-        resetRegOtpState();
+        if (regStateSel && regDistSel) {
+          populateDistrictSelectInto(regDistSel, regStateSel.value || 'karnataka', 'Mandya', false);
+        }
         openSubview('reg_success');
       } catch (_) {
         showAuthFeedback('Could not reach server to create account.');
+      } finally {
+        if (regSubmitBtn) regSubmitBtn.disabled = false;
       }
     });
   }
@@ -4274,8 +4490,11 @@ function initAuthHandlers() {
       appState.chat.drawerOpen = false;
       setChatNotice();
       setChatDrawerOpen(false);
-      resetForgotState();
-      resetRegOtpState();
+      lastRegisteredIdent = '';
+      if (regForm) regForm.reset();
+      if (regStateSel && regDistSel) {
+        populateDistrictSelectInto(regDistSel, regStateSel.value || 'karnataka', 'Mandya', false);
+      }
       if (loginForm) loginForm.reset();
       openSubview('choice');
       syncAuthUI();
@@ -4740,7 +4959,7 @@ function renderChatMessages() {
 
   if (deleteBtn) deleteBtn.hidden = !(appState.authFarmer && appState.chat.activeConvId);
 
-  const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const synthSupported = canListenForLanguage();
   const renderedMessages = [...appState.chat.messages];
   if (appState.chat.pendingUserMessage) {
     renderedMessages.push(appState.chat.pendingUserMessage);
@@ -5662,7 +5881,7 @@ function renderMandiQuickChips() {
       if (inp) inp.value = enName;
       appState.mandiBoard.commodity = enName;
       renderMandiQuickChips();
-      loadMandiDashboard({ compareNearby: false });
+      loadMandiDashboard({ compareNearby: false, forceRefresh: false });
     });
     wrap.appendChild(btn);
   });
@@ -5768,6 +5987,7 @@ function renderMandiDashboard() {
 
   const mb = appState.mandiBoard;
   const banner = document.getElementById('mandi-status-banner');
+  const lastUpdatedEl = document.getElementById('mandi-last-updated');
   const compareBox = document.getElementById('mandi-compare-summary');
   const pricesWrap = document.getElementById('mandi-prices-wrap');
   const tbody = document.getElementById('mandi-table-body');
@@ -5775,11 +5995,43 @@ function renderMandiDashboard() {
 
   renderMandiMspStrip(mb.commodity);
 
+  if (lastUpdatedEl) {
+    if (mb.lastCheckedAt && !mb.loading && !mb.staticUnavailable) {
+      lastUpdatedEl.textContent = formatTemplate(
+        t.mandi_last_checked_tpl || 'Last checked: {time}',
+        { time: mb.lastCheckedAt }
+      );
+      lastUpdatedEl.hidden = false;
+    } else {
+      lastUpdatedEl.hidden = true;
+    }
+  }
+
   if (banner) {
     if (mb.loading) {
       banner.textContent = formatTemplate(t.mandi_loading_banner, { crop: mb.commodity || '—' });
       banner.hidden = false;
-    } else if (mb.records.length > 0 && (mb.isDelayed || mb.dailyStatus === 'delayed')) {
+    } else if (mb.records.length > 0 && mb.isReferenceDataset) {
+      banner.textContent = formatTemplate(
+        t.mandi_ref_dataset_banner_tpl ||
+          'Live mandi feed is temporarily unavailable ({reason}). Showing AgroGuide reference price range last updated on {date} (illustrative dataset, not newly verified live APMC prices).',
+        {
+          reason: mb.message || t.market_unavailable_notice,
+          date: mb.reportingDate || mb.records[0].reporting_date || '—'
+        }
+      );
+      banner.hidden = false;
+    } else if (mb.records.length > 0 && mb.isPrevRetrieved) {
+      banner.textContent = formatTemplate(
+        t.mandi_prev_retrieved_banner_tpl ||
+          'Live mandi feed is temporarily unavailable ({reason}). Showing previously retrieved verified prices recorded on {date} (not newly verified today).',
+        {
+          reason: mb.message || t.market_unavailable_notice,
+          date: mb.reportingDate || mb.records[0].reporting_date || '—'
+        }
+      );
+      banner.hidden = false;
+    } else if (mb.records.length > 0 && (mb.isDelayed || mb.dailyStatus === 'delayed' || mb.dailyStatus === 'stored')) {
       banner.textContent = formatTemplate(t.mandi_delayed_banner, {
         date: mb.reportingDate || mb.records[0].reporting_date || '—'
       });
@@ -5861,9 +6113,23 @@ function renderMandiDashboard() {
     } else {
       let hasCedaRecords = false;
       mb.records.forEach((rec) => {
-        const isDelayed = Boolean(rec.is_delayed || rec.data_status === 'delayed');
-        const statusKey = isDelayed ? 'status_delayed' : `status_${rec.data_status || 'live'}`;
-        const statusClass = isDelayed ? 'is-delayed' : `is-${rec.data_status || 'live'}`;
+        const rawRecStatus = rec.data_status || 'live';
+        const isRef = rawRecStatus === 'reference';
+        const isDelayed = !isRef && Boolean(rec.is_delayed || rawRecStatus === 'delayed' || rawRecStatus === 'stored');
+        const statusKey = isRef
+          ? 'status_reference'
+          : rawRecStatus === 'cached'
+          ? 'status_cached'
+          : isDelayed
+          ? 'status_delayed'
+          : `status_${rawRecStatus}`;
+        const statusClass = isRef
+          ? 'is-historical'
+          : rawRecStatus === 'cached'
+          ? 'is-cached'
+          : isDelayed
+          ? 'is-delayed'
+          : `is-${rawRecStatus}`;
         const varietyText = rec.variety || t.variety_unspecified || 'Not specified';
         const minText = rec.min_price !== null && rec.min_price !== undefined ? formatINR(rec.min_price) : '—';
         const maxText = rec.max_price !== null && rec.max_price !== undefined ? formatINR(rec.max_price) : '—';
@@ -5882,7 +6148,7 @@ function renderMandiDashboard() {
           <td>${escapeHtml(varietyText)}</td>
           <td>
             <span>${escapeHtml(rec.reporting_date || '—')}</span>
-            <span class="status-tag ${statusClass}">${escapeHtml(t[statusKey] || rec.data_status)}</span>
+            <span class="status-tag ${statusClass}">${escapeHtml(t[statusKey] || rawRecStatus)}</span>
           </td>
           <td>${escapeHtml(minText)}</td>
           <td>${escapeHtml(maxText)}</td>
@@ -5897,7 +6163,7 @@ function renderMandiDashboard() {
         mCard.innerHTML = `
           <div class="mandi-mobile-head">
             <strong>${escapeHtml(rec.market || '—')} (${escapeHtml(rec.district || '—')}, ${escapeHtml(stateText)})</strong>
-            <span class="status-tag ${statusClass}">${escapeHtml(t[statusKey] || rec.data_status)}</span>
+            <span class="status-tag ${statusClass}">${escapeHtml(t[statusKey] || rawRecStatus)}</span>
           </div>
           <div><strong>${escapeHtml(rec.commodity || mb.commodity)}</strong> · ${escapeHtml(t.label_variety)} ${escapeHtml(varietyText)}</div>
           <div class="mandi-modal-cell">${escapeHtml(t.label_modal_price)} ${escapeHtml(modalText)} · ${escapeHtml(t.label_price_range)} ${escapeHtml(minText)}–${escapeHtml(maxText)} (${escapeHtml(unitText)})</div>
@@ -5913,7 +6179,142 @@ function renderMandiDashboard() {
   renderMandiTrendChart(mb.historyRecords, mb.historyMessage, t);
 }
 
-async function loadMandiDashboard({ compareNearby = false } = {}) {
+let mandiAutoRetryTimer = null;
+let mandiAutoRetryCount = 0;
+
+function clearMandiAutoRetry() {
+  if (mandiAutoRetryTimer) {
+    window.clearTimeout(mandiAutoRetryTimer);
+    mandiAutoRetryTimer = null;
+  }
+}
+
+function scheduleMandiAutoRetry(reasonMessage) {
+  clearMandiAutoRetry();
+  if (typeof window === 'undefined' || currentPageKey !== 'market') return;
+  if (appState.isStaticHost || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+  if (mandiAutoRetryCount >= 2) return;
+
+  const waitMatch = /~?(\d+)\s*seconds?/i.exec(String(reasonMessage || ''));
+  const delaySec = waitMatch ? Math.min(Math.max(Number(waitMatch[1]) + 2, 10), 65) : 30;
+  mandiAutoRetryCount += 1;
+  mandiAutoRetryTimer = window.setTimeout(() => {
+    mandiAutoRetryTimer = null;
+    if (currentPageKey === 'market' && !appState.mandiBoard.loading) {
+      loadMandiDashboard({ compareNearby: appState.mandiBoard.compareNearby, forceRefresh: false, isAutoRetry: true });
+    }
+  }, delaySec * 1000);
+}
+
+function saveMandiBoardCache({ commodity, state, records, historyRecords, reportingDate, source }) {
+  if (!Array.isArray(records) || records.length === 0) return;
+  const cache = readStorageJSON(MANDI_BOARD_CACHE_KEY, { byKey: {}, lastKey: '' });
+  if (!cache.byKey || typeof cache.byKey !== 'object') cache.byKey = {};
+  const key = `${String(commodity || 'ragi').trim().toLowerCase()}|${String(state || 'karnataka').trim().toLowerCase()}`;
+  const entry = {
+    commodity,
+    state,
+    records: records.slice(0, 50),
+    historyRecords: Array.isArray(historyRecords) ? historyRecords.slice(0, 500) : [],
+    reportingDate: reportingDate || (records[0] && records[0].reporting_date) || '',
+    source: source || (records[0] && records[0].source) || 'Agmarknet',
+    retrievedAt: new Date().toISOString()
+  };
+  cache.byKey[key] = entry;
+  cache.lastKey = key;
+  // Cap cache keys cleanly
+  const keys = Object.keys(cache.byKey);
+  if (keys.length > 15) {
+    delete cache.byKey[keys[0]];
+  }
+  writeStorageJSON(MANDI_BOARD_CACHE_KEY, cache);
+}
+
+function readMandiBoardCache(commodity, state) {
+  const cache = readStorageJSON(MANDI_BOARD_CACHE_KEY, null);
+  if (!cache || !cache.byKey || typeof cache.byKey !== 'object') return null;
+  const commLow = String(commodity || '').trim().toLowerCase();
+  const stateLow = String(state || '').trim().toLowerCase();
+  const exact = cache.byKey[`${commLow}|${stateLow}`];
+  if (exact && Array.isArray(exact.records) && exact.records.length > 0) return exact;
+  for (const [k, entry] of Object.entries(cache.byKey)) {
+    if (k.startsWith(`${commLow}|`) && entry && Array.isArray(entry.records) && entry.records.length > 0) {
+      return entry;
+    }
+  }
+  if (cache.lastKey && cache.byKey[cache.lastKey] && Array.isArray(cache.byKey[cache.lastKey].records)) {
+    return cache.byKey[cache.lastKey];
+  }
+  return null;
+}
+
+function buildDatasetReferenceMandiFallback(commodity, state, district) {
+  const ds = REFERENCE_PRICES_DATA;
+  if (!ds || !ds.crops || typeof ds.crops !== 'object') return { records: [], historyRecords: [], reportingDate: '' };
+  const resolvedCrop = resolveCropByQuery(commodity);
+  const cropId = (resolvedCrop && resolvedCrop.id) || String(commodity || 'ragi').trim().toLowerCase();
+  const entries = [];
+  if (ds.crops[cropId]) {
+    entries.push([cropId, ds.crops[cropId]]);
+  } else {
+    for (const [id, info] of Object.entries(ds.crops)) {
+      entries.push([id, info]);
+    }
+  }
+  const repDate = String(ds.lastUpdated || '2026-12-01');
+  const records = entries.slice(0, 6).map(([id, info]) => {
+    const cropObj = CROPS.find((c) => c.id === id);
+    const cropLabel = (cropObj && cropObj.names && cropObj.names.en) || id.charAt(0).toUpperCase() + id.slice(1);
+    const range = info.estimatedRangeINR || {};
+    const hist = Array.isArray(info.history) ? info.history : [];
+    const latestHist = hist.length > 0 ? hist[hist.length - 1] : null;
+    const modal = Number.isFinite(Number(latestHist))
+      ? Number(latestHist)
+      : Number.isFinite(Number(range.min)) && Number.isFinite(Number(range.max))
+      ? Math.round((Number(range.min) + Number(range.max)) / 2)
+      : Number(info.mspINR || 0);
+    return {
+      commodity: cropLabel,
+      variety: 'Dataset Reference Range',
+      state: state && state !== 'All India' ? state : 'Karnataka',
+      district: district || 'Regional Reference',
+      market: 'AgroGuide Reference Dataset',
+      min_price: Number.isFinite(Number(range.min)) ? Number(range.min) : null,
+      max_price: Number.isFinite(Number(range.max)) ? Number(range.max) : null,
+      modal_price: modal > 0 ? modal : null,
+      unit: 'INR/quintal',
+      reporting_date: repDate,
+      source: 'AgroGuide Reference Dataset (data/prices.json)',
+      data_status: 'reference',
+      is_delayed: true
+    };
+  }).filter((r) => r.modal_price !== null);
+
+  const primaryInfo = ds.crops[cropId];
+  const historyRecords = [];
+  if (primaryInfo && Array.isArray(primaryInfo.history) && primaryInfo.history.length > 0) {
+    const baseDt = new Date(`${repDate}T00:00:00Z`);
+    const len = primaryInfo.history.length;
+    primaryInfo.history.forEach((val, idx) => {
+      const dt = new Date(baseDt.getTime());
+      dt.setUTCMonth(dt.getUTCMonth() - (len - 1 - idx));
+      historyRecords.push({
+        commodity: (resolvedCrop && resolvedCrop.names && resolvedCrop.names.en) || cropId,
+        modal_price: Number(val),
+        reporting_date: dt.toISOString().slice(0, 10)
+      });
+    });
+  }
+
+  return { records, historyRecords, reportingDate: repDate };
+}
+
+async function loadMandiDashboard({ compareNearby = false, forceRefresh = false, isAutoRetry = false } = {}) {
+  clearMandiAutoRetry();
+  if (!isAutoRetry && forceRefresh) {
+    mandiAutoRetryCount = 0;
+  }
+
   const cropInput = document.getElementById('mandi-crop-input');
   const stateSel = document.getElementById('mandi-state-select');
   const distSel = document.getElementById('mandi-district-select');
@@ -5941,21 +6342,76 @@ async function loadMandiDashboard({ compareNearby = false } = {}) {
   renderMandiQuickChips();
   renderMandiDashboard();
 
-  const apiBase = getMarketApiBase();
-  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
-  if (apiBase === null || isOffline) {
-    appState.mandiBoard.loading = false;
+  const applyFallbackToMandiBoard = (reasonMsg, { isStatic = false } = {}) => {
+    const prevSame =
+      Array.isArray(appState.mandiBoard.records) &&
+      appState.mandiBoard.records.length > 0 &&
+      !appState.mandiBoard.isReferenceDataset &&
+      String(appState.mandiBoard.records[0].commodity || '').toLowerCase().includes(commodity.toLowerCase())
+        ? {
+            records: appState.mandiBoard.records,
+            historyRecords: appState.mandiBoard.historyRecords,
+            reportingDate: appState.mandiBoard.reportingDate
+          }
+        : null;
+    const diskCached = prevSame || readMandiBoardCache(commodity, state);
+    if (diskCached && Array.isArray(diskCached.records) && diskCached.records.length > 0) {
+      appState.mandiBoard.records = diskCached.records;
+      if (Array.isArray(diskCached.historyRecords) && diskCached.historyRecords.length > 0) {
+        appState.mandiBoard.historyRecords = diskCached.historyRecords;
+        appState.mandiBoard.historyStatus = 'cached';
+      }
+      appState.mandiBoard.dailyStatus = 'cached';
+      appState.mandiBoard.isDelayed = true;
+      appState.mandiBoard.isPrevRetrieved = true;
+      appState.mandiBoard.isReferenceDataset = false;
+      appState.mandiBoard.staticUnavailable = false;
+      appState.mandiBoard.reportingDate =
+        diskCached.reportingDate || diskCached.records[0]?.reporting_date || '';
+      appState.mandiBoard.message = reasonMsg;
+      return;
+    }
+
+    const ref = buildDatasetReferenceMandiFallback(commodity, state, district);
+    if (ref.records.length > 0) {
+      appState.mandiBoard.records = ref.records;
+      if (ref.historyRecords.length >= 3) {
+        appState.mandiBoard.historyRecords = ref.historyRecords;
+        appState.mandiBoard.historyStatus = 'reference';
+      }
+      appState.mandiBoard.dailyStatus = 'stored';
+      appState.mandiBoard.isDelayed = true;
+      appState.mandiBoard.isPrevRetrieved = false;
+      appState.mandiBoard.isReferenceDataset = true;
+      appState.mandiBoard.staticUnavailable = false;
+      appState.mandiBoard.reportingDate = ref.reportingDate;
+      appState.mandiBoard.message = reasonMsg;
+      return;
+    }
+
     appState.mandiBoard.records = [];
     appState.mandiBoard.historyRecords = [];
     appState.mandiBoard.dailyStatus = 'unavailable';
     appState.mandiBoard.historyStatus = 'unavailable';
-    appState.mandiBoard.staticUnavailable = !isOffline && appState.isStaticHost;
-    appState.mandiBoard.message = isOffline
+    appState.mandiBoard.isDelayed = false;
+    appState.mandiBoard.isPrevRetrieved = false;
+    appState.mandiBoard.isReferenceDataset = false;
+    appState.mandiBoard.staticUnavailable = isStatic;
+    appState.mandiBoard.message = reasonMsg;
+  };
+
+  const apiBase = getMarketApiBase();
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  if (apiBase === null || isOffline) {
+    appState.mandiBoard.loading = false;
+    appState.mandiBoard.lastCheckedAt = '';
+    const noticeMsg = isOffline
       ? (getLangPack() && getLangPack().offline_banner) || 'Offline'
       : (getLangPack() && (getLangPack().static_host_market_notice || getLangPack().market_unavailable_notice)) ||
         'Live AGMARKNET and CEDA mandi prices require the AgroGuide Node.js backend server.';
-    appState.mandiBoard.historyMessage = appState.mandiBoard.message;
-    await refreshMandiMarketOptions([]);
+    applyFallbackToMandiBoard(noticeMsg, { isStatic: !isOffline && appState.isStaticHost });
+    appState.mandiBoard.historyMessage = noticeMsg;
+    await refreshMandiMarketOptions(appState.mandiBoard.records);
     renderMandiDashboard();
     return;
   }
@@ -5969,43 +6425,80 @@ async function loadMandiDashboard({ compareNearby = false } = {}) {
     qp.set('date_from', selectedDate);
     qp.set('date_to', selectedDate);
   }
+  if (forceRefresh) qp.set('refresh', '1');
 
   const hp = new URLSearchParams({ commodity });
   if (state && state !== 'All India') hp.set('state', state);
   if (district) hp.set('district', district);
   if (market) hp.set('market', market);
+  if (forceRefresh) hp.set('refresh', '1');
 
   const [dailyRes, histRes] = await Promise.all([
     fetch(`${apiBase}/api/markets/prices?${qp.toString()}`, { cache: 'no-cache' })
-      .then(async (r) => ({ ok: r.ok, body: await r.json().catch(() => null) }))
-      .catch(() => ({ ok: false, body: null })),
+      .then(async (r) => ({ ok: r.ok, status: r.status, body: await r.json().catch(() => null) }))
+      .catch(() => ({ ok: false, status: 0, body: null })),
     fetch(`${apiBase}/api/markets/prices/history?${hp.toString()}`, { cache: 'no-cache' })
-      .then(async (r) => ({ ok: r.ok, body: await r.json().catch(() => null) }))
-      .catch(() => ({ ok: false, body: null }))
+      .then(async (r) => ({ ok: r.ok, status: r.status, body: await r.json().catch(() => null) }))
+      .catch(() => ({ ok: false, status: 0, body: null }))
   ]);
 
   appState.mandiBoard.loading = false;
-  if (dailyRes.body) {
-    appState.mandiBoard.records = Array.isArray(dailyRes.body.records) ? dailyRes.body.records : [];
-    appState.mandiBoard.dailyStatus = dailyRes.body.data_status || 'unavailable';
-    appState.mandiBoard.isDelayed = Boolean(dailyRes.body.is_delayed || dailyRes.body.data_status === 'delayed');
-    appState.mandiBoard.reportingDate = dailyRes.body.reporting_date || '';
-    appState.mandiBoard.message = dailyRes.body.message || dailyRes.body.warning || '';
-  } else {
-    appState.mandiBoard.records = [];
-    appState.mandiBoard.dailyStatus = 'unavailable';
-    appState.mandiBoard.isDelayed = false;
-    appState.mandiBoard.message = 'Could not reach AgroGuide market backend.';
-  }
+  appState.mandiBoard.lastCheckedAt = new Date().toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short'
+  });
 
-  if (histRes.body) {
-    appState.mandiBoard.historyRecords = Array.isArray(histRes.body.records) ? histRes.body.records : [];
-    appState.mandiBoard.historyStatus = histRes.body.data_status || 'unavailable';
+  if (histRes.body && Array.isArray(histRes.body.records) && histRes.body.records.length > 0) {
+    appState.mandiBoard.historyRecords = histRes.body.records;
+    appState.mandiBoard.historyStatus = histRes.body.data_status || 'historical';
     appState.mandiBoard.historyMessage = histRes.body.message || '';
   } else {
     appState.mandiBoard.historyRecords = [];
     appState.mandiBoard.historyStatus = 'unavailable';
-    appState.mandiBoard.historyMessage = '';
+    appState.mandiBoard.historyMessage = (histRes.body && histRes.body.message) || '';
+  }
+
+  const hasValidLiveRows = Boolean(
+    dailyRes.ok &&
+      dailyRes.body &&
+      dailyRes.body.ok &&
+      Array.isArray(dailyRes.body.records) &&
+      dailyRes.body.records.length > 0
+  );
+
+  if (hasValidLiveRows) {
+    mandiAutoRetryCount = 0;
+    appState.mandiBoard.records = dailyRes.body.records;
+    appState.mandiBoard.dailyStatus = dailyRes.body.data_status || 'live';
+    appState.mandiBoard.isDelayed = Boolean(
+      dailyRes.body.is_delayed ||
+        dailyRes.body.data_status === 'delayed' ||
+        dailyRes.body.data_status === 'stored'
+    );
+    appState.mandiBoard.isPrevRetrieved = Boolean(dailyRes.body.is_stored_fallback);
+    appState.mandiBoard.isReferenceDataset = false;
+    appState.mandiBoard.reportingDate =
+      dailyRes.body.reporting_date || dailyRes.body.records[0]?.reporting_date || '';
+    appState.mandiBoard.message =
+      dailyRes.body.fallback_reason || dailyRes.body.warning || dailyRes.body.message || '';
+
+    saveMandiBoardCache({
+      commodity,
+      state,
+      records: dailyRes.body.records,
+      historyRecords: appState.mandiBoard.historyRecords,
+      reportingDate: appState.mandiBoard.reportingDate,
+      source: dailyRes.body.source
+    });
+    if (dailyRes.body.is_stored_fallback) {
+      scheduleMandiAutoRetry(dailyRes.body.fallback_reason || dailyRes.body.message);
+    }
+  } else {
+    const errMsg =
+      (dailyRes.body && (dailyRes.body.message || dailyRes.body.warning)) ||
+      'Could not reach AgroGuide market backend.';
+    applyFallbackToMandiBoard(errMsg, { isStatic: false });
+    scheduleMandiAutoRetry(errMsg);
   }
 
   await hydrateMandiCedaMetadata();
@@ -6442,8 +6935,7 @@ function renderStage2() {
   // Listen button visibility & handler
   const listenBtn = document.getElementById('stage2-listen-btn');
   if (listenBtn) {
-    const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
-    listenBtn.hidden = !synthSupported;
+    listenBtn.hidden = !canListenForLanguage();
     listenBtn.onclick = () => {
       speakText(getLocalizedStage2Speech(cropName, cal, irrig, t), null);
     };
@@ -6500,7 +6992,7 @@ function populateStage3CropSelect(t) {
   if (activeCrop) sel.value = activeCrop.id;
 }
 
-async function fetchStage3NearbyApmcForCrop(crop) {
+async function fetchStage3NearbyApmcForCrop(crop, forceRefresh = false) {
   if (!crop) return;
   const apiBase = getMarketApiBase();
   const stateName = getStateDisplayName(appState.state);
@@ -6514,6 +7006,7 @@ async function fetchStage3NearbyApmcForCrop(crop) {
 
   try {
     const qp = new URLSearchParams({ state: stateName, commodity: commodityName, limit: '20' });
+    if (forceRefresh) qp.set('refresh', '1');
     const r = await fetch(`${apiBase}/api/markets/prices?${qp.toString()}`, { cache: 'no-cache' });
     const j = await r.json().catch(() => null);
     if (r.ok && j && Array.isArray(j.records)) {
@@ -6745,8 +7238,7 @@ function renderStage3() {
 
   const listenBtn = document.getElementById('stage3-listen-btn');
   if (listenBtn) {
-    const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
-    listenBtn.hidden = !synthSupported;
+    listenBtn.hidden = !canListenForLanguage();
     listenBtn.onclick = () => {
       const mktSpeech = marketSummary.hasMarketRecords
         ? formatTemplate(t.stage3_best_market_tpl, {
@@ -6925,8 +7417,7 @@ function renderStage4() {
 
   const listenBtn = document.getElementById('stage4-listen-btn');
   if (listenBtn) {
-    const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
-    listenBtn.hidden = !synthSupported;
+    listenBtn.hidden = !canListenForLanguage();
     listenBtn.onclick = () => {
       const calcText = netCalc.hasValidInputs
         ? formatTemplate(t.stage4_speech_net_tpl, {
@@ -7323,7 +7814,7 @@ async function initApp() {
   const stage3RefreshApmcBtn = document.getElementById('stage3-refresh-apmc-btn');
   if (stage3RefreshApmcBtn) {
     stage3RefreshApmcBtn.addEventListener('click', () => {
-      fetchStage3NearbyApmcForCrop(resolveStage2Crop());
+      fetchStage3NearbyApmcForCrop(resolveStage2Crop(), true);
     });
   }
   const stage3OpenMandiLink = document.getElementById('stage3-open-mandi-link');
@@ -7333,7 +7824,7 @@ async function initApp() {
       const cropInput = document.getElementById('mandi-crop-input');
       if (crop && cropInput) {
         cropInput.value = (crop.names && crop.names.en) || crop.id;
-        loadMandiDashboard({ compareNearby: true });
+        loadMandiDashboard({ compareNearby: true, forceRefresh: true });
       }
     });
   }
@@ -7427,7 +7918,23 @@ async function initApp() {
   const refreshMarketBtn = document.getElementById('refresh-market-btn');
   if (refreshMarketBtn) {
     refreshMarketBtn.addEventListener('click', () => {
-      runRecommendation(false, false);
+      runRecommendation(false, false, true);
+    });
+  }
+
+  const voiceAlertRetryBtn = document.getElementById('voice-alert-retry-btn');
+  if (voiceAlertRetryBtn) {
+    voiceAlertRetryBtn.addEventListener('click', () => {
+      if (lastVoiceRetryPayload && lastVoiceRetryPayload.text) {
+        speakText(lastVoiceRetryPayload.text, lastVoiceRetryPayload.cardId || null);
+      }
+    });
+  }
+
+  const voiceAlertCloseBtn = document.getElementById('voice-alert-close-btn');
+  if (voiceAlertCloseBtn) {
+    voiceAlertCloseBtn.addEventListener('click', () => {
+      hideVoiceAlert();
     });
   }
 
@@ -7451,7 +7958,7 @@ async function initApp() {
   if (mandiForm) {
     mandiForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      loadMandiDashboard({ compareNearby: false });
+      loadMandiDashboard({ compareNearby: false, forceRefresh: true });
     });
   }
   if (mandiStateSel) {
@@ -7482,7 +7989,7 @@ async function initApp() {
   }
   if (mandiCompareBtn) {
     mandiCompareBtn.addEventListener('click', () => {
-      loadMandiDashboard({ compareNearby: true });
+      loadMandiDashboard({ compareNearby: true, forceRefresh: true });
     });
   }
 
@@ -7512,6 +8019,7 @@ async function initApp() {
     loadDistrictsData(),
     loadLocationHierarchy(),
     loadMarketConfig(),
+    loadPricesData(),
     loadCalendarData(),
     loadIrrigationData(),
     loadDiseasesData(),
@@ -7532,21 +8040,25 @@ async function initApp() {
   }
   populateMandiDistrictSelect();
   renderMandiQuickChips();
+  const initialRoute = parseLocationRoute();
+  const initialPage = getRoutePage(initialRoute.pathname);
+  const fetchFindCropMarketsNow = initialPage === 'find-crop' || initialPage === 'before-cultivation';
+
   syncFormControlsFromState();
   renderSoilHealthInterpreter();
-  runRecommendation(false, false);
+  runRecommendation(false, !fetchFindCropMarketsNow);
   applyLanguage(appState.lang);
   renderStage2();
   renderStage3();
   renderStage4();
   fetchWeatherForecast();
-  loadMandiDashboard({ compareNearby: false });
+  if (initialPage === 'market') {
+    loadMandiDashboard({ compareNearby: false });
+  }
   loadChatStatus();
   if (appState.backendAvailable && appState.authFarmer) {
     loadChatConversations();
   }
-  const initialRoute = parseLocationRoute();
-  const initialPage = getRoutePage(initialRoute.pathname);
   renderRouteView(initialPage, {
     cropId: getQueryCropId(initialRoute.search)
   });
@@ -7569,5 +8081,12 @@ export {
   applyLanguage,
   resolveAppUrl,
   normalizeRoutePath,
-  parseLocationRoute
+  parseLocationRoute,
+  detectSpeechLangFromText,
+  cleanTextForSpeech,
+  getVoiceForSpeechLang,
+  waitForSpeechVoices,
+  speakText,
+  stopSpeech,
+  getConfiguredApiOrigin
 };

@@ -1,5 +1,5 @@
 // AgroGuide Service Worker — Base-aware offline cache for app shell, translations, and static datasets
-const CACHE_NAME = 'agroguide-v13';
+const CACHE_NAME = 'agroguide-v17';
 const SW_BASE_URL = new URL('./', self.location.href);
 const SW_SCOPE_PATH = SW_BASE_URL.pathname.endsWith('/')
   ? SW_BASE_URL.pathname
@@ -25,6 +25,7 @@ const STATIC_ASSETS = [
   swUrl('data/districts.json'),
   swUrl('data/locations.json'),
   swUrl('data/market_config.json'),
+  swUrl('data/prices.json'),
   swUrl('data/calendar.json'),
   swUrl('data/irrigation.json'),
   swUrl('data/diseases.json'),
