@@ -151,13 +151,20 @@ export function buildConfig(overrides = {}) {
     allowedOrigins: process.env.ALLOWED_ORIGINS || '*',
     ...overrides
   };
-  merged.dataGovInApiKey = String(merged.dataGovInApiKey || '').trim();
+  merged.dataGovInApiKey = String(merged.dataGovInApiKey || '')
+    .trim()
+    .replace(/^DATA_GOV_IN_API_KEY\s*=\s*/i, '')
+    .replace(/^["']+|["']+$/g, '')
+    .trim();
   merged.dataGovInResourceId = String(
     merged.dataGovInResourceId || '9ef84268-d588-465a-a308-a864a43d0070'
   ).trim();
   merged.cedaApiKey = String(merged.cedaApiKey || '')
     .trim()
+    .replace(/^CEDA_API_KEY\s*=\s*/i, '')
+    .replace(/^["']+|["']+$/g, '')
     .replace(/^Bearer\s+/i, '')
+    .replace(/^["']+|["']+$/g, '')
     .trim();
   merged.cedaBaseUrl = String(merged.cedaBaseUrl || 'https://api.ceda.ashoka.edu.in/v1')
     .trim()
@@ -351,6 +358,22 @@ export function parsePrice(rawVal) {
   return Math.round(num * 100) / 100;
 }
 
+function parsePositiveMarketPrice(rawVal) {
+  const num = parsePrice(rawVal);
+  if (num === null || num <= 0) return null;
+  return num;
+}
+
+function sanitizeStoredMarketRecordPrices(rec) {
+  if (!rec || typeof rec !== 'object') return rec;
+  return {
+    ...rec,
+    min_price: parsePositiveMarketPrice(rec.min_price),
+    max_price: parsePositiveMarketPrice(rec.max_price),
+    modal_price: parsePositiveMarketPrice(rec.modal_price)
+  };
+}
+
 function parseStrictCsvPrice(rawCell, { allowBlank = true } = {}) {
   const cleaned = String(rawCell ?? '').replace(/,/g, '').trim();
   if (!cleaned) {
@@ -390,9 +413,9 @@ export function normalizeMarketRecord({
     state: (state || '').trim(),
     district: (district || '').trim(),
     market: (market || '').trim(),
-    min_price: parsePrice(min_price),
-    max_price: parsePrice(max_price),
-    modal_price: parsePrice(modal_price),
+    min_price: parsePositiveMarketPrice(min_price),
+    max_price: parsePositiveMarketPrice(max_price),
+    modal_price: parsePositiveMarketPrice(modal_price),
     unit,
     reporting_date: (reporting_date || '').trim(),
     source,
@@ -1060,8 +1083,9 @@ export class StoredMandiStore {
     const mktLow = market ? market.trim().toLowerCase() : '';
 
     const matched = [];
-    for (const rec of data.records) {
-      if (!rec || !rec.modal_price) continue;
+    for (const rawRec of data.records) {
+      const rec = sanitizeStoredMarketRecordPrices(rawRec);
+      if (!rec || !rec.modal_price || rec.modal_price <= 0) continue;
       if (stateLow && !String(rec.state || '').toLowerCase().includes(stateLow)) continue;
       if (distCands.length > 0) {
         const rd = String(rec.district || '').toLowerCase();
@@ -1392,6 +1416,7 @@ export function createApp({
   const cedaPriceInFlight = new Map();
   let cedaRateLimitUntilMs = 0;
   let cedaPriceQueue = Promise.resolve();
+  let lastCedaAuthCheck = { ok: null, httpStatus: null, message: '', checkedAtMs: 0 };
 
   function scheduleCedaPriceRequest(task) {
     const run = cedaPriceQueue.then(async () => {
@@ -1604,21 +1629,23 @@ export function createApp({
     }));
   }
 
-  async function fetchCedaCommodities() {
+  async function fetchCedaCommodities({ forceRefresh = false } = {}) {
     const cacheParams = { endpoint: 'ceda_commodities' };
-    const cached = marketCache.get('ceda_meta', cacheParams, config.historicalCacheTtlSeconds);
-    if (cached) {
-      return { ...cached.payload, data_status: 'cached' };
-    }
-    const diskCached = readCedaDiskMeta('commodities');
-    if (diskCached && Array.isArray(diskCached.commodities) && diskCached.commodities.length > 0) {
-      const normalizedDisk = {
-        ...diskCached,
-        commodities: normalizeCedaCommoditiesList(diskCached.commodities)
-      };
-      if (normalizedDisk.commodities.length > 0) {
-        marketCache.set('ceda_meta', cacheParams, normalizedDisk);
-        return { ...normalizedDisk, data_status: 'cached' };
+    if (!forceRefresh) {
+      const cached = marketCache.get('ceda_meta', cacheParams, config.historicalCacheTtlSeconds);
+      if (cached) {
+        return { ...cached.payload, data_status: 'cached' };
+      }
+      const diskCached = readCedaDiskMeta('commodities');
+      if (diskCached && Array.isArray(diskCached.commodities) && diskCached.commodities.length > 0) {
+        const normalizedDisk = {
+          ...diskCached,
+          commodities: normalizeCedaCommoditiesList(diskCached.commodities)
+        };
+        if (normalizedDisk.commodities.length > 0) {
+          marketCache.set('ceda_meta', cacheParams, normalizedDisk);
+          return { ...normalizedDisk, data_status: 'cached' };
+        }
       }
     }
 
@@ -1628,8 +1655,9 @@ export function createApp({
     const cooldownErr = checkCedaRateLimitCooldown();
     if (cooldownErr) return cooldownErr;
 
-    if (cedaInFlight.has('commodities')) {
-      return cedaInFlight.get('commodities');
+    const flightKey = forceRefresh ? 'commodities:live' : 'commodities';
+    if (cedaInFlight.has(flightKey)) {
+      return cedaInFlight.get(flightKey);
     }
 
     const work = (async () => {
@@ -1648,10 +1676,9 @@ export function createApp({
 
       if (resp.status === 401 || resp.status === 403) {
         const msg = await safeParseJsonMessage(resp);
-        return cedaUnavailable(
-          `CEDA API key rejected or expired (${resp.status}${msg ? `: ${msg}` : ''}).`,
-          { httpStatus: resp.status, errorCode: `auth_failed_${resp.status}` }
-        );
+        const errMsg = `CEDA API key rejected or expired (${resp.status}${msg ? `: ${msg}` : ''}).`;
+        lastCedaAuthCheck = { ok: false, httpStatus: resp.status, message: errMsg, checkedAtMs: Date.now() };
+        return cedaUnavailable(errMsg, { httpStatus: resp.status, errorCode: `auth_failed_${resp.status}` });
       }
       if (resp.status === 429) {
         noteCedaRateLimitResponse(resp);
@@ -1684,6 +1711,7 @@ export function createApp({
         );
       }
       const items = normalizeCedaCommoditiesList(rawItems);
+      lastCedaAuthCheck = { ok: true, httpStatus: resp.status, message: 'Authenticated', checkedAtMs: Date.now() };
 
       const result = {
         ok: true,
@@ -1698,29 +1726,31 @@ export function createApp({
       return result;
     })();
 
-    cedaInFlight.set('commodities', work);
+    cedaInFlight.set(flightKey, work);
     try {
       return await work;
     } finally {
-      cedaInFlight.delete('commodities');
+      cedaInFlight.delete(flightKey);
     }
   }
 
-  async function fetchCedaGeographies() {
+  async function fetchCedaGeographies({ forceRefresh = false } = {}) {
     const cacheParams = { endpoint: 'ceda_geographies' };
-    const cached = marketCache.get('ceda_meta', cacheParams, config.historicalCacheTtlSeconds);
-    if (cached) {
-      return { ...cached.payload, data_status: 'cached' };
-    }
-    const diskCached = readCedaDiskMeta('geographies');
-    if (diskCached && Array.isArray(diskCached.geographies) && diskCached.geographies.length > 0) {
-      const normalizedDisk = {
-        ...diskCached,
-        geographies: normalizeCedaGeographiesList(diskCached.geographies)
-      };
-      if (normalizedDisk.geographies.length > 0) {
-        marketCache.set('ceda_meta', cacheParams, normalizedDisk);
-        return { ...normalizedDisk, data_status: 'cached' };
+    if (!forceRefresh) {
+      const cached = marketCache.get('ceda_meta', cacheParams, config.historicalCacheTtlSeconds);
+      if (cached) {
+        return { ...cached.payload, data_status: 'cached' };
+      }
+      const diskCached = readCedaDiskMeta('geographies');
+      if (diskCached && Array.isArray(diskCached.geographies) && diskCached.geographies.length > 0) {
+        const normalizedDisk = {
+          ...diskCached,
+          geographies: normalizeCedaGeographiesList(diskCached.geographies)
+        };
+        if (normalizedDisk.geographies.length > 0) {
+          marketCache.set('ceda_meta', cacheParams, normalizedDisk);
+          return { ...normalizedDisk, data_status: 'cached' };
+        }
       }
     }
 
@@ -1730,8 +1760,9 @@ export function createApp({
     const cooldownErr = checkCedaRateLimitCooldown();
     if (cooldownErr) return cooldownErr;
 
-    if (cedaInFlight.has('geographies')) {
-      return cedaInFlight.get('geographies');
+    const flightKey = forceRefresh ? 'geographies:live' : 'geographies';
+    if (cedaInFlight.has(flightKey)) {
+      return cedaInFlight.get(flightKey);
     }
 
     const work = (async () => {
@@ -1748,6 +1779,12 @@ export function createApp({
         return cedaUnavailable('CEDA geographies endpoint unreachable.', { errorCode: 'network_unreachable' });
       }
 
+      if (resp.status === 401 || resp.status === 403) {
+        const msg = await safeParseJsonMessage(resp);
+        const errMsg = `CEDA API key rejected or expired (${resp.status}${msg ? `: ${msg}` : ''}).`;
+        lastCedaAuthCheck = { ok: false, httpStatus: resp.status, message: errMsg, checkedAtMs: Date.now() };
+        return cedaUnavailable(errMsg, { httpStatus: resp.status, errorCode: `auth_failed_${resp.status}` });
+      }
       if (resp.status === 429) {
         noteCedaRateLimitResponse(resp);
         const msg = await safeParseJsonMessage(resp);
@@ -1977,6 +2014,7 @@ export function createApp({
     commodityLabel,
     stateLabel,
     districtLabel,
+    marketLabel = '',
     fromDate,
     toDate,
     mode
@@ -1984,68 +2022,104 @@ export function createApp({
     const cooldownErr = checkCedaRateLimitCooldown();
     if (cooldownErr) return cooldownErr;
 
-    const bodyPayload = {
+    const basePayload = {
       commodity_id: Number(matchedCommodity.id ?? matchedCommodity.commodity_id),
-      state_id: Number(geo.stateId),
       from_date: fromDate,
       to_date: toDate
     };
-    if (districtIds && districtIds.length > 0) bodyPayload.district_id = districtIds;
-    if (marketIdsFilter && marketIdsFilter.length > 0) bodyPayload.market_id = marketIdsFilter;
+    if (geo && Number(geo.stateId) > 0) basePayload.state_id = Number(geo.stateId);
+    if (districtIds && districtIds.length > 0) basePayload.district_id = districtIds;
+    if (marketIdsFilter && marketIdsFilter.length > 0) basePayload.market_id = marketIdsFilter;
 
-    let resp;
-    try {
-      resp = await scheduleCedaPriceRequest(() =>
-        fetchImpl(`${config.cedaBaseUrl}/agmarknet/prices`, {
-          method: 'POST',
-          headers: cedaHeaders(),
-          body: JSON.stringify(bodyPayload),
-          signal: AbortSignal.timeout(config.requestTimeoutMs)
-        })
-      );
-    } catch (err) {
-      if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-        return cedaUnavailable('CEDA prices request timed out.', { errorCode: 'timeout' });
+    const fetchPage = async (pageNum = null) => {
+      const bodyPayload = pageNum && pageNum > 1 ? { ...basePayload, page: pageNum } : basePayload;
+      let resp;
+      try {
+        resp = await scheduleCedaPriceRequest(() =>
+          fetchImpl(`${config.cedaBaseUrl}/agmarknet/prices`, {
+            method: 'POST',
+            headers: cedaHeaders(),
+            body: JSON.stringify(bodyPayload),
+            signal: AbortSignal.timeout(config.requestTimeoutMs)
+          })
+        );
+      } catch (err) {
+        if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+          return { error: cedaUnavailable('CEDA prices request timed out.', { errorCode: 'timeout' }) };
+        }
+        return { error: cedaUnavailable('CEDA price endpoint unreachable.', { errorCode: 'network_unreachable' }) };
       }
-      return cedaUnavailable('CEDA price endpoint unreachable.', { errorCode: 'network_unreachable' });
-    }
 
-    if (resp.status === 429) {
-      noteCedaRateLimitResponse(resp);
-      const msg = await safeParseJsonMessage(resp);
-      return cedaUnavailable(
-        `CEDA API rate limit exceeded (429${msg ? `: ${msg}` : ''}).`,
-        { httpStatus: 429, errorCode: 'rate_limited_429' }
-      );
-    }
-    if (resp.status >= 400) {
-      const msg = await safeParseJsonMessage(resp);
-      return cedaUnavailable(
-        `CEDA prices returned HTTP ${resp.status}${msg ? `: ${msg}` : ''}.`,
-        { httpStatus: resp.status, errorCode: `http_${resp.status}` }
-      );
-    }
+      if (resp.status === 401 || resp.status === 403) {
+        const msg = await safeParseJsonMessage(resp);
+        const errMsg = `CEDA prices rejected or expired (${resp.status}${msg ? `: ${msg}` : ''}).`;
+        lastCedaAuthCheck = { ok: false, httpStatus: resp.status, message: errMsg, checkedAtMs: Date.now() };
+        return { error: cedaUnavailable(errMsg, { httpStatus: resp.status, errorCode: `auth_failed_${resp.status}` }) };
+      }
+      if (resp.status === 429) {
+        noteCedaRateLimitResponse(resp);
+        const msg = await safeParseJsonMessage(resp);
+        return {
+          error: cedaUnavailable(
+            `CEDA API rate limit exceeded (429${msg ? `: ${msg}` : ''}).`,
+            { httpStatus: 429, errorCode: 'rate_limited_429' }
+          )
+        };
+      }
+      if (resp.status >= 400) {
+        const msg = await safeParseJsonMessage(resp);
+        return {
+          error: cedaUnavailable(
+            `CEDA prices returned HTTP ${resp.status}${msg ? `: ${msg}` : ''}.`,
+            { httpStatus: resp.status, errorCode: `http_${resp.status}` }
+          )
+        };
+      }
 
-    let rawJson;
-    try {
-      rawJson = await resp.json();
-    } catch {
-      return cedaUnavailable('CEDA returned invalid JSON.', { errorCode: 'invalid_json' });
-    }
+      let rawJson;
+      try {
+        rawJson = await resp.json();
+      } catch {
+        return { error: cedaUnavailable('CEDA returned invalid JSON.', { errorCode: 'invalid_json' }) };
+      }
 
-    const rawRows = extractCedaList(rawJson, 'data');
-    if (!rawRows) {
-      return cedaUnavailable(
-        `Unexpected CEDA prices structure (${describeJsonShape(rawJson)}).`,
-        { errorCode: 'unexpected_shape' }
-      );
+      const rawRows = extractCedaList(rawJson, 'data');
+      if (!rawRows) {
+        return {
+          error: cedaUnavailable(
+            `Unexpected CEDA prices structure (${describeJsonShape(rawJson)}).`,
+            { errorCode: 'unexpected_shape' }
+          )
+        };
+      }
+      lastCedaAuthCheck = { ok: true, httpStatus: resp.status, message: 'Authenticated', checkedAtMs: Date.now() };
+      return { rawJson, rawRows };
+    };
+
+    const firstPage = await fetchPage(null);
+    if (firstPage.error) return firstPage.error;
+
+    const rawRows = [...firstPage.rawRows];
+    const paginationSource = firstPage.rawJson?.output || firstPage.rawJson?.pagination || firstPage.rawJson;
+    const totalPages = Number(paginationSource?.total_pages ?? paginationSource?.totalPages ?? 1);
+    const hasNextFlag = Boolean(paginationSource?.next_page ?? paginationSource?.next);
+    if ((Number.isFinite(totalPages) && totalPages > 1) || hasNextFlag) {
+      const capPages = Number.isFinite(totalPages) && totalPages > 1 ? Math.min(totalPages, 5) : 5;
+      for (let p = 2; p <= capPages; p += 1) {
+        const nextRes = await fetchPage(p);
+        if (nextRes.error || !Array.isArray(nextRes.rawRows) || nextRes.rawRows.length === 0) break;
+        rawRows.push(...nextRes.rawRows);
+        const nextMeta = nextRes.rawJson?.output || nextRes.rawJson?.pagination || nextRes.rawJson;
+        if (nextMeta && nextMeta.next_page === null && nextMeta.next === null) break;
+      }
     }
 
     const retrievedAt = utcNowIso();
+    const marketFilterLow = String(marketLabel || '').trim().toLowerCase();
     const normalized = [];
     for (const row of rawRows) {
       if (!row || typeof row !== 'object') continue;
-      const rawRepDate = String(row.date || row.arrival_date || row.month || '').trim();
+      const rawRepDate = String(row.date || row.arrival_date || row.reported_date || row.month || '').trim();
       const repDate = /^\d{4}-\d{2}-\d{2}/.test(rawRepDate)
         ? rawRepDate.slice(0, 10)
         : formatIsoDate(parseFlexibleDate(rawRepDate)) || rawRepDate;
@@ -2054,6 +2128,7 @@ export function createApp({
       const mid = Number(row.market_id);
       const resolvedState =
         row.state ||
+        row.state_name ||
         row.census_state_name ||
         stateNameById.get(sid) ||
         (geo.stateId > 0 ? geo.stateName : '') ||
@@ -2061,6 +2136,7 @@ export function createApp({
         '';
       const resolvedDistrict =
         row.district ||
+        row.district_name ||
         row.census_district_name ||
         districtNameById.get(did) ||
         (geo.districtObj && geo.districtObj.district_name) ||
@@ -2072,27 +2148,32 @@ export function createApp({
         marketNameById.get(mid) ||
         (mid ? `APMC #${mid}` : resolvedDistrict ? `${resolvedDistrict} Aggregated` : 'State Aggregated');
 
+      if (marketFilterLow && !marketIdsFilter && !String(resolvedMarket).toLowerCase().includes(marketFilterLow)) {
+        continue;
+      }
+
       const freshness =
         mode === 'daily_recent' ? classifyDailyFreshness(repDate) : { status: 'historical', isDelayed: true };
 
-      normalized.push(
-        normalizeMarketRecord({
-          commodity: String(row.commodity || row.commodity_name || matchedCommodity.name || matchedCommodity.commodity_name || commodityLabel),
-          variety: row.variety || null,
-          state: String(resolvedState),
-          district: String(resolvedDistrict),
-          market: String(resolvedMarket),
-          min_price: row.min_price,
-          max_price: row.max_price,
-          modal_price: row.modal_price,
-          unit: 'INR/quintal',
-          reporting_date: repDate,
-          source: CEDA_SOURCE,
-          retrieved_at: retrievedAt,
-          data_status: freshness.status,
-          is_delayed: freshness.isDelayed
-        })
-      );
+      const rec = normalizeMarketRecord({
+        commodity: String(row.commodity || row.commodity_name || matchedCommodity.name || matchedCommodity.commodity_name || commodityLabel),
+        variety: row.variety || row.grade || null,
+        state: String(resolvedState),
+        district: String(resolvedDistrict),
+        market: String(resolvedMarket),
+        min_price: row.min_price,
+        max_price: row.max_price,
+        modal_price: row.modal_price,
+        unit: 'INR/quintal',
+        reporting_date: repDate,
+        source: CEDA_SOURCE,
+        retrieved_at: retrievedAt,
+        data_status: freshness.status,
+        is_delayed: freshness.isDelayed
+      });
+      if (rec.modal_price !== null && rec.modal_price > 0) {
+        normalized.push(rec);
+      }
     }
 
     const sorted = sortMarketRecords(normalized);
@@ -2164,7 +2245,9 @@ export function createApp({
         ...cached.payload,
         data_status: 'cached',
         cached_at: cached.cached_at,
-        records: (cached.payload.records || []).slice(0, limit).map((r) => ({ ...r, data_status: 'cached' }))
+        records: (cached.payload.records || [])
+          .slice(0, limit)
+          .map((r) => ({ ...sanitizeStoredMarketRecordPrices(r), data_status: 'cached' }))
       };
     }
     if (cacheOnly) {
@@ -2195,14 +2278,7 @@ export function createApp({
         districtNameById.set(Number(d.district_id), d.district_name);
       }
 
-      let districtIds = geo.districtObj ? [Number(geo.districtObj.district_id)] : undefined;
-      if (!districtIds && mode === 'daily_recent' && geo.allDistricts.length > 0) {
-        const nearbyTargets = ['Mandya', 'Mysuru', 'Mysore', 'Hassan', 'Tumakuru', 'Tumkur', 'Bangalore Rural', 'Bengaluru Rural'];
-        const picked = geo.allDistricts
-          .filter((d) => nearbyTargets.some((t) => String(d.district_name || '').toLowerCase() === t.toLowerCase()))
-          .map((d) => Number(d.district_id));
-        if (picked.length > 0) districtIds = picked;
-      }
+      const districtIds = geo.districtObj ? [Number(geo.districtObj.district_id)] : undefined;
 
       const marketNameById = new Map();
       let marketIdsFilter;
@@ -2236,6 +2312,7 @@ export function createApp({
         commodityLabel: commodity,
         stateLabel: state,
         districtLabel: district,
+        marketLabel: market,
         fromDate: effectiveFrom,
         toDate: effectiveTo,
         mode
@@ -2259,6 +2336,7 @@ export function createApp({
           commodityLabel: commodity,
           stateLabel: state,
           districtLabel: '',
+          marketLabel: '',
           fromDate: effectiveFrom,
           toDate: effectiveTo,
           mode: 'daily_recent'
@@ -2280,7 +2358,9 @@ export function createApp({
               data_status: 'cached',
               cached_at: stale.cached_at,
               warning: `${result.message} Showing previously cached CEDA prices.`,
-              records: stale.payload.records.slice(0, limit).map((r) => ({ ...r, data_status: 'cached' }))
+              records: stale.payload.records
+                .slice(0, limit)
+                .map((r) => ({ ...sanitizeStoredMarketRecordPrices(r), data_status: 'cached' }))
             };
           }
         }
@@ -2760,21 +2840,7 @@ export function createApp({
       return [];
     };
 
-    // 3. When not explicitly forcing refresh, prefer verified stored records before external optional fallback
-    if (!forceRefresh) {
-      const storedRecords = findBestStoredRecords();
-      if (storedRecords.length > 0) {
-        diagnostics.stored_official_records = `matched_${storedRecords.length}`;
-        return buildStoredFallbackResponse({
-          records: storedRecords,
-          fallbackReason: lastReason || 'Automated official feed unavailable.',
-          diagnostics,
-          mode: 'daily'
-        });
-      }
-    }
-
-    // 4. CEDA Agri Market Data API fallback when data.gov.in is unavailable
+    // 3. CEDA Agri Market Data API fallback when data.gov.in is unavailable (tried BEFORE old stored fallback)
     let cedaFailureMessage = '';
     if (config.cedaApiKey && commodity) {
       const cedaRecent = await fetchOptionalCedaPrices({
@@ -2799,7 +2865,7 @@ export function createApp({
       diagnostics.ceda_optional = 'requires_commodity';
     }
 
-    // 5. Fallback to verified stored records after CEDA fails (preserves previously retrieved prices on refresh)
+    // 4. Fallback to verified stored records after live providers fail or return empty
     const storedAfterCeda = findBestStoredRecords();
     if (storedAfterCeda.length > 0) {
       diagnostics.stored_official_records = `matched_${storedAfterCeda.length}`;
@@ -4499,7 +4565,7 @@ export function createApp({
     if (errDateTo) return res.status(400).json({ ok: false, data_status: 'unavailable', message: errDateTo });
     const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
 
-    // 1. Check verified stored records (from official AGMARKNET CSV uploads or saved official fetches)
+    // 1. Prefer user-uploaded official CSV history when not explicitly forcing refresh
     const storedHistory = storedStore.query({
       commodity,
       state,
@@ -4509,18 +4575,19 @@ export function createApp({
       dateTo,
       limit: 5000
     });
-    if (storedHistory.length > 0 && !forceRefresh) {
+    const hasUploadedHistory = storedHistory.some((r) => r.is_uploaded);
+    if (hasUploadedHistory && !forceRefresh) {
       return res.status(200).json(
         buildStoredFallbackResponse({
           records: storedHistory,
-          fallbackReason: 'Using verified stored official AGMARKNET records.',
+          fallbackReason: 'Using verified uploaded official AGMARKNET records.',
           diagnostics: { stored_official_records: `matched_${storedHistory.length}` },
           mode: 'history'
         })
       );
     }
 
-    // 2. CEDA Agri Market Data API history
+    // 2. CEDA Agri Market Data API history (uses 7-day cache unless ?refresh=1)
     let cedaFailureMessage = '';
     if (config.cedaApiKey) {
       const cedaRes = await fetchOptionalCedaPrices({
@@ -4580,11 +4647,18 @@ export function createApp({
       });
     }
 
-    const commRes = await fetchCedaCommodities();
+    const forceLiveCheck =
+      req.query.refresh === '1' ||
+      req.query.refresh === 'true' ||
+      lastCedaAuthCheck.checkedAtMs === 0 ||
+      lastCedaAuthCheck.ok === false;
+
+    const commRes = await fetchCedaCommodities({ forceRefresh: forceLiveCheck });
     if (!commRes.ok) {
       return res.status(commRes.http_status === 401 || commRes.http_status === 403 ? 502 : 503).json({
         ok: false,
         configured: true,
+        authenticated: false,
         data_status: 'unavailable',
         error_code: commRes.error_code || 'ceda_unavailable',
         upstream_status: commRes.http_status || null,
@@ -4593,11 +4667,12 @@ export function createApp({
         message: commRes.message
       });
     }
-    const geoRes = await fetchCedaGeographies();
+    const geoRes = await fetchCedaGeographies({ forceRefresh: req.query.refresh === '1' || req.query.refresh === 'true' });
     if (!geoRes.ok) {
       return res.status(geoRes.http_status === 401 || geoRes.http_status === 403 ? 502 : 503).json({
         ok: false,
         configured: true,
+        authenticated: geoRes.http_status === 401 || geoRes.http_status === 403 ? false : true,
         data_status: 'unavailable',
         error_code: geoRes.error_code || 'ceda_unavailable',
         upstream_status: geoRes.http_status || null,
@@ -4610,6 +4685,7 @@ export function createApp({
     return res.json({
       ok: true,
       configured: true,
+      authenticated: lastCedaAuthCheck.ok !== false,
       data_status: 'verified',
       source: CEDA_SOURCE,
       source_url: CEDA_PORTAL_URL,

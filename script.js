@@ -805,6 +805,8 @@ const appState = {
     dailyStatus: 'unavailable',
     historyStatus: 'unavailable',
     reportingDate: '',
+    source: '',
+    sourceUrl: '',
     lastCheckedAt: '',
     isDelayed: false,
     staticUnavailable: false,
@@ -6394,9 +6396,13 @@ function renderMandiDashboard() {
       );
       banner.hidden = false;
     } else if (mb.records.length > 0 && (mb.isDelayed || mb.dailyStatus === 'delayed' || mb.dailyStatus === 'stored')) {
-      banner.textContent = formatTemplate(t.mandi_delayed_banner, {
+      const delayedFallbackText = formatTemplate(t.mandi_delayed_banner, {
         date: mb.reportingDate || mb.records[0].reporting_date || '—'
       });
+      banner.textContent =
+        appState.lang === 'en' && mb.message && !/temporarily unavailable/i.test(mb.message)
+          ? mb.message
+          : delayedFallbackText;
       banner.hidden = false;
     } else if (mb.records.length > 0 && mb.dailyStatus === 'cached') {
       banner.textContent = formatTemplate(t.market_cached_notice, {
@@ -6846,11 +6852,17 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
     appState.mandiBoard.isReferenceDataset = false;
     appState.mandiBoard.reportingDate =
       dailyRes.body.reporting_date || dailyRes.body.records[0]?.reporting_date || '';
-    appState.mandiBoard.message = sanitizeMarketNoticeText(
-      dailyRes.body.fallback_reason || dailyRes.body.warning || dailyRes.body.message || '',
-      getLangPack(),
-      { shortReason: false }
-    );
+    appState.mandiBoard.source =
+      dailyRes.body.source || dailyRes.body.records[0]?.source || 'Agmarknet (data.gov.in) & CEDA Ashoka Agricultural Markets';
+    appState.mandiBoard.sourceUrl =
+      dailyRes.body.source_url ||
+      (String(appState.mandiBoard.source).toLowerCase().includes('ceda')
+        ? 'https://api.ceda.ashoka.edu.in/'
+        : 'https://data.gov.in/');
+    const rawDailyNotice = dailyRes.body.fallback_reason || dailyRes.body.warning || dailyRes.body.message || '';
+    appState.mandiBoard.message = rawDailyNotice
+      ? sanitizeMarketNoticeText(rawDailyNotice, getLangPack(), { shortReason: false })
+      : '';
 
     const mbStatus = appState.mandiBoard.dailyStatus;
     sourceRegistry.market = {
@@ -6870,11 +6882,15 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
           : mbStatus === 'cached'
           ? 'source_chip_cached'
           : 'source_chip_delayed',
-      sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka Agricultural Markets',
-      sourceUrl: 'https://data.gov.in/',
+      sourceName: appState.mandiBoard.source,
+      sourceUrl: appState.mandiBoard.sourceUrl,
       reportingDate: appState.mandiBoard.reportingDate || '',
       retrievedAt: appState.mandiBoard.lastCheckedAt || '',
-      licence: 'Government Open Data License - India (GODL) & CEDA Terms'
+      licence:
+        dailyRes.body.licence ||
+        (String(appState.mandiBoard.source).toLowerCase().includes('ceda')
+          ? 'CEDA Ashoka University Terms (Agmarknet non-commercial use)'
+          : 'Government Open Data License - India (GODL)')
     };
 
     saveMandiBoardCache({
@@ -6888,6 +6904,17 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
     if (dailyRes.body.is_stored_fallback) {
       scheduleMandiAutoRetry(dailyRes.body.fallback_reason || dailyRes.body.message);
     }
+  } else if (dailyRes.ok && dailyRes.body && dailyRes.body.ok && Array.isArray(dailyRes.body.records) && dailyRes.body.records.length === 0 && selectedDate) {
+    mandiAutoRetryCount = 0;
+    appState.mandiBoard.records = [];
+    appState.mandiBoard.dailyStatus = 'empty';
+    appState.mandiBoard.isDelayed = false;
+    appState.mandiBoard.isPrevRetrieved = false;
+    appState.mandiBoard.isReferenceDataset = false;
+    appState.mandiBoard.reportingDate = '';
+    appState.mandiBoard.source = dailyRes.body.source || 'CEDA Ashoka Agri Market Data API (Agmarknet)';
+    appState.mandiBoard.sourceUrl = dailyRes.body.source_url || 'https://api.ceda.ashoka.edu.in/';
+    appState.mandiBoard.message = dailyRes.body.message || '';
   } else {
     const rawErr =
       (dailyRes.body && (dailyRes.body.message || dailyRes.body.warning)) ||

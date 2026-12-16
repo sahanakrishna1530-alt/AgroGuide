@@ -2656,3 +2656,188 @@ test('Offline knowledge base answers "How to grow ragi?" in EN/KN/HI and Gemini 
     assert.ok(seenModels.includes('interactions:gemini-2.5-flash'));
   }, tmpDir);
 });
+
+test('CEDA takes priority over older stored records when data.gov.in returns 403, sanitizes zero prices, supports All Districts + pagination, and /api/markets/ceda/status checks live auth', async () => {
+  const { tmpDir, config } = makeTempStoreConfig({
+    dataGovInApiKey: 'blocked_dgov_key',
+    cedaApiKey: '  "Bearer ceda_fresh_key_999"  '
+  });
+
+  // Seed an older stored record with 0 min/max price to confirm CEDA runs BEFORE stored fallback
+  fs.writeFileSync(
+    config.storedPricesPath,
+    JSON.stringify({
+      updated_at: '2025-09-09T10:00:00Z',
+      uploads: [],
+      records: [
+        {
+          commodity: 'Ragi (Finger Millet)',
+          variety: null,
+          state: 'Karnataka',
+          district: 'Mandya',
+          market: 'Old Stored APMC',
+          min_price: 0,
+          max_price: 0,
+          modal_price: 2900,
+          unit: 'INR/quintal',
+          reporting_date: '2025-09-09',
+          source: 'CEDA Ashoka Agri Market Data API (Agmarknet) (Stored)',
+          retrieved_at: '2025-09-09T10:00:00Z',
+          is_uploaded: false
+        }
+      ]
+    }),
+    'utf-8'
+  );
+
+  // Seed stale disk meta cache so /api/markets/ceda/status still probes live auth
+  fs.writeFileSync(
+    path.join(tmpDir, '.ceda_meta_cache.json'),
+    JSON.stringify({
+      commodities: {
+        savedAtMs: Date.now(),
+        payload: { ok: true, commodities: [{ id: 30, name: 'Ragi (Finger Millet)' }] }
+      },
+      geographies: {
+        savedAtMs: Date.now(),
+        payload: {
+          ok: true,
+          geographies: [
+            {
+              state_id: 29,
+              state_name: 'Karnataka',
+              districts: [
+                { district_id: 573, district_name: 'Mandya' },
+                { district_id: 558, district_name: 'Dharwad' }
+              ]
+            }
+          ]
+        }
+      }
+    }),
+    'utf-8'
+  );
+
+  let authReject = false;
+  const seenCedaPayloads = [];
+  const mockFetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.includes('api.data.gov.in')) {
+      return jsonResponse({ status: 'error', message: 'Key not authorised' }, 403);
+    }
+    assert.equal(init.headers.Authorization, 'Bearer ceda_fresh_key_999');
+    if (authReject) {
+      return jsonResponse({ status: 'failure', message: 'Api key expired', isAuthenticated: false }, 401);
+    }
+    if (u.endsWith('/agmarknet/commodities')) {
+      return jsonResponse({ commodities: [{ id: 30, name: 'Ragi (Finger Millet)' }] });
+    }
+    if (u.endsWith('/agmarknet/geographies')) {
+      return jsonResponse({
+        geographies: [
+          {
+            state_id: 29,
+            state_name: 'Karnataka',
+            districts: [
+              { district_id: 573, district_name: 'Mandya' },
+              { district_id: 558, district_name: 'Dharwad' }
+            ]
+          }
+        ]
+      });
+    }
+    if (u.endsWith('/agmarknet/prices')) {
+      const body = JSON.parse(init.body || '{}');
+      seenCedaPayloads.push(body);
+      if (!body.page || body.page === 1) {
+        return jsonResponse({
+          output: {
+            total_pages: 2,
+            data: [
+              {
+                commodity_id: 30,
+                census_state_id: 29,
+                census_district_id: 558,
+                market_id: 0,
+                market_name: 'Hubballi APMC',
+                variety: 'Local',
+                date: '2026-12-15',
+                min_price: 0,
+                max_price: 3650,
+                modal_price: 3420
+              },
+              {
+                commodity_id: 30,
+                census_state_id: 29,
+                census_district_id: 573,
+                market_name: 'Invalid Zero Row',
+                date: '2026-12-15',
+                min_price: 0,
+                max_price: 0,
+                modal_price: 0
+              }
+            ]
+          }
+        });
+      }
+      return jsonResponse({
+        output: {
+          total_pages: 2,
+          data: [
+            {
+              commodity_id: 30,
+              census_state_id: 29,
+              census_district_id: 573,
+              market_name: 'Maddur APMC',
+              variety: 'GPU-28',
+              date: '2026-12-16',
+              min_price: 3250,
+              max_price: 3700,
+              modal_price: 3500
+            }
+          ]
+        }
+      });
+    }
+    throw new Error(`Unexpected URL ${u}`);
+  };
+
+  const { app } = createApp({ config, fetchImpl: mockFetch });
+
+  await withServer(app, async (base) => {
+    // 1. All Districts query should NOT restrict district_id, should run BEFORE stored fallback, paginate, and strip 0s
+    const resp = await fetch(`${base}/api/markets/prices?state=Karnataka&commodity=Ragi`);
+    assert.equal(resp.status, 200);
+    const bodyText = await resp.text();
+    assert.equal(bodyText.includes('ceda_fresh_key_999'), false, 'CEDA_API_KEY must never appear in responses');
+    const data = JSON.parse(bodyText);
+    assert.equal(data.ok, true);
+    assert.equal(data.data_status, 'live');
+    assert.equal(data.source, 'CEDA Ashoka Agri Market Data API (Agmarknet)');
+    assert.equal(data.is_stored_fallback, undefined);
+    assert.equal(seenCedaPayloads[0].district_id, undefined, 'All Districts must query statewide without hardcoded subset');
+    assert.equal(seenCedaPayloads.length, 2, 'Should fetch page 1 and page 2 when total_pages=2');
+    assert.equal(data.count, 2, 'Invalid modal_price=0 row must be excluded');
+    assert.equal(data.records[0].market, 'Maddur APMC');
+    assert.equal(data.records[0].variety, 'GPU-28');
+    assert.equal(data.records[1].market, 'Hubballi APMC');
+    assert.equal(data.records[1].min_price, null, 'min_price=0 must normalize to null, never 0');
+    assert.equal(data.records[1].max_price, 3650);
+
+    // 2. /api/markets/ceda/status verifies live auth on first probe and catches 401 when refreshed
+    const stOk = await fetch(`${base}/api/markets/ceda/status`);
+    assert.equal(stOk.status, 200);
+    const stOkJson = await stOk.json();
+    assert.equal(stOkJson.ok, true);
+    assert.equal(stOkJson.authenticated, true);
+
+    authReject = true;
+    const stFail = await fetch(`${base}/api/markets/ceda/status?refresh=1`);
+    assert.equal(stFail.status, 502);
+    const stFailJson = await stFail.json();
+    assert.equal(stFailJson.ok, false);
+    assert.equal(stFailJson.authenticated, false);
+    assert.match(stFailJson.message, /401|expired|rejected/i);
+  }, tmpDir);
+});
+
