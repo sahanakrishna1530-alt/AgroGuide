@@ -5,8 +5,12 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_KB_PATH = path.join(__dirname, 'data', 'farming_knowledge.json');
+const DEFAULT_CROPS_PATH = path.join(__dirname, 'data', 'crops.json');
+const DEFAULT_CALENDAR_PATH = path.join(__dirname, 'data', 'calendar.json');
+const DEFAULT_IRRIGATION_PATH = path.join(__dirname, 'data', 'irrigation.json');
 
 let cachedKnowledgeBase = null;
+let cachedCropDatasets = null;
 
 export function loadFarmingKnowledge(kbPath = DEFAULT_KB_PATH) {
   if (cachedKnowledgeBase && kbPath === DEFAULT_KB_PATH) {
@@ -18,6 +22,158 @@ export function loadFarmingKnowledge(kbPath = DEFAULT_KB_PATH) {
     cachedKnowledgeBase = parsed;
   }
   return parsed;
+}
+
+function loadCropDatasets() {
+  if (cachedCropDatasets) return cachedCropDatasets;
+  const safeReadJson = (filePath) => {
+    try {
+      return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    } catch {
+      return null;
+    }
+  };
+  cachedCropDatasets = {
+    cropsData: safeReadJson(DEFAULT_CROPS_PATH),
+    calendarData: safeReadJson(DEFAULT_CALENDAR_PATH),
+    irrigationData: safeReadJson(DEFAULT_IRRIGATION_PATH)
+  };
+  return cachedCropDatasets;
+}
+
+const CROP_ALIASES = {
+  rice: ['rice', 'paddy', 'dhan', 'bhatta', 'ಭತ್ತ', 'ಬತ್ತ', 'ಅಕ್ಕಿ', 'धान', 'चावल'],
+  wheat: ['wheat', 'gehu', 'godhi', 'ಗೋಧಿ', 'गेहूं', 'गेहूँ'],
+  maize: ['maize', 'corn', 'makka', 'mekkejola', 'ಮೆಕ್ಕೆಜೋಳ', 'ಜೋಳ', 'मक्का', 'भुट्टा'],
+  cotton: ['cotton', 'kapas', 'hatti', 'ಹತ್ತಿ', 'कपास'],
+  sugarcane: ['sugarcane', 'cane', 'ganna', 'kabbu', 'ಕಬ್ಬು', 'गन्ना', 'ईख'],
+  groundnut: ['groundnut', 'peanut', 'mungfali', 'moongphali', 'shenga', 'ಶೇಂಗಾ', 'ನೆಲಗಡಲೆ', 'ಕಡಲೆಕಾಯಿ', 'मूंगफली', 'मूँगफली'],
+  ragi: ['ragi', 'finger millet', 'nachni', 'mandua', 'madua', 'ರಾಗಿ', 'रागी', 'मडुआ', 'नाचनी'],
+  chickpea: ['chickpea', 'bengal gram', 'chana', 'kadale', 'ಕಡಲೆ', 'ಕಡಲೆಕಾಳು', 'चना'],
+  soybean: ['soybean', 'soya bean', 'soya', 'ಸೋಯಾಬೀನ್', 'ಸೋಯಾ', 'सोयाबीन'],
+  watermelon: ['watermelon', 'tarbuj', 'tarbooz', 'kallangadi', 'ಕಲ್ಲಂಗಡಿ', 'ತರಬೂಜ', 'तरबूज']
+};
+
+const SOIL_LABELS = {
+  en: { alluvial: 'Alluvial', black: 'Black', red: 'Red', laterite: 'Laterite', sandy: 'Sandy', clay_loam: 'Clay loam' },
+  kn: { alluvial: 'ಮೆಕ್ಕಲು ಮಣ್ಣು', black: 'ಕಪ್ಪು ಮಣ್ಣು', red: 'ಕೆಂಪು ಮಣ್ಣು', laterite: 'ಲ್ಯಾಟರೈಟ್ ಮಣ್ಣು', sandy: 'ಮರಳು ಮಣ್ಣು', clay_loam: 'ಜೇಡಿ ಗೋಡು ಮಣ್ಣು' },
+  hi: { alluvial: 'जलोढ़ मिट्टी', black: 'काली मिट्टी', red: 'लाल मिट्टी', laterite: 'लैटेराइट मिट्टी', sandy: 'रेतीली मिट्टी', clay_loam: 'चिकनी दोमट मिट्टी' }
+};
+
+const SEASON_LABELS = {
+  en: { kharif: 'Kharif (Jun–Oct)', rabi: 'Rabi (Nov–Mar)', zaid: 'Zaid / Summer (Mar–Jun)' },
+  kn: { kharif: 'ಮುಂಗಾರು (ಜೂನ್–ಅಕ್ಟೋ)', rabi: 'ಹಿಂಗಾರು (ನವೆಂ–ಮಾರ್ಚ್)', zaid: 'ಬೇಸಿಗೆ / ಜೈದ್ (ಮಾರ್ಚ್–ಜೂನ್)' },
+  hi: { kharif: 'खरीफ (जून–अक्टू)', rabi: 'रबी (नवं–मार्च)', zaid: 'जायद / गर्मी (मार्च–जून)' }
+};
+
+const WATER_LABELS = {
+  en: { 1: 'Low', 2: 'Medium', 3: 'High' },
+  kn: { 1: 'ಕಡಿಮೆ', 2: 'ಮಧ್ಯಮ', 3: 'ಹೆಚ್ಚು' },
+  hi: { 1: 'कम', 2: 'मध्यम', 3: 'अधिक' }
+};
+
+const CROP_GUIDE_PHRASE_RE =
+  /\b(how to grow|how do i grow|how can i grow|how to cultivate|how to plant|cultivation of|growing guide|crop guide|farming guide|grow guide)\b|ಬೆಳೆಯುವುದು ಹೇಗೆ|ಬೆಳೆಸುವುದು ಹೇಗೆ|ಬೆಳೆ ಮಾರ್ಗದರ್ಶಿ|ಬೆಳೆ ಮಾಹಿತಿ|ಕೃಷಿ ಮಾಹಿತಿ|खेती कैसे|कैसे उगाएं|कैसे उगाएँ|उगाने का तरीका|फसल मार्गदर्शन/i;
+
+function matchCropFromQuery(normalized, cleanMsg) {
+  const tokens = new Set(normalized.split(' ').filter(Boolean));
+  for (const [cropId, aliases] of Object.entries(CROP_ALIASES)) {
+    for (const alias of aliases) {
+      const aliasNorm = normalizeQueryText(alias);
+      if (!aliasNorm) continue;
+      if (/^[a-z0-9]+$/i.test(aliasNorm)) {
+        if (tokens.has(aliasNorm)) return cropId;
+      } else if (normalized.includes(aliasNorm) || cleanMsg.toLowerCase().includes(alias.toLowerCase())) {
+        return cropId;
+      }
+    }
+  }
+  return null;
+}
+
+function buildCropGuideReply(cropId, lang, context = {}) {
+  const { cropsData, calendarData, irrigationData } = loadCropDatasets();
+  const cropsList = Array.isArray(cropsData?.crops) ? cropsData.crops : [];
+  const crop = cropsList.find((c) => c.id === cropId);
+  if (!crop) return null;
+
+  const safeLang = ['en', 'kn', 'hi'].includes(lang) ? lang : 'en';
+  const cropName = (crop.names && (crop.names[safeLang] || crop.names.en)) || cropId;
+  const soils = (crop.suitableSoils || []).map((s) => SOIL_LABELS[safeLang][s] || s).join(', ');
+  const seasons = (crop.seasons || []).map((se) => SEASON_LABELS[safeLang][se] || se).join(' / ');
+  const waterStr = WATER_LABELS[safeLang][crop.waterNeed] || String(crop.waterNeed);
+  const rainStr = crop.rainfallRange ? `${crop.rainfallRange.min}–${crop.rainfallRange.max} mm` : '';
+  const mspVal = crop.mspINR && crop.mspINR.value ? `₹${crop.mspINR.value}/qtl (${crop.mspINR.year || ''})` : '';
+  const calStages = (calendarData?.crops && calendarData.crops[cropId]) || [];
+  const irrig = irrigationData?.crops && irrigationData.crops[cropId];
+
+  const lines = [];
+  if (safeLang === 'kn') {
+    lines.push(`**${cropName} ಬೆಳೆ ಮಾರ್ಗದರ್ಶಿ (AgroGuide ದತ್ತಾಂಶ)**`);
+    if (context.locationLabel) lines.push(`ನಿಮ್ಮ ಸ್ಥಳ: ${context.locationLabel}`);
+    lines.push(`- **ಸೂಕ್ತ ಮಣ್ಣು ಮತ್ತು ಹಂಗಾಮು:** ${soils} | ${seasons}`);
+    lines.push(`- **ಬೆಳೆ ಅವಧಿ ಮತ್ತು ನೀರು:** ${crop.duration} | ನೀರಿನ ಅಗತ್ಯ: ${waterStr}${rainStr ? ` (${rainStr} ಮಳೆ)` : ''}`);
+    if (crop.phRange) {
+      lines.push(`- **ಮಣ್ಣಿನ pH ಮತ್ತು ಸಲಹೆ:** ಆದರ್ಶ pH ${crop.phRange.min}–${crop.phRange.max}. ${crop.phRange.note || ''}`);
+    }
+    if (calStages.length > 0) {
+      const stageSummary = calStages.slice(0, 4).map((s) => `${s.title} (${s.startDay}–${s.endDay} ದಿನ)`).join(' → ');
+      lines.push(`- **ಪ್ರಮುಖ ಹಂತಗಳು:** ${stageSummary}`);
+    }
+    if (irrig && irrig.stages) {
+      lines.push(`- **ನೀರಾವರಿ ಸಲಹೆ:** ಮೊಳಕೆ: ${irrig.stages.germination} ಹೂವು/ಕಾಳು ಕಟ್ಟುವ ಹಂತ: ${irrig.stages.flowering}`);
+    }
+    if (mspVal) {
+      lines.push(`- **ಸರ್ಕಾರಿ MSP / FRP:** ${mspVal}`);
+    }
+    lines.push('', 'ಮುನ್ನೆಚ್ಚರಿಕೆ: ನಿಮ್ಮ ಹತ್ತಿರದ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ (RSK) ಅಥವಾ KVK ಯಲ್ಲಿ ಸ್ಥಳೀಯ ತಳಿ ಮತ್ತು ಗೊಬ್ಬರ ಪ್ರಮಾಣವನ್ನು ಖಚಿತಪಡಿಸಿ.');
+    return lines.join('\n');
+  }
+
+  if (safeLang === 'hi') {
+    lines.push(`**${cropName} खेती मार्गदर्शिका (AgroGuide डेटा)**`);
+    if (context.locationLabel) lines.push(`आपका स्थान: ${context.locationLabel}`);
+    lines.push(`- **उपयुक्त मिट्टी और मौसम:** ${soils} | ${seasons}`);
+    lines.push(`- **अवधि और पानी की आवश्यकता:** ${crop.duration} | पानी: ${waterStr}${rainStr ? ` (${rainStr} वर्षा)` : ''}`);
+    if (crop.phRange) {
+      lines.push(`- **मिट्टी का pH:** आदर्श pH ${crop.phRange.min}–${crop.phRange.max}। ${crop.phRange.note || ''}`);
+    }
+    if (calStages.length > 0) {
+      const stageSummary = calStages.slice(0, 4).map((s) => `${s.title} (दिन ${s.startDay}–${s.endDay})`).join(' → ');
+      lines.push(`- **मुख्य चरण:** ${stageSummary}`);
+    }
+    if (irrig && irrig.stages) {
+      lines.push(`- **सिंचाई देखभाल:** अंकुरण: ${irrig.stages.germination} फूल/दाना अवस्था: ${irrig.stages.flowering}`);
+    }
+    if (mspVal) {
+      lines.push(`- **सरकारी MSP / FRP:** ${mspVal}`);
+    }
+    lines.push('', 'सावधानी: स्थानीय किस्म, बीज दर और खाद की सही मात्रा के लिए नजदीकी RSK/KVK केंद्र से पुष्टि अवश्य करें।');
+    return lines.join('\n');
+  }
+
+  lines.push(`**How to Grow ${cropName} — AgroGuide Starter Guide**`);
+  if (context.locationLabel) lines.push(`Context: ${context.locationLabel}`);
+  lines.push(`- **Suitable Soils & Seasons:** ${soils} | ${seasons}`);
+  lines.push(`- **Duration & Water Need:** ${crop.duration} | Water requirement: ${waterStr}${rainStr ? ` (${rainStr} annual rainfall)` : ''}`);
+  if (crop.phRange) {
+    lines.push(`- **Preferred Soil pH:** ${crop.phRange.min}–${crop.phRange.max}${crop.phRange.note ? ` (${crop.phRange.note})` : ''}`);
+  }
+  if (calStages.length > 0) {
+    const stageSummary = calStages.map((s) => `${s.title} (Days ${s.startDay}–${s.endDay})`).join('; ');
+    lines.push(`- **Growth Stages:** ${stageSummary}`);
+  }
+  if (irrig && irrig.stages) {
+    lines.push(`- **Key Irrigation Care:** Germination: ${irrig.stages.germination} Flowering: ${irrig.stages.flowering} Maturity: ${irrig.stages.maturity}`);
+    if (Array.isArray(irrig.waterSavingPractices) && irrig.waterSavingPractices.length > 0) {
+      lines.push(`- **Water-Saving Practices:** ${irrig.waterSavingPractices.join('; ')}`);
+    }
+  }
+  if (mspVal) {
+    lines.push(`- **Verified Govt MSP / FRP:** ${mspVal}`);
+  }
+  lines.push('', 'Precaution: Confirm local recommended varieties, seed rate, and fertilizer doses with your nearest Raitha Samparka Kendra (RSK) or KVK.');
+  return lines.join('\n');
 }
 
 const LIVE_WEATHER_PATTERNS = [
@@ -221,6 +377,9 @@ export function searchFarmingKnowledge({ message, language = 'en', context = {},
   const normalized = normalizeQueryText(cleanMsg);
   const queryTokens = new Set(normalized.split(' ').filter((w) => w.length >= 2));
 
+  const matchedCropId = matchCropFromQuery(normalized, cleanMsg);
+  const hasExplicitCropGuideIntent = Boolean(matchedCropId) && CROP_GUIDE_PHRASE_RE.test(cleanMsg);
+
   let bestTopic = null;
   let bestScore = 0;
 
@@ -260,6 +419,22 @@ export function searchFarmingKnowledge({ message, language = 'en', context = {},
     if (score > bestScore) {
       bestScore = score;
       bestTopic = topic;
+    }
+  }
+
+  if (matchedCropId && (!bestTopic || bestScore < 3 || (hasExplicitCropGuideIntent && bestScore < 6))) {
+    const cropReply = buildCropGuideReply(matchedCropId, safeLang, context);
+    if (cropReply) {
+      return {
+        matched: true,
+        isSafetyRefusal: false,
+        topicId: `crop_guide_${matchedCropId}`,
+        category: 'crop_guide',
+        score: Math.max(bestScore, 5),
+        source: 'agroguide_knowledge_offline',
+        sourceLabel: kb.sourceLabel || 'AgroGuide Farming Knowledge – Offline Answer',
+        replyText: cropReply
+      };
     }
   }
 

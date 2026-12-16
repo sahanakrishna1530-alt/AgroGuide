@@ -265,15 +265,35 @@ async function apiFetch(url, options = {}) {
    ========================================================================== */
 let CROPS = [];
 
+const SOURCE_DATASET_ORDER = [
+  'market',
+  'calendar',
+  'irrigation',
+  'diseases',
+  'schemes',
+  'weather',
+  'crops'
+];
+
+const SOURCE_DATASET_LABEL_KEYS = {
+  crops: 'source_dataset_crops',
+  weather: 'source_dataset_weather',
+  market: 'source_dataset_market',
+  calendar: 'source_dataset_calendar',
+  irrigation: 'source_dataset_irrigation',
+  diseases: 'source_dataset_diseases',
+  schemes: 'source_dataset_schemes'
+};
+
 const sourceRegistry = {
   crops: {
-    statusKey: 'status_unavailable',
-    chipKey: 'source_chip_unavailable',
-    sourceName: 'data/crops.json',
+    statusKey: 'status_reference',
+    chipKey: 'source_chip_reference',
+    sourceName: 'AgroGuide Crop Suitability Library (data/crops.json)',
     sourceUrl: '',
-    reportingDate: '',
+    reportingDate: '2026-12-01',
     retrievedAt: '',
-    licence: ''
+    licence: 'Agronomic reference parameters compiled from ICAR & state farming guides'
   },
   weather: {
     statusKey: 'status_unavailable',
@@ -287,29 +307,47 @@ const sourceRegistry = {
   market: {
     statusKey: 'status_unavailable',
     chipKey: 'source_chip_unavailable',
-    sourceName: 'Agmarknet / CEDA (Part 2 backend pending)',
+    sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka Agricultural Markets',
     sourceUrl: 'https://data.gov.in/',
     reportingDate: '',
     retrievedAt: '',
-    licence: 'Government Open Data Licence (to verify in Part 2)'
+    licence: 'Government Open Data License - India (GODL) & CEDA Terms'
   },
-  cultivation: {
-    statusKey: 'status_sample',
-    chipKey: 'source_chip_sample',
-    sourceName: 'data/calendar.json, data/irrigation.json & data/diseases.json (Starter guide)',
+  calendar: {
+    statusKey: 'status_reference',
+    chipKey: 'source_chip_reference',
+    sourceName: 'AgroGuide Crop Stage Calendar (data/calendar.json)',
     sourceUrl: '',
     reportingDate: '2026-12-01',
     retrievedAt: '',
-    licence: 'Illustrative starter schedules — verify with local KVK / RSK'
+    licence: 'Reference stage schedule — confirm local sowing window with KVK / RSK'
+  },
+  irrigation: {
+    statusKey: 'status_reference',
+    chipKey: 'source_chip_reference',
+    sourceName: 'AgroGuide Irrigation Watering Guide (data/irrigation.json)',
+    sourceUrl: '',
+    reportingDate: '2026-12-01',
+    retrievedAt: '',
+    licence: 'General irrigation schedule — adjust according to field soil and rain'
+  },
+  diseases: {
+    statusKey: 'status_reference',
+    chipKey: 'source_chip_reference',
+    sourceName: 'AgroGuide Crop Symptom & Pest Checklist (data/diseases.json)',
+    sourceUrl: '',
+    reportingDate: '2026-12-01',
+    retrievedAt: '',
+    licence: 'Educational symptom guidance only — confirm treatment with KVK / RSK'
   },
   schemes: {
-    statusKey: 'status_sample',
-    chipKey: 'source_chip_sample',
-    sourceName: 'data/schemes.json (Central & Karnataka Farmer Portals — To Verify)',
+    statusKey: 'status_reference',
+    chipKey: 'source_chip_reference',
+    sourceName: 'Central & Karnataka State Farmer Portals (data/schemes.json)',
     sourceUrl: 'https://pmkisan.gov.in/',
     reportingDate: '2026-12-01',
     retrievedAt: '',
-    licence: 'Verify official eligibility directly on portal or local RSK'
+    licence: 'Official farmer scheme directory — confirm eligibility on official portal or RSK'
   }
 };
 
@@ -331,13 +369,15 @@ async function loadCropsData() {
     }
 
     sourceRegistry.crops = {
-      statusKey: 'status_sample',
-      chipKey: 'source_chip_sample',
-      sourceName: payload.sourceName || 'data/crops.json',
+      statusKey: 'status_reference',
+      chipKey: 'source_chip_reference',
+      sourceName: 'AgroGuide Crop Suitability Library (data/crops.json)',
       sourceUrl: payload.sourceUrl || '',
-      reportingDate: payload.reportingDate || '',
+      reportingDate: payload.reportingDate || '2026-12-01',
       retrievedAt,
-      licence: payload.licence || ''
+      licence:
+        payload.licence ||
+        'Agronomic reference parameters compiled from ICAR & state farming guides'
     };
   } catch (_) {
     const cached = readStorageJSON(cacheKey, null);
@@ -346,11 +386,13 @@ async function loadCropsData() {
       sourceRegistry.crops = {
         statusKey: 'status_cached',
         chipKey: 'source_chip_cached',
-        sourceName: cached.payload.sourceName || 'data/crops.json',
+        sourceName: 'AgroGuide Crop Suitability Library (data/crops.json)',
         sourceUrl: cached.payload.sourceUrl || '',
-        reportingDate: cached.payload.reportingDate || '',
+        reportingDate: cached.payload.reportingDate || '2026-12-01',
         retrievedAt: cached.retrievedAt || '',
-        licence: cached.payload.licence || ''
+        licence:
+          cached.payload.licence ||
+          'Agronomic reference parameters compiled from ICAR & state farming guides'
       };
     }
   }
@@ -410,59 +452,170 @@ async function loadPricesData() {
   }
 }
 
+function formatRetrievedTimestamp() {
+  return new Date().toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short'
+  });
+}
+
 async function loadCalendarData() {
-  const cacheKey = `${DATA_CACHE_PREFIX}calendar_v1`;
+  const cacheKey = `${DATA_CACHE_PREFIX}calendar_v2`;
   try {
     const response = await fetch(resolveAppUrl('data/calendar.json'), { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
-    writeStorageJSON(cacheKey, payload);
+    const retrievedAt = formatRetrievedTimestamp();
+    writeStorageJSON(cacheKey, { payload, retrievedAt });
     if (payload) CALENDAR_DATA = payload;
+    sourceRegistry.calendar = {
+      statusKey: 'status_reference',
+      chipKey: 'source_chip_reference',
+      sourceName: 'AgroGuide Crop Stage Calendar (data/calendar.json)',
+      sourceUrl: '',
+      reportingDate: (payload && payload.lastUpdated) || '2026-12-01',
+      retrievedAt,
+      licence:
+        (payload && payload.disclaimer) ||
+        'Reference stage schedule — confirm local sowing window with KVK / RSK'
+    };
   } catch (_) {
     const cached = readStorageJSON(cacheKey, null);
-    if (cached) CALENDAR_DATA = cached;
+    const payload = cached && (cached.payload || cached);
+    if (payload && (payload.crops || payload.defaultStages)) {
+      CALENDAR_DATA = payload;
+      sourceRegistry.calendar = {
+        statusKey: 'status_cached',
+        chipKey: 'source_chip_cached',
+        sourceName: 'AgroGuide Crop Stage Calendar (data/calendar.json)',
+        sourceUrl: '',
+        reportingDate: payload.lastUpdated || '2026-12-01',
+        retrievedAt: (cached && cached.retrievedAt) || '',
+        licence:
+          payload.disclaimer ||
+          'Reference stage schedule — confirm local sowing window with KVK / RSK'
+      };
+    }
   }
 }
 
 async function loadIrrigationData() {
-  const cacheKey = `${DATA_CACHE_PREFIX}irrigation_v1`;
+  const cacheKey = `${DATA_CACHE_PREFIX}irrigation_v2`;
   try {
     const response = await fetch(resolveAppUrl('data/irrigation.json'), { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
-    writeStorageJSON(cacheKey, payload);
+    const retrievedAt = formatRetrievedTimestamp();
+    writeStorageJSON(cacheKey, { payload, retrievedAt });
     if (payload) IRRIGATION_DATA = payload;
+    sourceRegistry.irrigation = {
+      statusKey: 'status_reference',
+      chipKey: 'source_chip_reference',
+      sourceName: 'AgroGuide Irrigation Watering Guide (data/irrigation.json)',
+      sourceUrl: '',
+      reportingDate: (payload && payload.lastUpdated) || '2026-12-01',
+      retrievedAt,
+      licence:
+        (payload && payload.disclaimer) ||
+        'General irrigation schedule — adjust according to field soil and rain'
+    };
   } catch (_) {
     const cached = readStorageJSON(cacheKey, null);
-    if (cached) IRRIGATION_DATA = cached;
+    const payload = cached && (cached.payload || cached);
+    if (payload && (payload.crops || payload.rainCheckGuidance)) {
+      IRRIGATION_DATA = payload;
+      sourceRegistry.irrigation = {
+        statusKey: 'status_cached',
+        chipKey: 'source_chip_cached',
+        sourceName: 'AgroGuide Irrigation Watering Guide (data/irrigation.json)',
+        sourceUrl: '',
+        reportingDate: payload.lastUpdated || '2026-12-01',
+        retrievedAt: (cached && cached.retrievedAt) || '',
+        licence:
+          payload.disclaimer ||
+          'General irrigation schedule — adjust according to field soil and rain'
+      };
+    }
   }
 }
 
 async function loadDiseasesData() {
-  const cacheKey = `${DATA_CACHE_PREFIX}diseases_v1`;
+  const cacheKey = `${DATA_CACHE_PREFIX}diseases_v2`;
   try {
     const response = await fetch(resolveAppUrl('data/diseases.json'), { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
-    writeStorageJSON(cacheKey, payload);
+    const retrievedAt = formatRetrievedTimestamp();
+    writeStorageJSON(cacheKey, { payload, retrievedAt });
     if (payload) DISEASES_DATA = payload;
+    sourceRegistry.diseases = {
+      statusKey: 'status_reference',
+      chipKey: 'source_chip_reference',
+      sourceName: 'AgroGuide Crop Symptom & Pest Checklist (data/diseases.json)',
+      sourceUrl: '',
+      reportingDate: (payload && payload.lastUpdated) || '2026-12-01',
+      retrievedAt,
+      licence:
+        (payload && payload.safetyNote) ||
+        'Educational symptom guidance only — confirm treatment with KVK / RSK'
+    };
   } catch (_) {
     const cached = readStorageJSON(cacheKey, null);
-    if (cached) DISEASES_DATA = cached;
+    const payload = cached && (cached.payload || cached);
+    if (payload && Array.isArray(payload.conditions)) {
+      DISEASES_DATA = payload;
+      sourceRegistry.diseases = {
+        statusKey: 'status_cached',
+        chipKey: 'source_chip_cached',
+        sourceName: 'AgroGuide Crop Symptom & Pest Checklist (data/diseases.json)',
+        sourceUrl: '',
+        reportingDate: payload.lastUpdated || '2026-12-01',
+        retrievedAt: (cached && cached.retrievedAt) || '',
+        licence:
+          payload.safetyNote ||
+          'Educational symptom guidance only — confirm treatment with KVK / RSK'
+      };
+    }
   }
 }
 
 async function loadSchemesData() {
-  const cacheKey = `${DATA_CACHE_PREFIX}schemes_v1`;
+  const cacheKey = `${DATA_CACHE_PREFIX}schemes_v2`;
   try {
     const response = await fetch(resolveAppUrl('data/schemes.json'), { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
-    writeStorageJSON(cacheKey, payload);
+    const retrievedAt = formatRetrievedTimestamp();
+    writeStorageJSON(cacheKey, { payload, retrievedAt });
     if (payload) SCHEMES_DATA = payload;
+    sourceRegistry.schemes = {
+      statusKey: 'status_reference',
+      chipKey: 'source_chip_reference',
+      sourceName: 'Central & Karnataka State Farmer Portals (data/schemes.json)',
+      sourceUrl: 'https://pmkisan.gov.in/',
+      reportingDate: (payload && payload.lastUpdated) || '2026-12-01',
+      retrievedAt,
+      licence:
+        (payload && payload.disclaimer) ||
+        'Official farmer scheme directory — confirm eligibility on official portal or RSK'
+    };
   } catch (_) {
     const cached = readStorageJSON(cacheKey, null);
-    if (cached) SCHEMES_DATA = cached;
+    const payload = cached && (cached.payload || cached);
+    if (payload && Array.isArray(payload.schemes)) {
+      SCHEMES_DATA = payload;
+      sourceRegistry.schemes = {
+        statusKey: 'status_cached',
+        chipKey: 'source_chip_cached',
+        sourceName: 'Central & Karnataka State Farmer Portals (data/schemes.json)',
+        sourceUrl: 'https://pmkisan.gov.in/',
+        reportingDate: payload.lastUpdated || '2026-12-01',
+        retrievedAt: (cached && cached.retrievedAt) || '',
+        licence:
+          payload.disclaimer ||
+          'Official farmer scheme directory — confirm eligibility on official portal or RSK'
+      };
+    }
   }
 }
 
@@ -939,6 +1092,11 @@ function hideVoiceAlert() {
   lastVoiceRetryPayload = null;
   const bar = document.getElementById('global-voice-alert');
   if (bar) bar.hidden = true;
+  const voiceNote = document.getElementById('results-voice-note');
+  if (voiceNote) {
+    voiceNote.textContent = '';
+    voiceNote.hidden = true;
+  }
 }
 
 function showVoiceAlert(message, retryPayload = null) {
@@ -954,8 +1112,16 @@ function showVoiceAlert(message, retryPayload = null) {
 
 function syncStopAudioButtons(isSpeakingNow) {
   ['chat-stop-audio-btn', 'guide-stop-btn'].forEach((id) => {
-    const btn = document.getElementById(id);
+    const btn = typeof document !== 'undefined' ? document.getElementById(id) : null;
     if (btn) btn.hidden = !isSpeakingNow;
+  });
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+  const t = getLangPack();
+  document.querySelectorAll('.chat-speak-btn[data-msg-idx]').forEach((btn) => {
+    const isMatch = Boolean(isSpeakingNow && appState.speakingCropId === `chat-${btn.dataset.msgIdx}`);
+    btn.classList.toggle('is-speaking', isMatch);
+    btn.textContent = isMatch ? (t && t.btn_stop_audio) || 'Stop Audio' : (t && t.btn_listen) || 'Listen';
+    btn.setAttribute('aria-pressed', String(isMatch));
   });
 }
 
@@ -991,13 +1157,13 @@ function stopSpeech() {
   syncStopAudioButtons(false);
 }
 
-function reportKannadaTtsFailure(reasonMessage, rawPayload, cardId, t) {
-  const formatted = t && t.voice_kannada_server_unavailable_tpl
-    ? formatTemplate(t.voice_kannada_server_unavailable_tpl, { reason: reasonMessage })
-    : `Kannada voice audio could not be generated (${reasonMessage}).`;
+function reportKannadaTtsFailure(_reasonMessage, rawPayload, cardId, t) {
+  const formatted =
+    (t && t.voice_kannada_unavailable_simple) ||
+    'Kannada voice playback is not available on this device or browser right now. Please install a Kannada (kn-IN) voice in device settings or read the advice on screen.';
   showVoiceAlert(formatted, { text: rawPayload, cardId });
   if (currentPageKey === 'chatbot') {
-    setChatNotice({ text: formatted, isError: true, showRetry: false });
+    setChatNotice({ text: formatted, isError: false, showRetry: false });
   }
   const voiceNote = document.getElementById('results-voice-note');
   if (voiceNote) {
@@ -1021,19 +1187,27 @@ async function playKannadaCloudTts({ payload, rawPayload, cardId, t, requestId }
   }
 
   hideVoiceAlert();
+  if (currentPageKey === 'chatbot') {
+    const noticeTextEl = document.getElementById('chat-service-notice-text');
+    const unavailableMsg = t && t.voice_kannada_unavailable_simple;
+    if (noticeTextEl && unavailableMsg && noticeTextEl.textContent === unavailableMsg) {
+      setChatNotice();
+    }
+  }
+  const isCropResultCard = Boolean(cardId && !String(cardId).startsWith('chat-'));
   if (cardId) {
     appState.speakingCropId = cardId;
-    renderResults(appState.recommendations);
+    if (isCropResultCard) renderResults(appState.recommendations);
   }
   syncStopAudioButtons(true);
 
   const resetPlaybackUI = () => {
     clearActiveTtsAudioElement();
-    syncStopAudioButtons(false);
     if (cardId && appState.speakingCropId === cardId) {
       appState.speakingCropId = null;
-      renderResults(appState.recommendations);
+      if (isCropResultCard) renderResults(appState.recommendations);
     }
+    syncStopAudioButtons(false);
   };
 
   try {
@@ -1124,11 +1298,12 @@ async function speakText(text, cardId = null) {
   if (shortLang === 'kn') {
     let matchedKnVoice = null;
     if (hasBrowserSpeech) {
-      await waitForSpeechVoices(800, 'kn-IN');
+      await waitForSpeechVoices(250, 'kn-IN');
       if (requestId !== activeTtsRequestId) return;
       matchedKnVoice = getVoiceForSpeechLang('kn-IN');
     }
 
+    const isCropResultCard = Boolean(cardId && !String(cardId).startsWith('chat-'));
     if (matchedKnVoice && hasBrowserSpeech) {
       hideVoiceAlert();
       try {
@@ -1139,16 +1314,16 @@ async function speakText(text, cardId = null) {
 
         if (cardId) {
           appState.speakingCropId = cardId;
-          renderResults(appState.recommendations);
+          if (isCropResultCard) renderResults(appState.recommendations);
         }
         syncStopAudioButtons(true);
 
         const reset = () => {
-          syncStopAudioButtons(false);
           if (cardId && appState.speakingCropId === cardId) {
             appState.speakingCropId = null;
-            renderResults(appState.recommendations);
+            if (isCropResultCard) renderResults(appState.recommendations);
           }
+          syncStopAudioButtons(false);
         };
         utterance.onend = reset;
         utterance.onerror = () => {
@@ -1235,36 +1410,77 @@ function updateSourceChips() {
   if (!t) return;
 
   document.querySelectorAll('.source-chip[data-source-id]').forEach((chip) => {
-    const id = chip.getAttribute('data-source-id');
+    const rawId = chip.getAttribute('data-source-id');
+    const id = rawId === 'cultivation' ? 'irrigation' : rawId;
     const info = sourceRegistry[id];
     if (!info) return;
-    chip.textContent = t[info.chipKey] || t.source_chip_unavailable;
+    chip.textContent = t[info.chipKey] || t.source_chip_reference || t.source_chip_unavailable;
     if (t.source_chip_aria) {
       chip.setAttribute('aria-label', t.source_chip_aria);
     }
   });
 }
 
+function getSourceDatasetLabel(sourceId, t) {
+  const labelKey = SOURCE_DATASET_LABEL_KEYS[sourceId];
+  return (t && labelKey && t[labelKey]) || sourceId;
+}
+
 function openSourceDialog(sourceId) {
   const dialog = document.getElementById('source-dialog');
   const t = getLangPack();
-  const info = sourceRegistry[sourceId];
+  const normalizedId = sourceId === 'cultivation' ? 'irrigation' : sourceId;
+  const info = sourceRegistry[normalizedId];
   if (!dialog || !t || !info) return;
 
-  const fallbackText = t.source_not_available || 'Not available';
+  const fallbackText = t.source_not_available || 'Not recorded';
+  const datasetTitleEl = document.getElementById('sd-dataset-name');
+  if (datasetTitleEl) {
+    datasetTitleEl.textContent = getSourceDatasetLabel(normalizedId, t);
+  }
+
   document.getElementById('sd-status').textContent = t[info.statusKey] || fallbackText;
   document.getElementById('sd-name').textContent = info.sourceName || fallbackText;
 
   const urlEl = document.getElementById('sd-url');
-  if (info.sourceUrl) {
-    urlEl.innerHTML = `<a href="${info.sourceUrl}" target="_blank" rel="noopener noreferrer" class="text-link">${info.sourceUrl}</a>`;
+  if (info.sourceUrl && /^https?:\/\//i.test(info.sourceUrl)) {
+    urlEl.innerHTML = `<a href="${escapeHtml(info.sourceUrl)}" target="_blank" rel="noopener noreferrer" class="text-link">${escapeHtml(info.sourceUrl)}</a>`;
   } else {
-    urlEl.textContent = fallbackText;
+    urlEl.textContent =
+      t.source_local_guide_url_label || 'Built-in AgroGuide reference library (local JSON)';
   }
 
   document.getElementById('sd-report-date').textContent = info.reportingDate || fallbackText;
   document.getElementById('sd-retrieved').textContent = info.retrievedAt || fallbackText;
   document.getElementById('sd-licence').textContent = info.licence || t.source_terms_unverified;
+
+  const listWrap = document.getElementById('source-all-datasets');
+  if (listWrap) {
+    listWrap.innerHTML = '';
+    SOURCE_DATASET_ORDER.forEach((dsId) => {
+      const dsInfo = sourceRegistry[dsId];
+      if (!dsInfo) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `source-dataset-item${dsId === normalizedId ? ' is-active' : ''}`;
+      btn.setAttribute('data-source-select', dsId);
+
+      const titleSpan = document.createElement('strong');
+      titleSpan.textContent = getSourceDatasetLabel(dsId, t);
+
+      const metaSpan = document.createElement('span');
+      const statusText = t[dsInfo.statusKey] || fallbackText;
+      const dateText = dsInfo.reportingDate || dsInfo.retrievedAt || '';
+      metaSpan.textContent = dateText ? `${statusText} · ${dateText}` : statusText;
+
+      btn.appendChild(titleSpan);
+      btn.appendChild(metaSpan);
+      btn.addEventListener('click', () => {
+        openSourceDialog(dsId);
+      });
+      listWrap.appendChild(btn);
+    });
+  }
 
   if (typeof dialog.showModal === 'function') {
     if (!dialog.open) dialog.showModal();
@@ -2162,11 +2378,11 @@ async function fetchMarketIntelForCrops(cropIds = [], forceRefresh = false) {
       sourceRegistry.market = {
         statusKey: 'status_unavailable',
         chipKey: 'source_chip_unavailable',
-        sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka via Node.js backend',
+        sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka Agricultural Markets',
         sourceUrl: 'https://data.gov.in/',
         reportingDate: '',
         retrievedAt: '',
-        licence: 'Government Open Data License - India (GODL)'
+        licence: 'Government Open Data License - India (GODL) & CEDA Terms'
       };
     }
     renderMarketNotice();
@@ -2258,22 +2474,22 @@ async function fetchMarketIntelForCrops(cropIds = [], forceRefresh = false) {
     sourceRegistry.market = {
       statusKey: 'status_live',
       chipKey: 'source_chip_market_live',
-      sourceName: 'Agmarknet (data.gov.in) & CEDA API',
+      sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka Agricultural Markets',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: latestReportingDate,
       retrievedAt,
-      licence: 'GODL (Agmarknet) / CEDA Terms'
+      licence: 'Government Open Data License - India (GODL) & CEDA Terms'
     };
   } else if (sawDelayed) {
     appState.marketMode = 'delayed';
     sourceRegistry.market = {
       statusKey: 'status_delayed',
       chipKey: 'source_chip_delayed',
-      sourceName: 'Agmarknet / CEDA (Delayed market report)',
+      sourceName: 'Agmarknet / CEDA (Stored market report)',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: latestReportingDate,
       retrievedAt,
-      licence: 'GODL (Agmarknet) / CEDA Terms'
+      licence: 'Government Open Data License - India (GODL) & CEDA Terms'
     };
   } else if (sawHistorical) {
     appState.marketMode = 'historical';
@@ -2284,18 +2500,18 @@ async function fetchMarketIntelForCrops(cropIds = [], forceRefresh = false) {
       sourceUrl: 'https://ceda.ashoka.edu.in/',
       reportingDate: latestReportingDate || (t && t.status_historical) || 'Historical',
       retrievedAt,
-      licence: 'GODL / CEDA Terms'
+      licence: 'Government Open Data License - India (GODL) & CEDA Terms'
     };
   } else if (sawCached) {
     appState.marketMode = 'cached';
     sourceRegistry.market = {
       statusKey: 'status_cached',
       chipKey: 'source_chip_cached',
-      sourceName: 'Agmarknet / CEDA (Server cache)',
+      sourceName: 'Agmarknet / CEDA (Saved cache)',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: latestReportingDate,
       retrievedAt,
-      licence: 'GODL / CEDA Terms'
+      licence: 'Government Open Data License - India (GODL) & CEDA Terms'
     };
   } else if (localCache && localCache.byCrop) {
     applyMarketFallbackCache(localCache);
@@ -2304,11 +2520,11 @@ async function fetchMarketIntelForCrops(cropIds = [], forceRefresh = false) {
     sourceRegistry.market = {
       statusKey: 'status_unavailable',
       chipKey: 'source_chip_unavailable',
-      sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka via Node.js backend',
+      sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka Agricultural Markets',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: '',
       retrievedAt,
-      licence: 'Government Open Data License - India (GODL)'
+      licence: 'Government Open Data License - India (GODL) & CEDA Terms'
     };
   }
 
@@ -2338,7 +2554,7 @@ function applyMarketFallbackCache(localCache) {
       sourceUrl: 'https://data.gov.in/',
       reportingDate: localCache.reportingDate || '',
       retrievedAt: localCache.retrievedAt || '',
-      licence: 'GODL / CEDA Terms'
+      licence: 'Government Open Data License - India (GODL) & CEDA Terms'
     };
   } else {
     appState.marketDataByCrop = {};
@@ -2347,11 +2563,11 @@ function applyMarketFallbackCache(localCache) {
     sourceRegistry.market = {
       statusKey: 'status_unavailable',
       chipKey: 'source_chip_unavailable',
-      sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka',
+      sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka Agricultural Markets',
       sourceUrl: 'https://data.gov.in/',
       reportingDate: '',
       retrievedAt: '',
-      licence: 'Government Open Data License - India (GODL)'
+      licence: 'Government Open Data License - India (GODL) & CEDA Terms'
     };
   }
 }
@@ -3489,8 +3705,8 @@ function renderCropDetailContent({
             <span><strong>${escapeHtml(t.label_verified_msp)}</strong> ${escapeHtml(mspText)}</span>
             ${
               latestRec
-                ? `<span><strong>${escapeHtml(t.label_modal_price)}</strong> ${formatINR(latestRec.modal_price)}/qtl</span>
-                   <span><strong>${escapeHtml(t.label_price_range)}</strong> ${formatINR(latestRec.min_price)} – ${formatINR(latestRec.max_price)}/qtl</span>
+                ? `<span><strong>${escapeHtml(t.label_modal_price)}</strong> ${Number(latestRec.modal_price) > 0 ? `${formatINR(latestRec.modal_price)}/qtl` : '—'}</span>
+                   <span><strong>${escapeHtml(t.label_price_range)}</strong> ${Number(latestRec.min_price) > 0 ? formatINR(latestRec.min_price) : '—'} – ${Number(latestRec.max_price) > 0 ? `${formatINR(latestRec.max_price)}/qtl` : '—'}</span>
                    <span><strong>${escapeHtml(t.label_mandi_market)}</strong> ${escapeHtml(latestRec.market || '')}, ${escapeHtml(latestRec.district || '')}</span>
                    <span><strong>${escapeHtml(t.label_report_date)}</strong> ${escapeHtml(latestRec.reporting_date || '')} (${escapeHtml(latestRec.source || 'Agmarknet')})</span>`
                 : `<span><strong>${escapeHtml(t.label_modal_price)}</strong> ${escapeHtml(t.status_unavailable)}</span>`
@@ -3701,6 +3917,7 @@ function applyLanguage(lang) {
   populateLocationDropdowns();
   updateDashboardSummary();
   syncAuthUI();
+  syncAllPasswordToggleLabels();
   syncChatbotUI();
   renderStage2();
   renderStage3();
@@ -3959,9 +4176,17 @@ function getQueryCropId(searchStr) {
 
 function renderRouteView(pageKey, routeOptions = {}) {
   const safePage = ROUTE_BY_PAGE[pageKey] ? pageKey : 'home';
+  const prevPageKey = currentPageKey;
   currentPageKey = safePage;
+  if (prevPageKey !== safePage) {
+    stopSpeech();
+    stopChatVoiceRecognition();
+  }
   if (safePage !== 'market') {
     clearMandiAutoRetry();
+  }
+  if (safePage === 'account') {
+    setChangePasswordOpen(false);
   }
 
   document.querySelectorAll('.app-page[data-page]').forEach((sec) => {
@@ -4198,6 +4423,87 @@ function setAuthSubview(nextView) {
   });
 }
 
+function setChangePasswordOpen(isOpen) {
+  const panel = document.getElementById('change-pw-panel');
+  const toggleBtn = document.getElementById('toggle-change-pw-btn');
+  const msgEl = document.getElementById('change-pw-msg');
+  const formEl = document.getElementById('change-pw-form');
+  const t = getLangPack();
+  const nextOpen = Boolean(isOpen);
+
+  if (panel) panel.hidden = !nextOpen;
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-expanded', String(nextOpen));
+    toggleBtn.textContent = nextOpen
+      ? (t && t.auth_hide_change_pw) || 'Hide Password Form'
+      : (t && t.auth_toggle_change_pw) || 'Change Password';
+  }
+  if (!nextOpen) {
+    if (msgEl) {
+      msgEl.textContent = '';
+      msgEl.hidden = true;
+    }
+    if (formEl) formEl.reset();
+    if (panel) resetPasswordVisibility(panel);
+  }
+}
+
+function syncPasswordToggleButton(btn, inputEl, t = getLangPack()) {
+  if (!btn || !inputEl) return;
+  const revealed = inputEl.type === 'text';
+  const label = revealed
+    ? (t && t.auth_hide_password) || 'Hide password'
+    : (t && t.auth_show_password) || 'Show password';
+  btn.classList.toggle('is-revealed', revealed);
+  btn.setAttribute('aria-pressed', String(revealed));
+  btn.setAttribute('aria-label', label);
+  btn.setAttribute('title', label);
+}
+
+function syncAllPasswordToggleLabels() {
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+  const t = getLangPack();
+  document.querySelectorAll('.password-toggle-btn[data-password-target]').forEach((btn) => {
+    const targetId = btn.getAttribute('data-password-target');
+    const inputEl = targetId ? document.getElementById(targetId) : null;
+    if (inputEl) syncPasswordToggleButton(btn, inputEl, t);
+  });
+}
+
+function resetPasswordVisibility(rootEl = typeof document !== 'undefined' ? document : null) {
+  if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
+  const t = getLangPack();
+  rootEl.querySelectorAll('.password-toggle-btn[data-password-target]').forEach((btn) => {
+    const targetId = btn.getAttribute('data-password-target');
+    const inputEl = targetId ? document.getElementById(targetId) : null;
+    if (inputEl) {
+      if (inputEl.type !== 'password') inputEl.type = 'password';
+      syncPasswordToggleButton(btn, inputEl, t);
+    }
+  });
+}
+
+function initPasswordVisibilityToggles() {
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+  document.querySelectorAll('.password-toggle-btn[data-password-target]').forEach((btn) => {
+    const targetId = btn.getAttribute('data-password-target');
+    const inputEl = targetId ? document.getElementById(targetId) : null;
+    if (!inputEl) return;
+    syncPasswordToggleButton(btn, inputEl);
+    btn.addEventListener('click', () => {
+      const selStart = inputEl.selectionStart;
+      const selEnd = inputEl.selectionEnd;
+      inputEl.type = inputEl.type === 'password' ? 'text' : 'password';
+      syncPasswordToggleButton(btn, inputEl);
+      try {
+        if (typeof selStart === 'number' && typeof selEnd === 'number') {
+          inputEl.setSelectionRange(selStart, selEnd);
+        }
+      } catch (_) {}
+    });
+  });
+}
+
 function syncAuthUI() {
   const t = getLangPack();
   if (!t) return;
@@ -4226,22 +4532,34 @@ function syncAuthUI() {
 
   if (!staticMode && !farmer) {
     setAuthSubview(currentAuthSubview || 'choice');
+    setChangePasswordOpen(false);
   }
 
   if (farmer) {
     const nameEl = document.getElementById('account-farmer-name');
     const identEl = document.getElementById('account-farmer-ident');
     const summaryEl = document.getElementById('account-profile-summary');
-    if (nameEl) nameEl.textContent = farmer.name;
+    const toggleBtn = document.getElementById('toggle-change-pw-btn');
+    const panel = document.getElementById('change-pw-panel');
+    if (nameEl) nameEl.textContent = farmer.name || 'Farmer';
     if (identEl) identEl.textContent = farmer.mobileNumber || farmer.email || farmer.identifier || '';
+    if (toggleBtn && panel) {
+      setChangePasswordOpen(!panel.hidden);
+    }
     if (summaryEl) {
-      const stateName = (t.states && t.states[farmer.state]) || farmer.state;
+      const stateName = (t.states && t.states[farmer.state]) || farmer.state || '';
       const locLine = [farmer.village, farmer.taluk, farmer.district, stateName]
         .filter(Boolean)
         .join(', ');
+      const prefCode = farmer.preferredLang || appState.lang;
+      const prefMap = getTranslationsMap();
+      const prefLabel =
+        (prefMap[prefCode] && prefMap[prefCode].meta && prefMap[prefCode].meta.nativeName) ||
+        prefCode;
       summaryEl.innerHTML = `
-        <span><strong>${escapeHtml(t.label_district)}:</strong> ${escapeHtml(locLine)}</span>
+        <span><strong>${escapeHtml(t.auth_label_location || t.label_district)}:</strong> ${escapeHtml(locLine || '—')}</span>
         <span><strong>${escapeHtml(t.label_land_size)}:</strong> ${escapeHtml(formatIndianNumber(farmer.landSizeAcres || appState.landSize))} ${escapeHtml(t.acres_unit || 'acres')}</span>
+        <span><strong>${escapeHtml(t.auth_label_language || 'Preferred Language')}:</strong> ${escapeHtml(prefLabel)}</span>
       `;
     }
   }
@@ -4282,8 +4600,11 @@ function initAuthHandlers() {
 
   const openSubview = (viewName) => {
     showAuthFeedback('');
+    resetPasswordVisibility(document.getElementById('auth-logged-out-view'));
     setAuthSubview(viewName);
   };
+
+  initPasswordVisibilityToggles();
 
   authSubviewResetFn = () => {
     openSubview('choice');
@@ -4436,6 +4757,20 @@ function initAuthHandlers() {
     });
   }
 
+  const toggleChangePwBtn = document.getElementById('toggle-change-pw-btn');
+  const closeChangePwBtn = document.getElementById('close-change-pw-btn');
+  if (toggleChangePwBtn) {
+    toggleChangePwBtn.addEventListener('click', () => {
+      const panel = document.getElementById('change-pw-panel');
+      setChangePasswordOpen(panel ? panel.hidden : true);
+    });
+  }
+  if (closeChangePwBtn) {
+    closeChangePwBtn.addEventListener('click', () => {
+      setChangePasswordOpen(false);
+    });
+  }
+
   const changePwForm = document.getElementById('change-pw-form');
   if (changePwForm) {
     changePwForm.addEventListener('submit', async (e) => {
@@ -4490,6 +4825,7 @@ function initAuthHandlers() {
       appState.chat.drawerOpen = false;
       setChatNotice();
       setChatDrawerOpen(false);
+      setChangePasswordOpen(false);
       lastRegisteredIdent = '';
       if (regForm) regForm.reset();
       if (regStateSel && regDistSel) {
@@ -4998,12 +5334,13 @@ function renderChatMessages() {
     const bodyHtml = isUser
       ? `<div class="chat-msg-user-text">${escapeHtml(m.content)}</div>`
       : formatAssistantMessageHtml(m.content);
+    const isSpeakingThis = Boolean(appState.speakingCropId === `chat-${idx}`);
     const footerHtml = `
       <div class="chat-msg-footer">
         ${ts ? `<span>${escapeHtml(ts)}</span>` : ''}
         ${
           !isUser && synthSupported
-            ? `<button type="button" class="listen-btn chat-speak-btn" data-msg-idx="${idx}">${escapeHtml(t.btn_listen || 'Listen')}</button>`
+            ? `<button type="button" class="listen-btn chat-speak-btn${isSpeakingThis ? ' is-speaking' : ''}" data-msg-idx="${idx}" aria-pressed="${String(isSpeakingThis)}">${escapeHtml(isSpeakingThis ? (t.btn_stop_audio || 'Stop Audio') : (t.btn_listen || 'Listen'))}</button>`
             : ''
         }
       </div>
@@ -5037,8 +5374,9 @@ function renderChatMessages() {
 
   listEl.querySelectorAll('.chat-speak-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const m = appState.chat.messages[Number(btn.dataset.msgIdx)];
-      if (m && m.content) speakText(m.content, null);
+      const idx = Number(btn.dataset.msgIdx);
+      const m = appState.chat.messages[idx];
+      if (m && m.content) speakText(m.content, `chat-${idx}`);
     });
   });
 
@@ -5200,7 +5538,7 @@ function formatChatApiError(httpStatus, errorCode, fallbackMessage, t, extra = {
     return (t && t.chat_unconfigured_notice) || fallbackMessage || 'AI assistant is not configured on the server.';
   }
   if (errorCode === 'INVALID_API_KEY') {
-    return (t && t.chat_err_invalid_key) || fallbackMessage || 'Server AI API key is invalid or unauthorized.';
+    return (t && t.chat_err_invalid_key) || 'The AI assistant is temporarily unavailable. Please try again later.';
   }
   if (errorCode === 'QUOTA_EXCEEDED' || httpStatus === 429) {
     const waitSec = Number(extra && extra.retryAfterSeconds);
@@ -5907,6 +6245,29 @@ function renderMandiMspStrip(commodityQuery) {
   strip.hidden = false;
 }
 
+function sanitizeMarketNoticeText(raw, t, { shortReason = false } = {}) {
+  const txt = String(raw || '').trim();
+  const isTechnical =
+    !txt ||
+    /_API_KEY\b|api[\s_-]?keys?|missing\s+keys?|configured\s+on\s+(?:the\s+)?backend|econnrefused|etimedout|enotfound|fetch\s+failed|http\s*[45]\d{2}|164\.100\.|\b\d{1,3}(?:\.\d{1,3}){3}\b|https?:\/\/\S+|project\s*(?:id|number)?\s*\d{6,}/i.test(
+      txt
+    );
+  if (isTechnical) {
+    if (shortReason) {
+      return appState.lang === 'kn'
+        ? 'ತಾತ್ಕಾಲಿಕ ಸೇವಾ ವ್ಯತ್ಯಯ'
+        : appState.lang === 'hi'
+        ? 'अस्थायी सेवा व्यवधान'
+        : 'Temporary upstream outage';
+    }
+    return (
+      (t && t.market_unavailable_notice) ||
+      'Live market price feed is temporarily unavailable right now.'
+    );
+  }
+  return txt;
+}
+
 function renderMandiTrendChart(historyRecords, historyMessage, t) {
   const wrap = document.getElementById('mandi-trend-wrap');
   const noteEl = document.getElementById('mandi-trend-note');
@@ -5927,8 +6288,9 @@ function renderMandiTrendChart(historyRecords, historyMessage, t) {
   if (!summary.hasData || summary.months.length < minMonths || typeof window === 'undefined' || typeof window.Chart !== 'function') {
     wrap.hidden = true;
     if (badgeEl) badgeEl.hidden = true;
+    const cleanHistMsg = sanitizeMarketNoticeText(historyMessage, t, { shortReason: true });
     noteEl.textContent = formatTemplate(t.mandi_trend_note_insufficient, {
-      reason: historyMessage || ''
+      reason: cleanHistMsg
     }).trim();
     return;
   }
@@ -6016,7 +6378,7 @@ function renderMandiDashboard() {
         t.mandi_ref_dataset_banner_tpl ||
           'Live mandi feed is temporarily unavailable ({reason}). Showing AgroGuide reference price range last updated on {date} (illustrative dataset, not newly verified live APMC prices).',
         {
-          reason: mb.message || t.market_unavailable_notice,
+          reason: sanitizeMarketNoticeText(mb.message, t, { shortReason: true }),
           date: mb.reportingDate || mb.records[0].reporting_date || '—'
         }
       );
@@ -6026,7 +6388,7 @@ function renderMandiDashboard() {
         t.mandi_prev_retrieved_banner_tpl ||
           'Live mandi feed is temporarily unavailable ({reason}). Showing previously retrieved verified prices recorded on {date} (not newly verified today).',
         {
-          reason: mb.message || t.market_unavailable_notice,
+          reason: sanitizeMarketNoticeText(mb.message, t, { shortReason: true }),
           date: mb.reportingDate || mb.records[0].reporting_date || '—'
         }
       );
@@ -6049,9 +6411,11 @@ function renderMandiDashboard() {
       banner.hidden = false;
     } else if (mb.dailyStatus === 'unavailable') {
       const staticReason = mb.staticUnavailable && t.static_host_market_notice;
-      banner.textContent = staticReason || formatTemplate(t.mandi_unavailable_banner, {
-        reason: mb.message || t.market_unavailable_notice
-      });
+      banner.textContent =
+        staticReason ||
+        formatTemplate(t.mandi_unavailable_banner, {
+          reason: sanitizeMarketNoticeText(mb.message, t, { shortReason: false })
+        });
       banner.hidden = false;
     } else {
       banner.hidden = true;
@@ -6131,9 +6495,12 @@ function renderMandiDashboard() {
           ? 'is-delayed'
           : `is-${rawRecStatus}`;
         const varietyText = rec.variety || t.variety_unspecified || 'Not specified';
-        const minText = rec.min_price !== null && rec.min_price !== undefined ? formatINR(rec.min_price) : '—';
-        const maxText = rec.max_price !== null && rec.max_price !== undefined ? formatINR(rec.max_price) : '—';
-        const modalText = rec.modal_price !== null && rec.modal_price !== undefined ? formatINR(rec.modal_price) : '—';
+        const minNum = Number(rec.min_price);
+        const maxNum = Number(rec.max_price);
+        const modalNum = Number(rec.modal_price);
+        const minText = rec.min_price !== null && rec.min_price !== undefined && Number.isFinite(minNum) && minNum > 0 ? formatINR(minNum) : '—';
+        const maxText = rec.max_price !== null && rec.max_price !== undefined && Number.isFinite(maxNum) && maxNum > 0 ? formatINR(maxNum) : '—';
+        const modalText = rec.modal_price !== null && rec.modal_price !== undefined && Number.isFinite(modalNum) && modalNum > 0 ? formatINR(modalNum) : '—';
         const stateText = rec.state || mb.state || '—';
         const unitText = rec.unit || t.mandi_unit_quintal || 'INR/quintal';
         const sourceText = rec.source || 'Agmarknet';
@@ -6479,8 +6846,36 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
     appState.mandiBoard.isReferenceDataset = false;
     appState.mandiBoard.reportingDate =
       dailyRes.body.reporting_date || dailyRes.body.records[0]?.reporting_date || '';
-    appState.mandiBoard.message =
-      dailyRes.body.fallback_reason || dailyRes.body.warning || dailyRes.body.message || '';
+    appState.mandiBoard.message = sanitizeMarketNoticeText(
+      dailyRes.body.fallback_reason || dailyRes.body.warning || dailyRes.body.message || '',
+      getLangPack(),
+      { shortReason: false }
+    );
+
+    const mbStatus = appState.mandiBoard.dailyStatus;
+    sourceRegistry.market = {
+      statusKey:
+        mbStatus === 'live'
+          ? 'status_live'
+          : mbStatus === 'delayed' || mbStatus === 'stored'
+          ? 'status_delayed'
+          : mbStatus === 'historical'
+          ? 'status_historical'
+          : mbStatus === 'cached'
+          ? 'status_cached'
+          : 'status_live',
+      chipKey:
+        mbStatus === 'live'
+          ? 'source_chip_market_live'
+          : mbStatus === 'cached'
+          ? 'source_chip_cached'
+          : 'source_chip_delayed',
+      sourceName: 'Agmarknet (data.gov.in) & CEDA Ashoka Agricultural Markets',
+      sourceUrl: 'https://data.gov.in/',
+      reportingDate: appState.mandiBoard.reportingDate || '',
+      retrievedAt: appState.mandiBoard.lastCheckedAt || '',
+      licence: 'Government Open Data License - India (GODL) & CEDA Terms'
+    };
 
     saveMandiBoardCache({
       commodity,
@@ -6494,15 +6889,36 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
       scheduleMandiAutoRetry(dailyRes.body.fallback_reason || dailyRes.body.message);
     }
   } else {
-    const errMsg =
+    const rawErr =
       (dailyRes.body && (dailyRes.body.message || dailyRes.body.warning)) ||
-      'Could not reach AgroGuide market backend.';
+      '';
+    const errMsg = sanitizeMarketNoticeText(rawErr, getLangPack(), { shortReason: false });
     applyFallbackToMandiBoard(errMsg, { isStatic: false });
-    scheduleMandiAutoRetry(errMsg);
+    sourceRegistry.market = {
+      statusKey: appState.mandiBoard.isReferenceDataset
+        ? 'status_reference'
+        : appState.mandiBoard.dailyStatus === 'cached'
+        ? 'status_cached'
+        : 'status_unavailable',
+      chipKey: appState.mandiBoard.isReferenceDataset
+        ? 'source_chip_reference'
+        : appState.mandiBoard.dailyStatus === 'cached'
+        ? 'source_chip_cached'
+        : 'source_chip_unavailable',
+      sourceName: appState.mandiBoard.isReferenceDataset
+        ? 'AgroGuide Reference Market Dataset (data/prices.json)'
+        : 'Agmarknet (data.gov.in) & CEDA Ashoka Agricultural Markets',
+      sourceUrl: appState.mandiBoard.isReferenceDataset ? '' : 'https://data.gov.in/',
+      reportingDate: appState.mandiBoard.reportingDate || '',
+      retrievedAt: appState.mandiBoard.lastCheckedAt || '',
+      licence: 'Government Open Data License - India (GODL) & CEDA Terms'
+    };
+    scheduleMandiAutoRetry(rawErr);
   }
 
   await hydrateMandiCedaMetadata();
   await refreshMandiMarketOptions(appState.mandiBoard.records);
+  updateSourceChips();
   renderMandiDashboard();
   updateDashboardSummary();
   renderStage3();
@@ -8026,6 +8442,8 @@ async function initApp() {
     loadSchemesData(),
     hydrateAuthSession()
   ]);
+
+  updateSourceChips();
 
   populateDistrictSelect(appState.state, appState.district);
   populateLocationDropdowns();

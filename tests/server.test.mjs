@@ -2289,8 +2289,7 @@ test('GET /api/markets/data-gov-in/status classifies missing key, 401/403, 404 r
   }
 });
 
-test('POST /api/tts synthesizes genuine kn-IN audio, strips Markdown, classifies SERVICE_DISABLED & missing creds without leaking keys', async () => {
-  // 1. Missing credentials
+test('POST /api/tts synthesizes genuine kn-IN audio without billing, chunks long Kannada text, strips Markdown & ID3 tags, and handles total outage cleanly', async () => {
   const prevKService = process.env.K_SERVICE;
   const prevGcpProject = process.env.GOOGLE_CLOUD_PROJECT;
   const prevMeta = process.env.GCE_METADATA_HOST;
@@ -2299,108 +2298,361 @@ test('POST /api/tts synthesizes genuine kn-IN audio, strips Markdown, classifies
   delete process.env.GCE_METADATA_HOST;
 
   try {
-    const { tmpDir: mDir, config: mCfg } = makeTempStoreConfig({
+    // 1. Zero-billing / no Cloud credentials: free Kannada TTS succeeds & chunks long sentences
+    const fetchedUrls = [];
+    const { tmpDir: freeDir, config: freeCfg } = makeTempStoreConfig({
       googleCloudTtsApiKey: '',
       googleApplicationCredentials: ''
     });
-    const { app: noCredsApp } = createApp({ config: mCfg });
-    await withServer(noCredsApp, async (base) => {
+    const { app: freeApp } = createApp({
+      config: freeCfg,
+      fetchImpl: async (url) => {
+        const u = String(url);
+        fetchedUrls.push(u);
+        assert.ok(u.startsWith('https://translate.google.com/translate_tts?'), u);
+        assert.ok(u.includes('tl=kn'));
+        const qParam = decodeURIComponent(new URL(u).searchParams.get('q') || '');
+        assert.equal(/[*#`]/.test(qParam), false, 'Markdown must be stripped before TTS');
+        assert.ok(qParam.length <= 180, `Chunk exceeded 180 chars: ${qParam.length}`);
+        // Include an ID3v2 header in every chunk so we verify ID3 stripping on subsequent chunks
+        const id3Header = Buffer.from([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x41, 0x42]);
+        const mp3Frame = Buffer.from([0xff, 0xf3, 0x84, 0xc4, 0x01, 0x02]);
+        const packet = Buffer.concat([id3Header, mp3Frame]);
+        return {
+          ok: true,
+          status: 200,
+          arrayBuffer: async () => packet.buffer.slice(packet.byteOffset, packet.byteOffset + packet.byteLength)
+        };
+      }
+    });
+    await withServer(freeApp, async (base) => {
+      const st = await (await fetch(`${base}/api/tts/status`)).json();
+      assert.equal(st.configured, true);
+      assert.equal(st.billingRequired, false);
+      assert.equal(st.freeFallbackAvailable, true);
+      assert.equal(st.provider, 'free_kannada_tts');
+
+      const longKn =
+        '## **ರಾಗಿ ಬೆಳೆ ಸಲಹೆ**\n' +
+        '* ಜೂನ್ ಮತ್ತು ಜುಲೈ ತಿಂಗಳು ಮುಂಗಾರು ರಾಗಿ ಬಿತ್ತನೆಗೆ ಅತ್ಯುತ್ತಮ ಸಮಯವಾಗಿದೆ. ' +
+        'ಕೆಂಪು ಮಣ್ಣು ಮತ್ತು ಮಧ್ಯಮ ಮಳೆಯ ಪ್ರದೇಶದಲ್ಲಿ ರಾಗಿ ಉತ್ತಮ ಇಳುವರಿ ನೀಡುತ್ತದೆ. ' +
+        'ಬಿತ್ತನೆಗೆ ಮುನ್ನ ಸಾವಯವ ಗೊಬ್ಬರವನ್ನು ಭೂಮಿಗೆ ಸೇರಿಸಿ ಮತ್ತು ಬೀಜೋಪಚಾರ ಮಾಡಿ.';
+      const r = await fetch(`${base}/api/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: longKn, lang: 'kn-IN' })
+      });
+      assert.equal(r.status, 200);
+      const j = await r.json();
+      assert.equal(j.ok, true);
+      assert.equal(j.lang, 'kn-IN');
+      assert.equal(j.provider, 'free_kannada_tts');
+      assert.equal(j.mimeType, 'audio/mpeg');
+      assert.ok(j.chunkCount >= 2, 'Expected multi-chunk synthesis');
+      assert.ok(fetchedUrls.length >= 2);
+      const audioBuf = Buffer.from(j.audioContent, 'base64');
+      assert.ok(audioBuf.length > 10);
+      // ID3 tag appears only once at offset 0 (stripped from chunk 2+)
+      assert.equal(audioBuf.indexOf('ID3', 10), -1);
+    }, freeDir);
+
+    // 2. Cloud TTS SERVICE_DISABLED automatically fails over to free Kannada TTS (no billing error shown)
+    const { tmpDir: failOverDir, config: failOverCfg } = makeTempStoreConfig({
+      googleCloudTtsApiKey: 'SECRET_TTS_KEY_ABC'
+    });
+    const { app: failoverApp } = createApp({
+      config: failOverCfg,
+      fetchImpl: async (url) => {
+        const u = String(url);
+        if (u.startsWith('https://texttospeech.googleapis.com/')) {
+          return jsonResponse(
+            {
+              error: {
+                code: 403,
+                status: 'PERMISSION_DENIED',
+                message: 'Cloud Text-to-Speech API has not been used in project 657202844114 before or it is disabled.',
+                details: [{ reason: 'SERVICE_DISABLED', metadata: { consumer: 'projects/657202844114' } }]
+              }
+            },
+            403
+          );
+        }
+        const packet = Buffer.from([0xff, 0xf3, 0x84, 0xc4, 0x11, 0x22]);
+        return {
+          ok: true,
+          status: 200,
+          arrayBuffer: async () => packet.buffer.slice(packet.byteOffset, packet.byteOffset + packet.byteLength)
+        };
+      }
+    });
+    await withServer(failoverApp, async (base) => {
+      const r = await fetch(`${base}/api/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'ರಾಗಿ ಬೆಳೆ ಸಲಹೆ', lang: 'kn-IN' })
+      });
+      assert.equal(r.status, 200);
+      const raw = await r.text();
+      assert.equal(raw.includes('SECRET_TTS_KEY_ABC'), false);
+      const j = JSON.parse(raw);
+      assert.equal(j.ok, true);
+      assert.equal(j.provider, 'free_kannada_tts');
+    }, failOverDir);
+
+    // 3. When BOTH Cloud TTS (SERVICE_DISABLED) and free TTS are unreachable, classifies error without leaking key
+    const { tmpDir: downDir, config: downCfg } = makeTempStoreConfig({
+      googleCloudTtsApiKey: 'SECRET_TTS_KEY_DOWN'
+    });
+    const { app: downApp } = createApp({
+      config: downCfg,
+      fetchImpl: async (url) => {
+        if (String(url).startsWith('https://texttospeech.googleapis.com/')) {
+          return jsonResponse(
+            {
+              error: {
+                code: 403,
+                status: 'PERMISSION_DENIED',
+                message: 'Cloud Text-to-Speech API disabled.',
+                details: [{ reason: 'SERVICE_DISABLED', metadata: { consumer: 'projects/657202844114' } }]
+              }
+            },
+            403
+          );
+        }
+        return { ok: false, status: 503, arrayBuffer: async () => new ArrayBuffer(0) };
+      }
+    });
+    await withServer(downApp, async (base) => {
       const r = await fetch(`${base}/api/tts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: 'ರಾಗಿ ಬೆಳೆ ಸಲಹೆ', lang: 'kn-IN' })
       });
       assert.equal(r.status, 503);
-      const j = await r.json();
-      assert.equal(j.errorCode, 'TTS_CREDENTIALS_MISSING');
-    }, mDir);
+      const raw = await r.text();
+      assert.equal(raw.includes('SECRET_TTS_KEY_DOWN'), false);
+      const j = JSON.parse(raw);
+      assert.equal(j.errorCode, 'TTS_SERVICE_DISABLED');
+      assert.equal(j.projectId, '657202844114');
+    }, downDir);
+
+    // 4. Valid Google Cloud TTS succeeds directly
+    let capturedTtsPayload = null;
+    let capturedHeaders = null;
+    const { tmpDir: okDir, config: okCfg } = makeTempStoreConfig({
+      googleCloudTtsApiKey: 'SECRET_TTS_KEY_XYZ',
+      googleCloudTtsVoice: 'kn-IN-Standard-A'
+    });
+    const { app: okApp } = createApp({
+      config: okCfg,
+      fetchImpl: async (url, init) => {
+        assert.equal(String(url), 'https://texttospeech.googleapis.com/v1/text:synthesize');
+        capturedHeaders = init.headers;
+        capturedTtsPayload = JSON.parse(init.body);
+        return jsonResponse({
+          audioContent: Buffer.from('ID3_TEST_AUDIO').toString('base64')
+        });
+      }
+    });
+    await withServer(okApp, async (base) => {
+      const r = await fetch(`${base}/api/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: '## **ರಾಗಿ ಬೆಳೆ**\n* ಮಂಡ್ಯ ಜಿಲ್ಲೆ', lang: 'kn-IN' })
+      });
+      assert.equal(r.status, 200);
+      const raw = await r.text();
+      assert.equal(raw.includes('SECRET_TTS_KEY_XYZ'), false);
+      const j = JSON.parse(raw);
+      assert.equal(j.ok, true);
+      assert.equal(j.lang, 'kn-IN');
+      assert.equal(j.voice, 'kn-IN-Standard-A');
+      assert.equal(j.provider, 'google_cloud_tts');
+      assert.equal(j.mimeType, 'audio/mpeg');
+      assert.equal(capturedHeaders['X-Goog-Api-Key'], 'SECRET_TTS_KEY_XYZ');
+      assert.equal(capturedTtsPayload.voice.languageCode, 'kn-IN');
+      assert.equal(capturedTtsPayload.voice.name, 'kn-IN-Standard-A');
+      assert.equal(/[*#`]/.test(capturedTtsPayload.input.text), false);
+    }, okDir);
   } finally {
     if (prevKService !== undefined) process.env.K_SERVICE = prevKService;
     if (prevGcpProject !== undefined) process.env.GOOGLE_CLOUD_PROJECT = prevGcpProject;
     if (prevMeta !== undefined) process.env.GCE_METADATA_HOST = prevMeta;
   }
-
-  // 2. SERVICE_DISABLED classification
-  const { tmpDir: dDir, config: dCfg } = makeTempStoreConfig({
-    googleCloudTtsApiKey: 'SECRET_TTS_KEY_ABC'
-  });
-  const { app: disabledApp } = createApp({
-    config: dCfg,
-    fetchImpl: async () =>
-      jsonResponse(
-        {
-          error: {
-            code: 403,
-            status: 'PERMISSION_DENIED',
-            message: 'Cloud Text-to-Speech API has not been used in project 657202844114 before or it is disabled.',
-            details: [
-              {
-                reason: 'SERVICE_DISABLED',
-                metadata: {
-                  consumer: 'projects/657202844114',
-                  activationUrl: 'https://console.developers.google.com/apis/api/texttospeech.googleapis.com/overview?project=657202844114'
-                }
-              }
-            ]
-          }
-        },
-        403
-      )
-  });
-  await withServer(disabledApp, async (base) => {
-    const r = await fetch(`${base}/api/tts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: 'ರಾಗಿ ಬೆಳೆ ಸಲಹೆ', lang: 'kn-IN' })
-    });
-    assert.equal(r.status, 503);
-    const raw = await r.text();
-    assert.equal(raw.includes('SECRET_TTS_KEY_ABC'), false);
-    const j = JSON.parse(raw);
-    assert.equal(j.errorCode, 'TTS_SERVICE_DISABLED');
-    assert.equal(j.projectId, '657202844114');
-  }, dDir);
-
-  // 3. Successful kn-IN synthesis
-  let capturedTtsPayload = null;
-  let capturedHeaders = null;
-  const { tmpDir: okDir, config: okCfg } = makeTempStoreConfig({
-    googleCloudTtsApiKey: 'SECRET_TTS_KEY_XYZ',
-    googleCloudTtsVoice: 'kn-IN-Standard-A'
-  });
-  const { app: okApp } = createApp({
-    config: okCfg,
-    fetchImpl: async (url, init) => {
-      assert.equal(String(url), 'https://texttospeech.googleapis.com/v1/text:synthesize');
-      capturedHeaders = init.headers;
-      capturedTtsPayload = JSON.parse(init.body);
-      return jsonResponse({
-        audioContent: Buffer.from('ID3_TEST_AUDIO').toString('base64')
-      });
-    }
-  });
-  await withServer(okApp, async (base) => {
-    const r = await fetch(`${base}/api/tts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: '## **ರಾಗಿ ಬೆಳೆ**\n* ಮಂಡ್ಯ ಜಿಲ್ಲೆ', lang: 'kn-IN' })
-    });
-    assert.equal(r.status, 200);
-    const raw = await r.text();
-    assert.equal(raw.includes('SECRET_TTS_KEY_XYZ'), false);
-    const j = JSON.parse(raw);
-    assert.equal(j.ok, true);
-    assert.equal(j.lang, 'kn-IN');
-    assert.equal(j.voice, 'kn-IN-Standard-A');
-    assert.equal(j.mimeType, 'audio/mpeg');
-    assert.equal(capturedHeaders['X-Goog-Api-Key'], 'SECRET_TTS_KEY_XYZ');
-    assert.equal(capturedTtsPayload.voice.languageCode, 'kn-IN');
-    assert.equal(capturedTtsPayload.voice.name, 'kn-IN-Standard-A');
-    assert.equal(/[*#`]/.test(capturedTtsPayload.input.text), false);
-  }, okDir);
 });
 
+test('Localhost repairs: hidden attribute CSS, collapsed Change Password panel, password visibility toggles, split source datasets, and zero technical leaks', async () => {
+  const styleCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const scriptJs = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
 
+  // 1. Global [hidden] rule prevents display:grid / display:flex from overriding hidden attribute
+  assert.match(styleCss, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
 
+  // 2. Account logged-in view & Change Password panel start hidden, with toggle button & password eye toggles present
+  assert.match(indexHtml, /id="auth-logged-in-view"[^>]*\bhidden\b/);
+  assert.match(indexHtml, /id="change-pw-panel"[^>]*\bhidden\b/);
+  assert.ok(indexHtml.includes('id="toggle-change-pw-btn"'));
 
+  const passwordIds = ['login-password', 'reg-password', 'reg-confirm-password', 'curr-pw', 'new-pw', 'confirm-new-pw'];
+  for (const pwId of passwordIds) {
+    assert.match(indexHtml, new RegExp(`<input[^>]*type="password"[^>]*id="${pwId}"`), `${pwId} must default to type="password"`);
+    assert.match(
+      indexHtml,
+      new RegExp(`<button[^>]*type="button"[^>]*class="password-toggle-btn"[^>]*data-password-target="${pwId}"[^>]*aria-pressed="false"`),
+      `${pwId} must have an accessible password-toggle-btn`
+    );
+  }
+  assert.match(styleCss, /\.password-input-wrap\s*\{/);
+  assert.match(styleCss, /\.password-toggle-btn\.is-revealed\s+\.icon-eye-off\s*\{\s*display:\s*block;/);
 
+  // 3. Split source chips & clean labels (no merged cultivation chip, no To Verify / Not available yet)
+  assert.ok(indexHtml.includes('data-source-id="calendar"'));
+  assert.ok(indexHtml.includes('data-source-id="irrigation"'));
+  assert.ok(indexHtml.includes('data-source-id="diseases"'));
+  assert.ok(indexHtml.includes('data-source-id="schemes"'));
+  assert.equal(indexHtml.includes('data-source-id="cultivation"'), false);
+  assert.equal(/To Verify|Not available yet/i.test(scriptJs), false);
+
+  // 4. Mandi UI formats zero min/max prices cleanly instead of currency zero, and sanitizes notices
+  assert.match(scriptJs, /minNum\s*>\s*0\s*\?\s*formatINR\(minNum\)\s*:\s*'—'/);
+  assert.match(scriptJs, /function sanitizeMarketNoticeText/);
+
+  // 5. Kannada TTS server failure renders sanitized farmer-friendly text (never GCP project ID or URLs) and password eye toggles update labels in EN/KN/HI
+  const vm = await import('node:vm');
+  const trCode = fs.readFileSync(path.join(ROOT, 'translations.js'), 'utf-8');
+  const trSandbox = { window: {} };
+  vm.runInNewContext(trCode, trSandbox);
+  const { en, kn, hi } = trSandbox.window.TRANSLATIONS;
+  assert.ok(en.auth_show_password && en.auth_hide_password);
+  assert.ok(kn.auth_show_password && kn.auth_hide_password);
+  assert.ok(hi.auth_show_password && hi.auth_hide_password);
+  const { speakText, applyLanguage } = await import('../script.js');
+
+  const elements = {
+    'global-voice-alert': { textContent: '', hidden: true },
+    'global-voice-alert-text': { textContent: '' },
+    'voice-alert-retry-btn': { hidden: true },
+    'results-voice-note': { textContent: '', hidden: true },
+    'mandi-trend-wrap': { hidden: false },
+    'mandi-trend-note': { textContent: '' },
+    'mandi-trend-badge': { hidden: false },
+    'mandi-trend-canvas': {},
+    'mandi-status-banner': { textContent: '', hidden: false }
+  };
+  const prevWindow = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevFetch = globalThis.fetch;
+  const prevAudio = globalThis.Audio;
+  try {
+    globalThis.Audio = class {};
+    globalThis.document = {
+      documentElement: { lang: 'en' },
+      title: '',
+      getElementById: (id) => elements[id] || null,
+      querySelectorAll: () => []
+    };
+    globalThis.fetch = async () =>
+      jsonResponse(
+        {
+          ok: false,
+          errorCode: 'TTS_SERVICE_DISABLED',
+          message:
+            'Cloud TTS disabled on project 657202844114 (https://console.developers.google.com/apis/api/texttospeech.googleapis.com)'
+        },
+        503
+      );
+    globalThis.window = {
+      TRANSLATIONS: trSandbox.window.TRANSLATIONS,
+      location: { protocol: 'http:', hostname: '127.0.0.1', origin: 'http://127.0.0.1:3000', search: '', hash: '' },
+      setTimeout,
+      speechSynthesis: {
+        speaking: false,
+        cancel: () => {},
+        getVoices: () => [{ lang: 'en-US', name: 'English US' }],
+        addEventListener: () => {},
+        removeEventListener: () => {}
+      }
+    };
+
+    applyLanguage('en');
+    assert.ok(elements['mandi-trend-note'].textContent.length > 0, 'Expected renderMandiTrendChart to execute cleanly');
+
+    await speakText('ರಾಗಿ ಬೆಳೆ ಸಲಹೆ', null);
+    const displayedAlert = elements['global-voice-alert-text'].textContent || elements['results-voice-note'].textContent;
+    assert.ok(displayedAlert.length > 10, 'Expected farmer-friendly fallback voice notice');
+    assert.equal(displayedAlert.includes('657202844114'), false, 'Must never expose GCP project ID');
+    assert.equal(/https?:\/\/|SERVICE_DISABLED|API_KEY/i.test(displayedAlert), false, 'Must never expose URLs or error codes');
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDoc;
+    globalThis.fetch = prevFetch;
+    globalThis.Audio = prevAudio;
+  }
+});
+
+test('Offline knowledge base answers "How to grow ragi?" in EN/KN/HI and Gemini Interactions API falls back cleanly', async () => {
+  const { searchFarmingKnowledge } = await import('../knowledge_base.js');
+
+  const enGrow = searchFarmingKnowledge({ message: 'How to grow ragi?', language: 'en' });
+  assert.equal(enGrow.matched, true);
+  assert.equal(enGrow.topicId, 'crop_guide_ragi');
+  assert.match(enGrow.replyText, /Ragi|Finger Millet/i);
+  assert.match(enGrow.replyText, /Sowing|Spacing|Soil/i);
+
+  const knGrow = searchFarmingKnowledge({ message: 'ರಾಗಿ ಬೆಳೆಯುವುದು ಹೇಗೆ?', language: 'kn' });
+  assert.equal(knGrow.matched, true);
+  assert.equal(knGrow.topicId, 'crop_guide_ragi');
+  assert.match(knGrow.replyText, /[\u0C80-\u0CFF]/);
+
+  const hiGrow = searchFarmingKnowledge({ message: 'रागी की खेती कैसे करें?', language: 'hi' });
+  assert.equal(hiGrow.matched, true);
+  assert.equal(hiGrow.topicId, 'crop_guide_ragi');
+  assert.match(hiGrow.replyText, /[\u0900-\u097F]/);
+
+  // Gemini Interactions API primary + gemini-2.5-flash fallback on 503
+  const seenModels = [];
+  const { tmpDir, config } = makeTempStoreConfig({ geminiApiKey: 'TEST_GEMINI_KEY_123' });
+  const { app } = createApp({
+    config,
+    aiClientFactory: () => ({
+      interactions: {
+        create: async ({ model }) => {
+          seenModels.push(`interactions:${model}`);
+          if (model === 'gemini-4-hydrogen') {
+            const err = new Error('503 Service Unavailable');
+            err.status = 503;
+            throw err;
+          }
+          return {
+            outputs: [{ type: 'text', text: 'Prepare fine tilth soil and sow ragi at 22 cm spacing.' }]
+          };
+        }
+      },
+      models: {
+        generateContent: async ({ model }) => {
+          seenModels.push(`models:${model}`);
+          return { text: 'Fallback content reply' };
+        }
+      }
+    })
+  });
+
+  await withServer(app, async (base) => {
+    const resp = await fetch(`${base}/api/chat/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'Tell me about ragi crop spacing and monsoon care',
+        language: 'en'
+      })
+    });
+    assert.equal(resp.status, 200);
+    const data = await resp.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.fallbackUsed, false);
+    assert.match(data.assistantMessage.content, /ragi/i);
+    assert.ok(seenModels.includes('interactions:gemini-4-hydrogen'));
+    assert.ok(seenModels.includes('interactions:gemini-2.5-flash'));
+  }, tmpDir);
+});

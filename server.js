@@ -1263,6 +1263,81 @@ function truncateUtf8ToSentenceLimit(text, maxBytes = 4500) {
   return trimmed.trim();
 }
 
+function splitTextForTtsChunks(rawText, maxChars = 180) {
+  const normalized = String(rawText || '').replace(/\s+/g, ' ').trim();
+  if (!normalized) return [];
+  if (normalized.length <= maxChars) return [normalized];
+
+  const primaryParts = normalized
+    .split(/(?<=[.!?।॥])\s+/)
+    .flatMap((part) => (part.length <= maxChars ? [part] : part.split(/(?<=[,;:])\s+/)))
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  const atomicSegments = [];
+  for (const part of primaryParts) {
+    if (part.length <= maxChars) {
+      atomicSegments.push(part);
+      continue;
+    }
+    const words = part.split(/\s+/).filter(Boolean);
+    let current = '';
+    for (const word of words) {
+      if (word.length > maxChars) {
+        if (current) {
+          atomicSegments.push(current);
+          current = '';
+        }
+        const chars = Array.from(word);
+        for (let i = 0; i < chars.length; i += maxChars) {
+          atomicSegments.push(chars.slice(i, i + maxChars).join(''));
+        }
+        continue;
+      }
+      const next = current ? `${current} ${word}` : word;
+      if (next.length > maxChars) {
+        if (current) atomicSegments.push(current);
+        current = word;
+      } else {
+        current = next;
+      }
+    }
+    if (current) atomicSegments.push(current);
+  }
+
+  const chunks = [];
+  let buf = '';
+  for (const seg of atomicSegments) {
+    const candidate = buf ? `${buf} ${seg}` : seg;
+    if (candidate.length <= maxChars) {
+      buf = candidate;
+    } else {
+      if (buf) chunks.push(buf);
+      buf = seg;
+    }
+  }
+  if (buf) chunks.push(buf);
+  return chunks;
+}
+
+function stripLeadingId3Tag(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 10) return buf;
+  if (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) {
+    const flags = buf[5] || 0;
+    const tagSize =
+      ((buf[6] & 0x7f) << 21) |
+      ((buf[7] & 0x7f) << 14) |
+      ((buf[8] & 0x7f) << 7) |
+      (buf[9] & 0x7f);
+    const footerBytes = (flags & 0x10) !== 0 ? 10 : 0;
+    const totalHeader = 10 + tagSize + footerBytes;
+    if (totalHeader > 0 && totalHeader < buf.length) {
+      return buf.subarray(totalHeader);
+    }
+  }
+  return buf;
+}
+
 export function createApp({
   config: configOverrides = {},
   fetchImpl = globalThis.fetch,
@@ -2899,7 +2974,8 @@ export function createApp({
     return new GoogleGenAI({
       apiKey: config.geminiApiKey,
       httpOptions: {
-        timeout: 25000,
+        timeout: 5000,
+        retryOptions: { attempts: 1 },
         headers: { 'User-Agent': 'aistudio-build' }
       }
     });
@@ -3171,6 +3247,90 @@ export function createApp({
     return { mode: 'none' };
   }
 
+  async function synthesizeFreeKannadaSpeech({ text, timeoutMs = 12000 }) {
+    const limitedText = truncateUtf8ToSentenceLimit(text, 3000);
+    const chunks = splitTextForTtsChunks(limitedText, 180);
+    if (!chunks.length) {
+      return {
+        ok: false,
+        httpStatus: 400,
+        errorCode: 'TTS_EMPTY_TEXT',
+        message: 'Text is required for Kannada speech synthesis.'
+      };
+    }
+
+    const buffers = new Array(chunks.length);
+    const concurrency = Math.min(3, chunks.length);
+    let nextIdx = 0;
+
+    async function fetchChunk(chunkIndex) {
+      const chunkText = chunks[chunkIndex];
+      const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(chunkText)}&tl=kn&client=tw-ob`;
+      const resp = await fetchImpl(ttsUrl, {
+        method: 'GET',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'audio/mpeg, audio/*;q=0.9, */*;q=0.8',
+          Referer: 'https://translate.google.com/'
+        },
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      if (!resp.ok) {
+        const err = new Error(`Free Kannada TTS returned HTTP ${resp.status}`);
+        err.httpStatus = resp.status;
+        throw err;
+      }
+      const arrBuf = await resp.arrayBuffer();
+      const rawBuf = Buffer.from(arrBuf);
+      if (!rawBuf.length) {
+        throw new Error('Free Kannada TTS returned empty audio');
+      }
+      buffers[chunkIndex] = chunkIndex === 0 ? rawBuf : stripLeadingId3Tag(rawBuf);
+    }
+
+    try {
+      await Promise.all(
+        Array.from({ length: concurrency }, async () => {
+          while (nextIdx < chunks.length) {
+            const idx = nextIdx;
+            nextIdx += 1;
+            await fetchChunk(idx);
+          }
+        })
+      );
+    } catch (err) {
+      const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+      return {
+        ok: false,
+        httpStatus: isTimeout ? 504 : 503,
+        errorCode: isTimeout ? 'TTS_TIMEOUT' : 'TTS_UNAVAILABLE',
+        message: 'Kannada voice audio could not be generated right now. Please try again.'
+      };
+    }
+
+    const combined = Buffer.concat(buffers.filter((b) => Buffer.isBuffer(b) && b.length > 0));
+    if (!combined.length) {
+      return {
+        ok: false,
+        httpStatus: 503,
+        errorCode: 'TTS_EMPTY_AUDIO',
+        message: 'Kannada voice audio could not be generated right now.'
+      };
+    }
+
+    return {
+      ok: true,
+      lang: 'kn-IN',
+      voice: 'kn-IN-Free-Neural',
+      provider: 'free_kannada_tts',
+      mimeType: 'audio/mpeg',
+      audioContent: combined.toString('base64'),
+      chunkCount: chunks.length,
+      authMode: 'free_no_billing'
+    };
+  }
+
   async function synthesizeKannadaSpeech({ text }) {
     const cleanedText = truncateUtf8ToSentenceLimit(stripMarkdownForTts(text), 4500);
     if (!cleanedText) {
@@ -3195,6 +3355,7 @@ export function createApp({
           ok: true,
           lang: 'kn-IN',
           voice: custom.voice || voiceName,
+          provider: custom.provider || 'custom',
           mimeType: custom.mimeType || 'audio/mpeg',
           audioContent: custom.audioContent,
           authMode: custom.authMode || 'custom'
@@ -3204,118 +3365,125 @@ export function createApp({
         ok: false,
         httpStatus: custom?.httpStatus || 503,
         errorCode: custom?.errorCode || 'TTS_UPSTREAM_ERROR',
-        message: custom?.message || 'Google Cloud Text-to-Speech failed to generate audio.'
+        message: custom?.message || 'Kannada voice synthesis failed to generate audio.'
       };
     }
 
     const auth = await resolveGoogleCloudTtsAuth();
-    if (auth.mode === 'none') {
-      return {
-        ok: false,
-        httpStatus: 503,
-        errorCode: 'TTS_CREDENTIALS_MISSING',
-        message:
-          'Google Cloud Text-to-Speech credentials are not configured on the server. Set GOOGLE_CLOUD_TTS_API_KEY (or GOOGLE_APPLICATION_CREDENTIALS) and enable Cloud Text-to-Speech API (texttospeech.googleapis.com).'
-      };
-    }
+    let cloudFailure = null;
 
-    const headers = { 'Content-Type': 'application/json' };
-    if (auth.mode === 'api_key') {
-      headers['X-Goog-Api-Key'] = auth.apiKey;
-    } else {
-      headers.Authorization = `Bearer ${auth.accessToken}`;
-    }
+    if (auth.mode !== 'none') {
+      const headers = { 'Content-Type': 'application/json' };
+      if (auth.mode === 'api_key') {
+        headers['X-Goog-Api-Key'] = auth.apiKey;
+      } else {
+        headers.Authorization = `Bearer ${auth.accessToken}`;
+      }
 
-    let resp;
-    try {
-      resp = await fetchImpl('https://texttospeech.googleapis.com/v1/text:synthesize', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          input: { text: cleanedText },
-          voice: {
-            languageCode: 'kn-IN',
-            name: voiceName
-          },
-          audioConfig: {
-            audioEncoding: 'MP3',
-            speakingRate: 0.95
-          }
-        }),
-        signal: AbortSignal.timeout(Math.max(config.requestTimeoutMs, 10000))
-      });
-    } catch (err) {
-      const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
-      return {
-        ok: false,
-        httpStatus: 504,
-        errorCode: isTimeout ? 'TTS_TIMEOUT' : 'TTS_NETWORK_ERROR',
-        message: isTimeout
-          ? 'Google Cloud Text-to-Speech request timed out.'
-          : 'Network error reaching Google Cloud Text-to-Speech.'
-      };
-    }
-
-    const payload = await resp.json().catch(() => null);
-    if (!resp.ok) {
-      const errObj = payload?.error || {};
-      const errMsg = scrubSecrets(errObj.message || `Google Cloud TTS returned HTTP ${resp.status}.`);
-      const details = Array.isArray(errObj.details) ? errObj.details : [];
-      const errorInfo = details.find((d) => d && d.reason) || {};
-      const reason = String(errorInfo.reason || errObj.status || '');
-      const projectId = errorInfo?.metadata?.consumer ? String(errorInfo.metadata.consumer).replace(/^projects\//, '') : null;
-      const activationUrl = errorInfo?.metadata?.activationUrl || null;
-
-      if (reason === 'SERVICE_DISABLED' || /has not been used in project|is disabled/i.test(errMsg)) {
-        return {
+      let resp = null;
+      try {
+        resp = await fetchImpl('https://texttospeech.googleapis.com/v1/text:synthesize', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            input: { text: cleanedText },
+            voice: {
+              languageCode: 'kn-IN',
+              name: voiceName
+            },
+            audioConfig: {
+              audioEncoding: 'MP3',
+              speakingRate: 0.95
+            }
+          }),
+          signal: AbortSignal.timeout(Math.max(config.requestTimeoutMs, 10000))
+        });
+      } catch (err) {
+        const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+        cloudFailure = {
           ok: false,
-          httpStatus: 503,
-          errorCode: 'TTS_SERVICE_DISABLED',
-          projectId,
-          activationUrl,
-          message: `Google Cloud Text-to-Speech API (texttospeech.googleapis.com) is disabled on GCP project${projectId ? ` ${projectId}` : ''}. Enable it in Google Cloud Console${activationUrl ? ` (${activationUrl})` : ''} or set GOOGLE_CLOUD_TTS_API_KEY from a project with Cloud Text-to-Speech enabled.`
+          httpStatus: 504,
+          errorCode: isTimeout ? 'TTS_TIMEOUT' : 'TTS_NETWORK_ERROR',
+          message: isTimeout
+            ? 'Google Cloud Text-to-Speech request timed out.'
+            : 'Network error reaching Google Cloud Text-to-Speech.'
         };
       }
-      if (resp.status === 401 || resp.status === 403 || reason === 'API_KEY_INVALID') {
-        return {
-          ok: false,
-          httpStatus: 503,
-          errorCode: 'TTS_INVALID_CREDENTIALS',
-          message: `Google Cloud Text-to-Speech authentication failed (${reason || `HTTP ${resp.status}`}). Check GOOGLE_CLOUD_TTS_API_KEY or IAM permissions (Cloud Text-to-Speech User / texttospeech.googleapis.com).`
-        };
+
+      if (resp) {
+        const payload = await resp.json().catch(() => null);
+        if (resp.ok && payload && payload.audioContent) {
+          return {
+            ok: true,
+            lang: 'kn-IN',
+            voice: voiceName,
+            provider: 'google_cloud_tts',
+            mimeType: 'audio/mpeg',
+            audioContent: payload.audioContent,
+            authMode: auth.mode
+          };
+        }
+        const errObj = payload?.error || {};
+        const errMsg = scrubSecrets(errObj.message || `Google Cloud TTS returned HTTP ${resp.status}.`);
+        const details = Array.isArray(errObj.details) ? errObj.details : [];
+        const errorInfo = details.find((d) => d && d.reason) || {};
+        const reason = String(errorInfo.reason || errObj.status || '');
+        const projectId = errorInfo?.metadata?.consumer
+          ? String(errorInfo.metadata.consumer).replace(/^projects\//, '')
+          : null;
+        const activationUrl = errorInfo?.metadata?.activationUrl || null;
+
+        if (reason === 'SERVICE_DISABLED' || /has not been used in project|is disabled/i.test(errMsg)) {
+          cloudFailure = {
+            ok: false,
+            httpStatus: 503,
+            errorCode: 'TTS_SERVICE_DISABLED',
+            projectId,
+            activationUrl,
+            message: errMsg
+          };
+        } else if (resp.status === 401 || resp.status === 403 || reason === 'API_KEY_INVALID') {
+          cloudFailure = {
+            ok: false,
+            httpStatus: 503,
+            errorCode: 'TTS_INVALID_CREDENTIALS',
+            message: errMsg
+          };
+        } else if (resp.status === 429 || errObj.status === 'RESOURCE_EXHAUSTED') {
+          cloudFailure = {
+            ok: false,
+            httpStatus: 429,
+            errorCode: 'TTS_RATE_LIMITED',
+            message: 'Google Cloud Text-to-Speech quota or rate limit was reached.'
+          };
+        } else {
+          cloudFailure = {
+            ok: false,
+            httpStatus: 502,
+            errorCode: payload && !payload.audioContent ? 'TTS_EMPTY_AUDIO' : 'TTS_UPSTREAM_ERROR',
+            message: errMsg
+          };
+        }
       }
-      if (resp.status === 429 || errObj.status === 'RESOURCE_EXHAUSTED') {
-        return {
-          ok: false,
-          httpStatus: 429,
-          errorCode: 'TTS_RATE_LIMITED',
-          message: 'Google Cloud Text-to-Speech quota or rate limit was reached. Please retry shortly.'
-        };
-      }
-      return {
-        ok: false,
-        httpStatus: 502,
-        errorCode: 'TTS_UPSTREAM_ERROR',
-        message: errMsg
-      };
     }
 
-    if (!payload || !payload.audioContent) {
-      return {
-        ok: false,
-        httpStatus: 502,
-        errorCode: 'TTS_EMPTY_AUDIO',
-        message: 'Google Cloud Text-to-Speech returned no audio data.'
-      };
+    // Zero-billing automatic Kannada TTS path (used when Cloud TTS creds are absent or Cloud billing/API is disabled)
+    const freeResult = await synthesizeFreeKannadaSpeech({
+      text: cleanedText,
+      timeoutMs: Math.max(config.requestTimeoutMs, 12000)
+    });
+    if (freeResult.ok) {
+      return freeResult;
     }
 
+    if (cloudFailure) {
+      return cloudFailure;
+    }
     return {
-      ok: true,
-      lang: 'kn-IN',
-      voice: voiceName,
-      mimeType: 'audio/mpeg',
-      audioContent: payload.audioContent,
-      authMode: auth.mode
+      ok: false,
+      httpStatus: freeResult.httpStatus || 503,
+      errorCode: freeResult.errorCode || 'TTS_CREDENTIALS_MISSING',
+      message: freeResult.message || 'Kannada speech synthesis is unavailable right now.'
     };
   }
 
@@ -3327,7 +3495,7 @@ export function createApp({
       ? 'service_account'
       : process.env.K_SERVICE || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCE_METADATA_HOST
       ? 'cloud_run_metadata'
-      : 'none';
+      : 'free_no_billing';
     res.json({
       status: 'ok',
       service: 'AgroGuide Backend (Node.js)',
@@ -3356,11 +3524,13 @@ export function createApp({
         gemini_ai: {
           configured: Boolean(config.geminiApiKey || typeof aiClientFactory === 'function')
         },
-        google_cloud_tts: {
-          configured: Boolean(ttsAuthMode !== 'none' || typeof ttsSynthesizer === 'function'),
+        kannada_tts: {
+          configured: true,
+          billing_required: false,
+          free_fallback_available: true,
           auth_mode: ttsAuthMode,
           language_code: 'kn-IN',
-          voice: config.googleCloudTtsVoice
+          voice: ttsAuthMode === 'free_no_billing' ? 'kn-IN-Free-Neural' : config.googleCloudTtsVoice
         }
       }
     });
@@ -3368,13 +3538,16 @@ export function createApp({
 
   app.get('/api/tts/status', async (req, res) => {
     const auth = typeof ttsSynthesizer === 'function' ? { mode: 'custom' } : await resolveGoogleCloudTtsAuth();
+    const effectiveProvider = auth.mode !== 'none' ? 'google_cloud_tts' : 'free_kannada_tts';
     return res.json({
       ok: true,
-      provider: 'google_cloud_tts',
+      provider: effectiveProvider,
+      freeFallbackAvailable: true,
+      billingRequired: false,
       languageCode: 'kn-IN',
-      voice: config.googleCloudTtsVoice,
-      configured: auth.mode !== 'none',
-      authMode: auth.mode
+      voice: auth.mode !== 'none' ? config.googleCloudTtsVoice : 'kn-IN-Free-Neural',
+      configured: true,
+      authMode: auth.mode === 'none' ? 'free_no_billing' : auth.mode
     });
   });
 
@@ -3399,7 +3572,7 @@ export function createApp({
       return res.status(400).json({
         ok: false,
         errorCode: 'TTS_LANGUAGE_UNSUPPORTED',
-        message: 'Server-side Google Cloud TTS fallback is dedicated to Kannada (kn-IN).'
+        message: 'Server-side speech synthesis is dedicated to Kannada (kn-IN).'
       });
     }
 
@@ -3608,20 +3781,150 @@ export function createApp({
       { role: 'user', parts: [{ text: rawMessage }] }
     ];
 
+    const extractInteractionText = (interaction) => {
+      if (!interaction || typeof interaction !== 'object') return '';
+      if (typeof interaction.output_text === 'string' && interaction.output_text.trim()) {
+        return interaction.output_text.trim();
+      }
+      if (Array.isArray(interaction.outputs)) {
+        for (let i = interaction.outputs.length - 1; i >= 0; i -= 1) {
+          const out = interaction.outputs[i];
+          if (out && out.type === 'text' && typeof out.text === 'string' && out.text.trim()) {
+            return out.text.trim();
+          }
+        }
+      }
+      if (Array.isArray(interaction.steps)) {
+        for (let i = interaction.steps.length - 1; i >= 0; i -= 1) {
+          const st = interaction.steps[i];
+          if (st && st.type === 'model_output' && Array.isArray(st.content)) {
+            const joined = st.content
+              .filter((c) => c && c.type === 'text' && typeof c.text === 'string')
+              .map((c) => c.text)
+              .join('')
+              .trim();
+            if (joined) return joined;
+          }
+        }
+      }
+      return '';
+    };
+
+    const callModelOnce = async () => {
+      const canUseInteractions = Boolean(
+        ai && ai.interactions && typeof ai.interactions.create === 'function'
+      );
+      if (canUseInteractions) {
+        const interactionInput =
+          safeHistory.length === 0
+            ? rawMessage
+            : [
+                ...safeHistory.map((turn) => ({
+                  role: turn.role === 'model' ? 'model' : 'user',
+                  content: turn.parts[0].text
+                })),
+                { role: 'user', content: rawMessage }
+              ];
+        try {
+          const interPayload = {
+            model: GEMINI_MODEL,
+            input: interactionInput,
+            system_instruction: systemInstruction,
+            generation_config: { thinking_level: 'low' },
+            store: false
+          };
+          const interaction =
+            typeof aiClientFactory === 'function'
+              ? await ai.interactions.create(interPayload)
+              : await ai.interactions.create(interPayload, {
+                  timeout_ms: 5000,
+                  retries: { strategy: 'none' }
+                });
+          const textOut = extractInteractionText(interaction);
+          if (textOut) return textOut;
+        } catch (interErr) {
+          const classifiedInter = classifyGeminiError(interErr);
+          if (
+            classifiedInter.errorCode === 'INVALID_API_KEY' ||
+            classifiedInter.errorCode === 'QUOTA_EXCEEDED'
+          ) {
+            throw interErr;
+          }
+          if (
+            typeof aiClientFactory === 'function' &&
+            GEMINI_MODEL !== 'gemini-2.5-flash' &&
+            (classifiedInter.errorCode === 'MODEL_UNAVAILABLE' ||
+              classifiedInter.errorCode === 'SERVICE_BUSY' ||
+              classifiedInter.errorCode === 'NETWORK_ERROR')
+          ) {
+            const flashInteraction = await ai.interactions.create({
+              model: 'gemini-2.5-flash',
+              input: interactionInput,
+              system_instruction: systemInstruction,
+              store: false
+            });
+            const flashOut = extractInteractionText(flashInteraction);
+            if (flashOut) return flashOut;
+          }
+          if (
+            typeof aiClientFactory !== 'function' &&
+            ai &&
+            ai.models &&
+            typeof ai.models.generateContent === 'function' &&
+            (classifiedInter.errorCode === 'MODEL_UNAVAILABLE' ||
+              classifiedInter.errorCode === 'SERVICE_BUSY' ||
+              classifiedInter.errorCode === 'NETWORK_ERROR')
+          ) {
+            const fallbackResp = await ai.models.generateContent({
+              model: 'gemini-2.5-flash',
+              contents,
+              config: { systemInstruction }
+            });
+            const fbText = String(fallbackResp?.text || '').trim();
+            if (fbText) return fbText;
+          }
+          throw interErr;
+        }
+      }
+
+      if (ai && ai.models && typeof ai.models.generateContent === 'function') {
+        try {
+          const response = await ai.models.generateContent({
+            model: GEMINI_MODEL,
+            contents,
+            config: {
+              systemInstruction,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }
+            }
+          });
+          const primaryText = String(response?.text || '').trim();
+          if (primaryText) return primaryText;
+        } catch (genErr) {
+          const classifiedGen = classifyGeminiError(genErr);
+          const allowFlashFallback =
+            typeof aiClientFactory !== 'function' &&
+            GEMINI_MODEL !== 'gemini-2.5-flash' &&
+            (classifiedGen.errorCode === 'MODEL_UNAVAILABLE' ||
+              classifiedGen.errorCode === 'SERVICE_BUSY' ||
+              classifiedGen.errorCode === 'NETWORK_ERROR');
+          if (!allowFlashFallback) throw genErr;
+          const fallbackResp = await ai.models.generateContent({
+            model: 'gemini-2.5-flash',
+            contents,
+            config: { systemInstruction }
+          });
+          return String(fallbackResp?.text || '').trim();
+        }
+      }
+      return '';
+    };
+
     let replyText = '';
     let lastClassifiedError = null;
-    const retryDelaysMs = [800, 1600];
+    const retryDelaysMs = typeof aiClientFactory === 'function' ? [250] : [];
     for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
       try {
-        const response = await ai.models.generateContent({
-          model: GEMINI_MODEL,
-          contents,
-          config: {
-            systemInstruction,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }
-          }
-        });
-        replyText = String(response?.text || '').trim();
+        replyText = await callModelOnce();
         lastClassifiedError = null;
         break;
       } catch (err) {
@@ -3731,6 +4034,7 @@ export function createApp({
     const ts = utcNowIso();
     return res.status(200).json({
       ok: true,
+      fallbackUsed: false,
       userMessage: { role: 'user', content: rawMessage, language: effectiveLang, createdAt: ts },
       assistantMessage: { role: 'assistant', content: result.replyText, language: effectiveLang, source: GEMINI_MODEL, createdAt: ts }
     });

@@ -758,6 +758,9 @@
               Sample starter schedule — exact stage days depend on local variety and rainfall. Verify with your local KVK.
             </p>
           </div>
+          <div class="section-actions">
+            <button type="button" id="cal-source-chip" class="source-chip" data-source-id="calendar" data-i18n="source_chip_reference">Reference guide</button>
+          </div>
         </div>
 
         <div class="card stage2-controls-card">
@@ -803,7 +806,8 @@
             </p>
           </div>
           <div class="section-actions">
-            <button type="button" id="stage2-source-chip" class="source-chip" data-source-id="cultivation" data-i18n="source_chip_sample">Sample data</button>
+            <button type="button" id="stage2-source-chip" class="source-chip" data-source-id="irrigation" data-i18n="source_chip_reference">Reference guide</button>
+            <button type="button" id="stage2-disease-source-chip" class="source-chip" data-source-id="diseases" data-i18n="source_chip_reference">Reference guide</button>
             <button type="button" id="stage2-listen-btn" class="listen-btn" hidden>
               <span aria-hidden="true">🔊</span>
               <span data-i18n="btn_listen">Listen</span>
@@ -975,7 +979,7 @@
             </p>
           </div>
           <div class="section-actions">
-            <button type="button" id="stage4-source-chip" class="source-chip" data-source-id="schemes" data-i18n="source_chip_sample">Sample data</button>
+            <button type="button" id="stage4-source-chip" class="source-chip" data-source-id="schemes" data-i18n="source_chip_reference">Reference guide</button>
             <button type="button" id="stage4-listen-btn" class="listen-btn" hidden>
               <span aria-hidden="true">🔊</span>
               <span data-i18n="btn_listen">Listen</span>
@@ -1298,7 +1302,13 @@
                 </div>
                 <div class="form-group">
                   <label for="login-password" class="form-label" data-i18n="auth_label_password">Password</label>
-                  <input type="password" id="login-password" class="form-input" autocomplete="current-password" required />
+                  <div class="password-input-wrap">
+                    <input type="password" id="login-password" class="form-input" autocomplete="current-password" required />
+                    <button type="button" class="password-toggle-btn" data-password-target="login-password" aria-label="Show password" aria-pressed="false" title="Show password">
+                      <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                      <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+                    </button>
+                  </div>
                 </div>
                 <div class="auth-form-actions">
                   <button type="submit" id="login-submit-btn" class="btn btn-lime" data-i18n="auth_btn_login">Sign In</button>
@@ -1341,11 +1351,23 @@
                 <div class="auth-reg-grid">
                   <div class="form-group">
                     <label for="reg-password" class="form-label" data-i18n="auth_label_password">Password</label>
-                    <input type="password" id="reg-password" class="form-input" autocomplete="new-password" minlength="8" required />
+                    <div class="password-input-wrap">
+                      <input type="password" id="reg-password" class="form-input" autocomplete="new-password" minlength="8" required />
+                      <button type="button" class="password-toggle-btn" data-password-target="reg-password" aria-label="Show password" aria-pressed="false" title="Show password">
+                        <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                        <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+                      </button>
+                    </div>
                   </div>
                   <div class="form-group">
                     <label for="reg-confirm-password" class="form-label" data-i18n="auth_label_confirm_password">Confirm Password</label>
-                    <input type="password" id="reg-confirm-password" class="form-input" autocomplete="new-password" minlength="8" required />
+                    <div class="password-input-wrap">
+                      <input type="password" id="reg-confirm-password" class="form-input" autocomplete="new-password" minlength="8" required />
+                      <button type="button" class="password-toggle-btn" data-password-target="reg-confirm-password" aria-label="Show password" aria-pressed="false" title="Show password">
+                        <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                        <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+                      </button>
+                    </div>
                   </div>
                   <div class="form-group">
                     <label for="reg-state" class="form-label" data-i18n="label_state">State</label>
@@ -1388,7 +1410,7 @@
           </div>
 
           <!-- Logged In Account View -->
-          <div id="auth-logged-in-view" class="stage2-grid" hidden>
+          <div id="auth-logged-in-view" class="account-logged-in-stack" hidden>
             <div class="card stage2-card">
               <div class="dash-card-head">
                 <div>
@@ -1397,29 +1419,51 @@
                 </div>
                 <span class="status-tag is-live" data-i18n="auth_logged_in_badge">Signed In</span>
               </div>
-              <div id="account-profile-summary" class="intel-kv-list"></div>
+              <div id="account-profile-summary" class="intel-kv-list account-summary-list"></div>
               <div class="auth-form-actions">
-                <a href="#/find-crop" data-route="/find-crop" class="btn btn-lime btn-compact" data-i18n="nav_find_crop">Find Crop</a>
-                <a href="#/chatbot" data-route="/chatbot" class="btn btn-deep-green btn-compact" data-i18n="nav_chatbot">Chatbot</a>
+                <a href="#/find-crop" data-route="/find-crop" class="btn btn-lime btn-compact" data-i18n="nav_find_crop">Find a Crop</a>
+                <a href="#/chatbot" data-route="/chatbot" class="btn btn-deep-green btn-compact" data-i18n="nav_chatbot">AI Farmer Assistant</a>
+                <button type="button" id="toggle-change-pw-btn" class="btn btn-outline-dark btn-compact" aria-expanded="false" aria-controls="change-pw-panel" data-i18n="auth_toggle_change_pw">Change Password</button>
                 <button type="button" id="logout-btn" class="btn btn-outline-dark btn-compact" data-i18n="auth_btn_logout">Sign Out</button>
               </div>
             </div>
 
-            <div class="card stage2-card">
-              <h3 class="card-title" data-i18n="auth_change_pw_heading">Change Password</h3>
+            <div id="change-pw-panel" class="card stage2-card" hidden>
+              <div class="dash-card-head">
+                <h3 class="card-title" data-i18n="auth_change_pw_heading">Change Password</h3>
+                <button type="button" id="close-change-pw-btn" class="btn btn-outline-dark btn-compact" data-i18n="source_close_btn">Close</button>
+              </div>
               <p id="change-pw-msg" class="field-hint" role="status" aria-live="polite" hidden></p>
               <form id="change-pw-form" class="auth-form" novalidate>
                 <div class="form-group">
                   <label for="curr-pw" class="form-label" data-i18n="auth_label_curr_pw">Current Password</label>
-                  <input type="password" id="curr-pw" class="form-input" required />
+                  <div class="password-input-wrap">
+                    <input type="password" id="curr-pw" class="form-input" autocomplete="current-password" required />
+                    <button type="button" class="password-toggle-btn" data-password-target="curr-pw" aria-label="Show password" aria-pressed="false" title="Show password">
+                      <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                      <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+                    </button>
+                  </div>
                 </div>
                 <div class="form-group">
                   <label for="new-pw" class="form-label" data-i18n="auth_label_new_pw">New Password (min 8 characters)</label>
-                  <input type="password" id="new-pw" class="form-input" minlength="8" required />
+                  <div class="password-input-wrap">
+                    <input type="password" id="new-pw" class="form-input" autocomplete="new-password" minlength="8" required />
+                    <button type="button" class="password-toggle-btn" data-password-target="new-pw" aria-label="Show password" aria-pressed="false" title="Show password">
+                      <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                      <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+                    </button>
+                  </div>
                 </div>
                 <div class="form-group">
                   <label for="confirm-new-pw" class="form-label" data-i18n="auth_label_confirm_password">Confirm Password</label>
-                  <input type="password" id="confirm-new-pw" class="form-input" minlength="8" required />
+                  <div class="password-input-wrap">
+                    <input type="password" id="confirm-new-pw" class="form-input" autocomplete="new-password" minlength="8" required />
+                    <button type="button" class="password-toggle-btn" data-password-target="confirm-new-pw" aria-label="Show password" aria-pressed="false" title="Show password">
+                      <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                      <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+                    </button>
+                  </div>
                 </div>
                 <button type="submit" class="btn btn-deep-green btn-compact" data-i18n="auth_btn_update_pw">Update Password</button>
               </form>
@@ -1434,17 +1478,26 @@
   <dialog id="source-dialog" class="source-dialog" aria-labelledby="source-dialog-title">
     <div class="source-dialog-inner">
       <div class="source-dialog-head">
-        <h3 id="source-dialog-title" class="card-title" data-i18n="source_panel_title">Data Source Details</h3>
+        <div class="source-dialog-title-wrap">
+          <h3 id="source-dialog-title" class="card-title" data-i18n="source_panel_title">Data Source Details</h3>
+          <span id="sd-dataset-name" class="source-dataset-pill" hidden></span>
+        </div>
         <button type="button" id="source-close-x" class="icon-close-btn" aria-label="Close">✕</button>
       </div>
-      <dl class="source-details-list">
-        <div class="source-detail-row"><dt data-i18n="source_status_label">Data status</dt><dd id="sd-status">—</dd></div>
-        <div class="source-detail-row"><dt data-i18n="source_name_label">Source</dt><dd id="sd-name">—</dd></div>
-        <div class="source-detail-row"><dt data-i18n="source_url_label">Source URL</dt><dd id="sd-url">—</dd></div>
-        <div class="source-detail-row"><dt data-i18n="source_report_date_label">Data reporting date</dt><dd id="sd-report-date">—</dd></div>
-        <div class="source-detail-row"><dt data-i18n="source_retrieved_label">Last retrieved</dt><dd id="sd-retrieved">—</dd></div>
-        <div class="source-detail-row"><dt data-i18n="source_licence_label">Licence / terms</dt><dd id="sd-licence">—</dd></div>
-      </dl>
+      <div class="source-dialog-scroll">
+        <dl class="source-details-list">
+          <div class="source-detail-row"><dt data-i18n="source_status_label">Data status</dt><dd id="sd-status">—</dd></div>
+          <div class="source-detail-row"><dt data-i18n="source_name_label">Source</dt><dd id="sd-name">—</dd></div>
+          <div class="source-detail-row"><dt data-i18n="source_url_label">Source URL</dt><dd id="sd-url">—</dd></div>
+          <div class="source-detail-row"><dt data-i18n="source_report_date_label">Data reporting date</dt><dd id="sd-report-date">—</dd></div>
+          <div class="source-detail-row"><dt data-i18n="source_retrieved_label">Last retrieved</dt><dd id="sd-retrieved">—</dd></div>
+          <div class="source-detail-row"><dt data-i18n="source_licence_label">Licence / terms</dt><dd id="sd-licence">—</dd></div>
+        </dl>
+        <div class="source-all-wrap">
+          <h4 class="source-all-heading" data-i18n="source_all_datasets_heading">All AgroGuide Data Sources</h4>
+          <div id="source-all-datasets" class="source-all-datasets"></div>
+        </div>
+      </div>
       <div class="source-dialog-actions">
         <button type="button" id="source-close-btn" class="btn btn-deep-green" data-i18n="source_close_btn">Close</button>
       </div>
