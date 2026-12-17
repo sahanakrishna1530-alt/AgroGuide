@@ -3131,6 +3131,42 @@ select {
   gap: 12px;
 }
 
+.gps-privacy-note {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.gps-status-msg {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.gps-status-msg[hidden] {
+  display: none;
+}
+
+.gps-status-msg.is-loading {
+  background: #edf5ea;
+  border: 1px solid #96b888;
+  color: var(--deep-green-dark);
+}
+
+.gps-status-msg.is-error {
+  background: #fff4e5;
+  border: 1px solid #e0a347;
+  color: #7c2d12;
+}
+
+.gps-status-msg.is-success {
+  background: #e8f5e9;
+  border: 1px solid var(--deep-green);
+  color: var(--deep-green-dark);
+}
+
 .gps-confirm-box {
   padding: 12px 14px;
   border-radius: var(--radius-sm);
@@ -3143,10 +3179,45 @@ select {
   gap: 10px;
 }
 
+.gps-confirm-box[hidden] {
+  display: none;
+}
+
+.gps-confirm-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.gps-detected-details {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--deep-green-dark);
+}
+
+.gps-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .location-dropdown-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+}
+
+@media (max-width: 760px) {
+  .location-dropdown-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .location-dropdown-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .location-actions-row {
@@ -3166,7 +3237,7 @@ select {
 }
 
 .weather-metrics-6 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
 
 .hero-landing {

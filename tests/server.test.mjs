@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createApp, classifyDailyFreshness } from '../server.js';
+import { createApp, classifyDailyFreshness, extractNominatimAddress } from '../server.js';
 import {
   DEFAULT_MARKET_CONFIG,
   filterSuitableCrops,
@@ -2838,6 +2838,1819 @@ test('CEDA takes priority over older stored records when data.gov.in returns 403
     assert.equal(stFailJson.ok, false);
     assert.equal(stFailJson.authenticated, false);
     assert.match(stFailJson.message, /401|expired|rejected/i);
+
+    // 3. When CEDA returns 401 on refresh=1, storedStore fallback still serves sanitized records without zero prices
+    const fallbackRes = await fetch(`${base}/api/markets/prices?state=Karnataka&commodity=Ragi&refresh=1`);
+    assert.equal(fallbackRes.status, 200);
+    const fallbackJson = await fallbackRes.json();
+    assert.equal(fallbackJson.ok, true);
+    assert.equal(fallbackJson.data_status, 'stored');
+    assert.equal(fallbackJson.is_stored_fallback, true);
+    assert.equal(fallbackJson.provider_diagnostics.ceda_optional, 'auth_failed_401');
+    const oldStoredRow = fallbackJson.records.find((r) => r.market === 'Old Stored APMC');
+    assert.ok(oldStoredRow, 'Expected stored fallback row when CEDA auth failed');
+    assert.equal(oldStoredRow.min_price, null, 'Stored row min_price=0 must sanitize to null');
+    assert.equal(oldStoredRow.max_price, null, 'Stored row max_price=0 must sanitize to null');
   }, tmpDir);
 });
+
+test('Mandi Board loadMandiDashboard renders CEDA prices, reporting date, dash for null prices, and accurate source attribution', async () => {
+  const vm = await import('node:vm');
+  const trCode = fs.readFileSync(path.join(ROOT, 'translations.js'), 'utf-8');
+  const trSandbox = { window: {} };
+  vm.runInNewContext(trCode, trSandbox);
+  const { loadMandiDashboard, appState, sourceRegistry } = await import('../script.js');
+
+  const makeEl = (tag = 'div') => ({
+    tagName: tag.toUpperCase(),
+    textContent: '',
+    value: '',
+    hidden: false,
+    className: '',
+    innerHTML: '',
+    children: [],
+    classList: {
+      add: () => {},
+      remove: () => {}
+    },
+    addEventListener: () => {},
+    appendChild(child) {
+      this.children.push(child);
+    }
+  });
+
+  const tbody = makeEl('tbody');
+  const mobileCards = makeEl('div');
+  const banner = makeEl('div');
+  const cedaAttrib = makeEl('p');
+  const elements = {
+    'mandi-crop-input': { value: 'Ragi' },
+    'mandi-state-select': { value: 'Karnataka' },
+    'mandi-district-select': { value: '' },
+    'mandi-market-select': makeEl('select'),
+    'mandi-date-input': { value: '' },
+    'mandi-status-banner': banner,
+    'mandi-last-updated': makeEl('span'),
+    'mandi-compare-summary': makeEl('div'),
+    'mandi-prices-wrap': makeEl('div'),
+    'mandi-table-body': tbody,
+    'mandi-mobile-cards': mobileCards,
+    'mandi-ceda-attribution': cedaAttrib,
+    'mandi-trend-wrap': makeEl('div'),
+    'mandi-trend-note': makeEl('p'),
+    'mandi-trend-badge': makeEl('span'),
+    'mandi-trend-canvas': makeEl('canvas'),
+    'mandi-quick-crops': makeEl('div'),
+    'mandi-msp-strip': makeEl('div'),
+    'mandi-msp-text': makeEl('span')
+  };
+
+  const prevWindow = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevFetch = globalThis.fetch;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  try {
+    const store = new Map();
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { onLine: true },
+      configurable: true
+    });
+    globalThis.document = {
+      documentElement: { lang: 'en' },
+      title: '',
+      getElementById: (id) => elements[id] || null,
+      querySelectorAll: () => [],
+      createElement: (tag) => makeEl(tag)
+    };
+    globalThis.window = {
+      TRANSLATIONS: trSandbox.window.TRANSLATIONS,
+      location: { protocol: 'http:', hostname: '127.0.0.1', origin: 'http://127.0.0.1:3000', search: '', hash: '', pathname: '/' },
+      localStorage: {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k)
+      },
+      setTimeout,
+      clearTimeout
+    };
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes('/api/markets/prices/history')) {
+        return jsonResponse({ ok: false, records: [], message: 'No history' }, 503);
+      }
+      if (u.includes('/api/markets/prices')) {
+        return jsonResponse({
+          ok: true,
+          data_status: 'delayed',
+          is_delayed: true,
+          source: 'CEDA Ashoka Agri Market Data API (Agmarknet)',
+          source_url: 'https://api.ceda.ashoka.edu.in/',
+          reporting_date: '2026-12-15',
+          records: [
+            {
+              commodity: 'Ragi (Finger Millet)',
+              variety: 'Local',
+              state: 'Karnataka',
+              district: 'Dharwad',
+              market: 'Hubballi APMC',
+              min_price: null,
+              max_price: 3650,
+              modal_price: 3420,
+              unit: 'INR/quintal',
+              reporting_date: '2026-12-15',
+              source: 'CEDA Ashoka Agri Market Data API (Agmarknet)',
+              data_status: 'delayed',
+              is_delayed: true
+            }
+          ],
+          warning: 'Showing latest verified Ragi (Finger Millet) APMC prices from CEDA (latest available reporting date: 2026-12-15).'
+        });
+      }
+      return jsonResponse({ ok: true, geographies: [], markets: [] });
+    };
+
+    appState.lang = 'en';
+    appState.isStaticHost = false;
+    await loadMandiDashboard({ compareNearby: false, forceRefresh: true });
+
+    assert.equal(appState.mandiBoard.records.length, 1);
+    assert.equal(appState.mandiBoard.reportingDate, '2026-12-15');
+    assert.equal(sourceRegistry.market.sourceName, 'CEDA Ashoka Agri Market Data API (Agmarknet)');
+    assert.equal(sourceRegistry.market.sourceUrl, 'https://api.ceda.ashoka.edu.in/');
+    assert.equal(sourceRegistry.market.reportingDate, '2026-12-15');
+    assert.equal(cedaAttrib.hidden, false);
+    assert.equal(tbody.children.length, 1);
+    assert.match(tbody.children[0].innerHTML, /Hubballi APMC/);
+    assert.match(tbody.children[0].innerHTML, /2026-12-15/);
+    assert.match(tbody.children[0].innerHTML, /<td>—<\/td>/, 'Null min_price must render as dash');
+    assert.match(banner.textContent, /2026-12-15/);
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDoc;
+    globalThis.fetch = prevFetch;
+    if (prevNavDesc) {
+      Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    }
+  }
+});
+
+function createMiniDomNode(tagName, opts = {}) {
+  const attrs = new Map();
+  if (opts.attrs) {
+    for (const [k, v] of Object.entries(opts.attrs)) {
+      if (v !== undefined && v !== null) attrs.set(k, String(v));
+    }
+  }
+  const classSet = new Set(
+    String(opts.className || '')
+      .split(/\s+/)
+      .filter(Boolean)
+  );
+  const node = {
+    nodeType: 1,
+    tagName: String(tagName || 'div').toUpperCase(),
+    id: opts.id || '',
+    hidden: Boolean(opts.hidden),
+    open: opts.open !== undefined ? Boolean(opts.open) : true,
+    value: opts.value !== undefined ? String(opts.value) : '',
+    type: opts.type || '',
+    selectedIndex: opts.selectedIndex !== undefined ? opts.selectedIndex : -1,
+    style: opts.style || {},
+    dataset: { ...(opts.dataset || {}) },
+    childNodes: [],
+    parentElement: null,
+    classList: {
+      contains: (c) => classSet.has(c),
+      add: (...cs) => cs.forEach((c) => classSet.add(c)),
+      remove: (...cs) => cs.forEach((c) => classSet.delete(c)),
+      toggle: (c, force) => {
+        if (force === true) {
+          classSet.add(c);
+          return true;
+        }
+        if (force === false) {
+          classSet.delete(c);
+          return false;
+        }
+        if (classSet.has(c)) {
+          classSet.delete(c);
+          return false;
+        }
+        classSet.add(c);
+        return true;
+      }
+    },
+    hasAttribute: (name) => (name === 'hidden' ? Boolean(node.hidden) : attrs.has(name)),
+    getAttribute: (name) => {
+      if (name === 'id') return node.id || null;
+      if (name === 'class') return Array.from(classSet).join(' ');
+      return attrs.has(name) ? attrs.get(name) : null;
+    },
+    setAttribute: (name, val) => {
+      if (name === 'id') node.id = String(val);
+      attrs.set(name, String(val));
+    },
+    append(...items) {
+      for (const item of items) {
+        if (typeof item === 'string') {
+          node.childNodes.push({ nodeType: 3, nodeValue: item, parentElement: node });
+        } else if (item && typeof item === 'object') {
+          item.parentElement = node;
+          node.childNodes.push(item);
+        }
+      }
+      return node;
+    },
+    get textContent() {
+      return node.childNodes
+        .map((c) => (c.nodeType === 3 ? c.nodeValue : c.textContent))
+        .join('');
+    },
+    set textContent(v) {
+      node.childNodes = v ? [{ nodeType: 3, nodeValue: String(v), parentElement: node }] : [];
+    },
+    get options() {
+      return node.childNodes.filter((c) => c.nodeType === 1 && c.tagName === 'OPTION');
+    },
+    closest(selector) {
+      let cur = node;
+      while (cur) {
+        if (matchesSimpleSelector(cur, selector)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    },
+    querySelector(selector) {
+      return node.querySelectorAll(selector)[0] || null;
+    },
+    querySelectorAll(selector) {
+      const parts = selector
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const hits = [];
+      const walk = (el) => {
+        for (const ch of el.childNodes || []) {
+          if (ch.nodeType !== 1) continue;
+          if (parts.some((p) => matchesDescendantSelector(ch, p, el))) {
+            hits.push(ch);
+          }
+          walk(ch);
+        }
+      };
+      walk(node);
+      return hits;
+    }
+  };
+  if (opts.text) {
+    node.childNodes.push({ nodeType: 3, nodeValue: String(opts.text), parentElement: node });
+  }
+  if (Array.isArray(opts.children)) {
+    node.append(...opts.children);
+  }
+  return node;
+}
+
+function matchesSimpleSelector(el, sel) {
+  if (!el || el.nodeType !== 1) return false;
+  let rest = sel.trim();
+  if (!rest) return false;
+  const tagMatch = rest.match(/^[a-zA-Z0-9_-]+/);
+  if (tagMatch) {
+    if (el.tagName !== tagMatch[0].toUpperCase()) return false;
+    rest = rest.slice(tagMatch[0].length);
+  }
+  while (rest.length > 0) {
+    if (rest.startsWith('#')) {
+      const m = rest.match(/^#([a-zA-Z0-9_-]+)/);
+      if (!m || el.id !== m[1]) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith('.')) {
+      const m = rest.match(/^\.([a-zA-Z0-9_-]+)/);
+      if (!m || !el.classList.contains(m[1])) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith('[')) {
+      const m = rest.match(/^\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]/);
+      if (!m) return false;
+      const val = el.getAttribute(m[1]);
+      if (val === null) return false;
+      if (m[2] !== undefined && val !== m[2]) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith(':checked')) {
+      return false;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+function matchesDescendantSelector(el, sel) {
+  const tokens = sel.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return false;
+  if (!matchesSimpleSelector(el, tokens[tokens.length - 1])) return false;
+  let cur = el.parentElement;
+  for (let i = tokens.length - 2; i >= 0; i -= 1) {
+    while (cur && !matchesSimpleSelector(cur, tokens[i])) {
+      cur = cur.parentElement;
+    }
+    if (!cur) return false;
+    cur = cur.parentElement;
+  }
+  return true;
+}
+
+test('Voice assistance: section HTML wiring, distinct per-section extraction, dynamic crop & chat updates, multilingual EN/KN/HI playback, Stop controls, and async race safety', async () => {
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const expectedSpeechKeys = [
+    'section:results',
+    'section:guide',
+    'section:weather',
+    'section:chat-latest',
+    'section:before-cultivation',
+    'section:calendar',
+    'section:stage2',
+    'section:stage3',
+    'section:stage4',
+    'section:mandi',
+    'section:profile',
+    'section:crop-detail'
+  ];
+  for (const key of expectedSpeechKeys) {
+    assert.ok(
+      indexHtml.includes(`data-speech-key="${key}"`),
+      `index.html missing Listen button for ${key}`
+    );
+    const stopFor = key === 'section:chat-latest' ? 'chat' : key;
+    assert.match(
+      indexHtml,
+      new RegExp(`class="[^"]*voice-stop-btn[^"]*"[^>]*data-stop-for="${stopFor}"[^>]*\\bhidden\\b`),
+      `index.html missing default-hidden Stop Audio button for ${stopFor}`
+    );
+  }
+
+  const vm = await import('node:vm');
+  const trCode = fs.readFileSync(path.join(ROOT, 'translations.js'), 'utf-8');
+  const trSandbox = { window: {} };
+  vm.runInNewContext(trCode, trSandbox);
+  const {
+    extractVisibleSectionText,
+    buildSectionSpeechText,
+    speakSection,
+    stopSpeech,
+    appState
+  } = await import('../script.js');
+
+  const rootDoc = createMiniDomNode('body');
+  const makeListenBtn = (id, key) =>
+    createMiniDomNode('button', {
+      id,
+      className: 'listen-btn',
+      attrs: { 'data-speech-key': key, 'aria-pressed': 'false' },
+      children: [createMiniDomNode('span', { className: 'listen-btn-label', text: 'Listen' })]
+    });
+  const makeStopBtn = (id, stopFor) =>
+    createMiniDomNode('button', {
+      id,
+      className: 'voice-stop-btn',
+      hidden: true,
+      attrs: { 'data-stop-for': stopFor },
+      text: 'Stop Audio'
+    });
+
+  // 1. Weather section (with a hidden notice that must NOT be read)
+  const weatherHeading = createMiniDomNode('h2', { id: 'weather-heading', text: 'Location & Weather Advisor' });
+  const weatherAdvisor = createMiniDomNode('div', {
+    id: 'weather-advisor',
+    children: [
+      createMiniDomNode('div', {
+        id: 'weather-notice',
+        hidden: true,
+        text: 'Hidden alert that should never be spoken'
+      }),
+      createMiniDomNode('div', {
+        className: 'weather-stat',
+        children: [
+          createMiniDomNode('span', { text: 'Temperature' }),
+          createMiniDomNode('strong', { text: '29°C' })
+        ]
+      }),
+      createMiniDomNode('div', {
+        className: 'weather-stat',
+        children: [
+          createMiniDomNode('span', { text: 'Humidity' }),
+          createMiniDomNode('strong', { text: '68%' })
+        ]
+      }),
+      createMiniDomNode('div', {
+        className: 'weather-day-card',
+        children: [
+          createMiniDomNode('span', { text: 'Fri' }),
+          createMiniDomNode('span', { text: '31°C / 21°C' }),
+          createMiniDomNode('span', { text: 'Light showers' })
+        ]
+      })
+    ]
+  });
+  const weatherListen = makeListenBtn('weather-listen-btn', 'section:weather');
+  const weatherStop = makeStopBtn('weather-stop-btn', 'section:weather');
+
+  // 2. Crop Calendar section (with select box having selected option + unselected options)
+  const calHeading = createMiniDomNode('h2', { id: 'cal-page-heading', text: 'Crop Calendar & Growth Stages' });
+  const calSelect = createMiniDomNode('select', {
+    id: 'cal-crop-select',
+    selectedIndex: 1,
+    children: [
+      createMiniDomNode('option', { value: 'rice', text: 'Paddy' }),
+      createMiniDomNode('option', { value: 'ragi', text: 'Ragi (Finger Millet)' }),
+      createMiniDomNode('option', { value: 'maize', text: 'Maize' })
+    ]
+  });
+  const calControls = createMiniDomNode('div', {
+    className: 'stage2-controls-card',
+    children: [
+      createMiniDomNode('div', {
+        className: 'form-group',
+        children: [createMiniDomNode('label', { text: 'Selected Crop' }), calSelect]
+      })
+    ]
+  });
+  const calFull = createMiniDomNode('div', {
+    className: 'stage2-calendar-full',
+    children: [
+      createMiniDomNode('div', {
+        className: 'stage2-stage-row',
+        children: [
+          createMiniDomNode('div', {
+            className: 'stage2-stage-main',
+            children: [
+              createMiniDomNode('strong', { text: 'Vegetative & Tillering' }),
+              createMiniDomNode('span', { text: 'Days 21–45' })
+            ]
+          }),
+          createMiniDomNode('div', { className: 'stage2-stage-meta', text: 'Current stage' })
+        ]
+      })
+    ]
+  });
+  const pageCalendar = createMiniDomNode('section', {
+    id: 'page-calendar',
+    children: [calHeading, calControls, calFull, makeListenBtn('cal-listen-btn', 'section:calendar'), makeStopBtn('cal-stop-btn', 'section:calendar')]
+  });
+
+  // 3. During Cultivation (Stage 2) section (with unchecked symptom checklist excluded + closed <details> excluded)
+  const stage2Heading = createMiniDomNode('h2', { id: 'stage2-heading', text: 'During Cultivation Advisor' });
+  const stage2Controls = createMiniDomNode('div', {
+    className: 'stage2-controls-card',
+    children: [
+      createMiniDomNode('div', {
+        className: 'stage2-day-summary',
+        children: [
+          createMiniDomNode('span', { text: 'Crop Age' }),
+          createMiniDomNode('strong', { text: '32 days' })
+        ]
+      })
+    ]
+  });
+  const stage2Grid = createMiniDomNode('div', {
+    className: 'stage2-grid',
+    children: [
+      createMiniDomNode('p', { text: 'Irrigate lightly in the morning if topsoil dries past 3 cm.' }),
+      createMiniDomNode('form', {
+        id: 'stage2-symptom-form',
+        children: [createMiniDomNode('label', { text: 'Unselected Yellow Leaves Option' })]
+      }),
+      createMiniDomNode('details', {
+        open: false,
+        children: [createMiniDomNode('p', { text: 'Collapsed accordion details should not be read' })]
+      })
+    ]
+  });
+  const pageStage2 = createMiniDomNode('section', {
+    id: 'page-during-cultivation',
+    children: [stage2Heading, stage2Controls, stage2Grid, makeListenBtn('stage2-listen-btn', 'section:stage2'), makeStopBtn('stage2-stop-btn', 'section:stage2')]
+  });
+
+  // 4. Mandi Board section (desktop table + duplicate mobile cards, emojis stripped)
+  const mandiHeading = createMiniDomNode('h2', { id: 'mandi-heading', text: 'Mandi Price Board' });
+  const mandiPricesWrap = createMiniDomNode('div', {
+    id: 'mandi-prices-wrap',
+    children: [
+      createMiniDomNode('table', {
+        className: 'mandi-table',
+        children: [
+          createMiniDomNode('thead', {
+            children: [
+              createMiniDomNode('tr', {
+                children: [
+                  createMiniDomNode('th', { text: 'Market' }),
+                  createMiniDomNode('th', { text: 'Modal Price' })
+                ]
+              })
+            ]
+          }),
+          createMiniDomNode('tbody', {
+            children: [
+              createMiniDomNode('tr', {
+                children: [
+                  createMiniDomNode('td', { text: 'Maddur APMC' }),
+                  createMiniDomNode('td', { text: '₹3,420' })
+                ]
+              })
+            ]
+          })
+        ]
+      }),
+      createMiniDomNode('div', {
+        id: 'mandi-mobile-cards',
+        className: 'mandi-mobile-cards',
+        children: [createMiniDomNode('p', { text: 'Maddur APMC duplicate mobile card text' })]
+      })
+    ]
+  });
+  const mandiListen = makeListenBtn('mandi-listen-btn', 'section:mandi');
+  const mandiStop = makeStopBtn('mandi-stop-btn', 'section:mandi');
+
+  // 5. Dynamic Results section + Crop card
+  const resultsHeading = createMiniDomNode('h2', { id: 'results-heading', text: 'Top Recommended Crops for Your Farm' });
+  const resultsSummary = createMiniDomNode('p', { id: 'results-summary', text: 'Mandya · Red Loam · 2 acres' });
+  const ragiCard = createMiniDomNode('article', {
+    className: 'result-card',
+    attrs: { 'data-crop-id': 'ragi' },
+    children: [
+      createMiniDomNode('h3', { text: 'Ragi (Finger Millet)' }),
+      createMiniDomNode('div', {
+        className: 'best-spec-item',
+        children: [createMiniDomNode('span', { text: 'Estimated Net Profit' }), createMiniDomNode('strong', { text: '₹42,500' })]
+      }),
+      makeListenBtn('ragi-listen-btn', 'crop:ragi'),
+      makeStopBtn('ragi-stop-btn', 'crop:ragi'),
+      createMiniDomNode('button', { className: 'source-chip', text: 'Agmarknet' })
+    ]
+  });
+  const resultsGrid = createMiniDomNode('div', { id: 'results-grid', children: [ragiCard] });
+
+  // 6. AI Farmer Assistant chat container
+  const chatStatusLine = createMiniDomNode('p', { id: 'chat-status-line', hidden: true, text: '' });
+  const chatMessagesList = createMiniDomNode('div', {
+    id: 'chat-messages-list',
+    children: [
+      createMiniDomNode('div', { id: 'chat-welcome-card', text: 'Welcome! Ask me anything about farming.' })
+    ]
+  });
+  const chatListen = makeListenBtn('chat-listen-btn', 'section:chat-latest');
+  const chatStop = makeStopBtn('chat-stop-audio-btn', 'chat');
+
+  const allNodes = [
+    weatherHeading,
+    weatherAdvisor,
+    weatherListen,
+    weatherStop,
+    pageCalendar,
+    pageStage2,
+    mandiHeading,
+    mandiPricesWrap,
+    mandiListen,
+    mandiStop,
+    resultsHeading,
+    resultsSummary,
+    resultsGrid,
+    chatStatusLine,
+    chatMessagesList,
+    chatListen,
+    chatStop
+  ];
+  rootDoc.append(...allNodes);
+
+  const byId = new Map();
+  const indexIds = (node) => {
+    if (node.nodeType === 1) {
+      if (node.id) byId.set(node.id, node);
+      for (const ch of node.childNodes || []) indexIds(ch);
+    }
+  };
+  indexIds(rootDoc);
+
+  // Spin up a real local Express backend to also verify live zero-billing /api/tts Kannada route end-to-end
+  const { tmpDir, config } = makeTempStoreConfig({ googleCloudTtsApiKey: '', googleApplicationCredentials: '' });
+  const { app } = createApp({
+    config,
+    fetchImpl: async (url) => {
+      assert.match(String(url), /translate_tts/);
+      const pkt = Buffer.from([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xff, 0xf3]);
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => pkt.buffer.slice(pkt.byteOffset, pkt.byteOffset + pkt.byteLength)
+      };
+    }
+  });
+
+  const prevKService = process.env.K_SERVICE;
+  const prevGcpProject = process.env.GOOGLE_CLOUD_PROJECT;
+  const prevMeta = process.env.GCE_METADATA_HOST;
+  delete process.env.K_SERVICE;
+  delete process.env.GOOGLE_CLOUD_PROJECT;
+  delete process.env.GCE_METADATA_HOST;
+
+  const prevWindow = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevUtterance = globalThis.SpeechSynthesisUtterance;
+  const prevAudio = globalThis.Audio;
+  const prevFetch = globalThis.fetch;
+  const realFetch = globalThis.fetch;
+
+  await withServer(app, async (baseUrl) => {
+    try {
+      let availableVoices = [
+        { lang: 'en-IN', name: 'English India' }
+      ];
+      const spokenUtterances = [];
+      let cancelCount = 0;
+      const audioInstances = [];
+      let synthSpeaking = false;
+
+      class MockUtterance {
+        constructor(text) {
+          this.text = text;
+          this.lang = '';
+          this.voice = null;
+          this.rate = 1;
+          this.onend = null;
+          this.onerror = null;
+        }
+      }
+      class MockAudio {
+        constructor(src) {
+          this.src = src;
+          this.paused = true;
+          this.ended = false;
+          this.onended = null;
+          this.onerror = null;
+          this.playCalled = false;
+          this.pauseCalled = false;
+          audioInstances.push(this);
+        }
+        async play() {
+          this.playCalled = true;
+          this.paused = false;
+        }
+        pause() {
+          this.pauseCalled = true;
+          this.paused = true;
+        }
+      }
+
+      globalThis.SpeechSynthesisUtterance = MockUtterance;
+      globalThis.Audio = MockAudio;
+      globalThis.fetch = async (url, opts) => {
+        const u = String(url);
+        const apiIdx = u.indexOf('/api/');
+        if (apiIdx !== -1 && !u.startsWith('http')) {
+          return realFetch(`${baseUrl}${u.slice(apiIdx)}`, opts);
+        }
+        return realFetch(u, opts);
+      };
+      globalThis.document = {
+        documentElement: { lang: 'en' },
+        title: '',
+        getElementById: (id) => byId.get(id) || null,
+        querySelector: (sel) => rootDoc.querySelector(sel),
+        querySelectorAll: (sel) => rootDoc.querySelectorAll(sel)
+      };
+      globalThis.window = {
+        TRANSLATIONS: trSandbox.window.TRANSLATIONS,
+        AGROGUIDE_API_BASE: baseUrl,
+        location: { protocol: 'http:', hostname: '127.0.0.1', origin: baseUrl, search: '', hash: '' },
+        setTimeout,
+        clearTimeout,
+        speechSynthesis: {
+          get speaking() {
+            return synthSpeaking;
+          },
+          cancel: () => {
+            cancelCount += 1;
+            synthSpeaking = false;
+          },
+          getVoices: () => availableVoices,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          speak: (utt) => {
+            synthSpeaking = true;
+            spokenUtterances.push(utt);
+          }
+        }
+      };
+
+      appState.lang = 'en';
+      appState.isStaticHost = false;
+      appState.backendAvailable = true;
+      appState.chat.messages = [];
+
+      // Test 1: Different sections extract ONLY their own distinct displayed text & exclude noise
+      const weatherTxt = buildSectionSpeechText('section:weather');
+      const calTxt = buildSectionSpeechText('section:calendar');
+      const stage2Txt = buildSectionSpeechText('section:stage2');
+      const mandiTxt = buildSectionSpeechText('section:mandi');
+
+      assert.match(weatherTxt, /Temperature: 29°C/);
+      assert.match(weatherTxt, /Fri: 31°C \/ 21°C, Light showers/);
+      assert.equal(/Hidden alert|Listen|Agmarknet/.test(weatherTxt), false);
+
+      assert.match(calTxt, /Selected Crop: Ragi \(Finger Millet\)/);
+      assert.match(calTxt, /Vegetative & Tillering/);
+      assert.equal(/Paddy|Maize/.test(calTxt), false, 'Unselected <option> values must not be read');
+
+      assert.match(stage2Txt, /Crop Age: 32 days/);
+      assert.match(stage2Txt, /Irrigate lightly/);
+      assert.equal(/Unselected Yellow Leaves|Collapsed accordion/.test(stage2Txt), false);
+
+      assert.match(mandiTxt, /Maddur APMC/);
+      assert.match(mandiTxt, /Modal Price: ₹3,420/);
+      assert.equal(/duplicate mobile card/.test(mandiTxt), false, 'Must not read desktop table twice via mobile cards');
+
+      assert.notEqual(weatherTxt, calTxt);
+      assert.notEqual(calTxt, stage2Txt);
+      assert.notEqual(stage2Txt, mandiTxt);
+
+      // Test 2: Crop Recommendation card updates dynamically when displayed DOM changes
+      const beforeCropTxt = buildSectionSpeechText('crop:ragi', byId.get('ragi-listen-btn'));
+      assert.match(beforeCropTxt, /Ragi \(Finger Millet\)/);
+      assert.match(beforeCropTxt, /₹42,500/);
+      ragiCard.querySelector('h3').textContent = 'Ragi Updated Hybrid';
+      ragiCard.querySelector('.best-spec-item strong').textContent = '₹48,900';
+      const afterCropTxt = buildSectionSpeechText('crop:ragi', byId.get('ragi-listen-btn'));
+      assert.match(afterCropTxt, /Ragi Updated Hybrid/);
+      assert.match(afterCropTxt, /₹48,900/);
+
+      // Test 3: Chatbot handles empty chat politely and reads latest assistant message with Markdown stripped
+      const emptyPlayed = await speakSection('section:chat-latest', chatListen);
+      assert.equal(emptyPlayed, false);
+      assert.equal(chatStatusLine.hidden, false);
+      assert.equal(chatStatusLine.textContent, trSandbox.window.TRANSLATIONS.en.chat_listen_empty);
+      assert.equal(spokenUtterances.length, 0);
+
+      const typingRow = createMiniDomNode('div', {
+        id: 'chat-typing-row',
+        className: 'chat-msg is-assistant',
+        children: [createMiniDomNode('div', { className: 'chat-bubble', text: 'AgroGuide is thinking' })]
+      });
+      const firstReply = createMiniDomNode('div', {
+        className: 'chat-msg is-assistant',
+        attrs: { 'data-msg-idx': '1' },
+        children: [createMiniDomNode('div', { className: 'chat-bubble', text: 'First older answer' })]
+      });
+      const latestReply = createMiniDomNode('div', {
+        className: 'chat-msg is-assistant',
+        attrs: { 'data-msg-idx': '3' },
+        children: [
+          createMiniDomNode('div', {
+            className: 'chat-bubble',
+            text: '### **Drip Schedule**\n* Water **20 minutes** every morning → check soil moisture'
+          })
+        ]
+      });
+      chatMessagesList.append(firstReply, latestReply, typingRow);
+
+      const chatTxt = buildSectionSpeechText('section:chat-latest');
+      assert.match(chatTxt, /Drip Schedule/);
+      assert.match(chatTxt, /Water 20 minutes every morning/);
+      assert.equal(/[*#→]|First older answer|thinking|Welcome!/.test(chatTxt), false);
+
+      // Test 4 & 5: Independent active state, Stop control, and async cancel race guard
+      await speakSection('section:weather', weatherListen);
+      assert.equal(spokenUtterances.length, 1);
+      assert.equal(spokenUtterances[0].lang, 'en-IN');
+      assert.equal(appState.activeSpeechKey, 'section:weather');
+      assert.equal(weatherListen.classList.contains('is-speaking'), true);
+      assert.equal(weatherListen.getAttribute('aria-pressed'), 'true');
+      assert.equal(weatherStop.hidden, false);
+      assert.equal(mandiStop.hidden, true);
+      assert.equal(chatStop.hidden, true);
+
+      const staleWeatherUtt = spokenUtterances[0];
+      // Switch immediately to Mandi: Weather must cancel first, and stale Weather onerror must NOT reset Mandi
+      await speakSection('section:mandi', mandiListen);
+      assert.ok(cancelCount >= 1);
+      assert.equal(spokenUtterances.length, 2);
+      assert.equal(appState.activeSpeechKey, 'section:mandi');
+      assert.equal(weatherListen.classList.contains('is-speaking'), false);
+      assert.equal(weatherStop.hidden, true);
+      assert.equal(mandiListen.classList.contains('is-speaking'), true);
+      assert.equal(mandiStop.hidden, false);
+
+      // Simulate browser firing stale onerror on cancelled Weather utterance AFTER Mandi started
+      if (typeof staleWeatherUtt.onerror === 'function') staleWeatherUtt.onerror();
+      assert.equal(appState.activeSpeechKey, 'section:mandi', 'Stale cancelled utterance must not clear active Mandi state');
+      assert.equal(mandiStop.hidden, false);
+
+      // Stop Audio halts speech immediately and hides Stop button
+      stopSpeech();
+      assert.equal(appState.activeSpeechKey, null);
+      assert.equal(mandiListen.classList.contains('is-speaking'), false);
+      assert.equal(mandiStop.hidden, true);
+
+      // Test 6: Multilingual EN / HI / KN (genuine kn-IN browser OR real zero-billing /api/tts fallback)
+      appState.lang = 'hi';
+      weatherHeading.textContent = 'स्थान और मौसम सलाहकार';
+      await speakSection('section:weather', weatherListen);
+      assert.equal(spokenUtterances.length, 2, 'Hindi without hi-IN voice must NOT fall back to English voice');
+      stopSpeech();
+
+      availableVoices.push({ lang: 'hi-IN', name: 'Google हिन्दी' });
+      await speakSection('section:weather', weatherListen);
+      assert.equal(spokenUtterances.length, 3);
+      assert.equal(spokenUtterances[2].lang, 'hi-IN');
+      stopSpeech();
+
+      // Kannada without browser kn-IN voice hits live Express /api/tts zero-billing route and plays Audio
+      appState.lang = 'kn';
+      weatherHeading.textContent = 'ಸ್ಥಳ ಮತ್ತು ಹವಾಮಾನ ಸಲಹೆಗಾರ';
+      await speakSection('section:weather', weatherListen);
+      assert.equal(audioInstances.length, 1);
+      assert.equal(audioInstances[0].playCalled, true);
+      assert.equal(weatherStop.hidden, false);
+      stopSpeech();
+      assert.equal(audioInstances[0].pauseCalled, true);
+      assert.equal(weatherStop.hidden, true);
+    } finally {
+      globalThis.window = prevWindow;
+      globalThis.document = prevDoc;
+      globalThis.SpeechSynthesisUtterance = prevUtterance;
+      globalThis.Audio = prevAudio;
+      globalThis.fetch = prevFetch;
+      if (prevKService !== undefined) process.env.K_SERVICE = prevKService;
+      if (prevGcpProject !== undefined) process.env.GOOGLE_CLOUD_PROJECT = prevGcpProject;
+      if (prevMeta !== undefined) process.env.GCE_METADATA_HOST = prevMeta;
+    }
+  }, tmpDir);
+});
+
+test('data.gov.in 4-key sequential failover (DATA_GOV_API_KEY -> _2 -> _3 -> _4), Retry-After 429 cooldown, 401/403/5xx/404/400 handling, CEDA fallback, and zero key exposure', async () => {
+  const todayIst = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  const [yy, mm, dd] = todayIst.split('-');
+  const todayDdMmYyyy = `${dd}/${mm}/${yy}`;
+
+  const sampleOkRecord = (market = 'Mandya APMC', price = '3550') => ({
+    state: 'Karnataka',
+    district: 'Mandya',
+    market,
+    commodity: 'Ragi (Finger Millet)',
+    variety: 'Local',
+    arrival_date: todayDdMmYyyy,
+    min_price: '3300',
+    max_price: '3700',
+    modal_price: price,
+    unit: 'Rs/Quintal'
+  });
+
+  // 0. Verify buildConfig reads DATA_GOV_API_KEY, DATA_GOV_API_KEY_2, DATA_GOV_API_KEY_3, DATA_GOV_API_KEY_4 from process.env and frontend never references them
+  const prevEnv = {
+    DATA_GOV_API_KEY: process.env.DATA_GOV_API_KEY,
+    DATA_GOV_API_KEY_2: process.env.DATA_GOV_API_KEY_2,
+    DATA_GOV_API_KEY_3: process.env.DATA_GOV_API_KEY_3,
+    DATA_GOV_API_KEY_4: process.env.DATA_GOV_API_KEY_4,
+    DATA_GOV_IN_API_KEY: process.env.DATA_GOV_IN_API_KEY
+  };
+  try {
+    process.env.DATA_GOV_API_KEY = 'ENV_PRIMARY_SECRET_001';
+    process.env.DATA_GOV_API_KEY_2 = 'ENV_BACKUP1_SECRET_002';
+    process.env.DATA_GOV_API_KEY_3 = 'ENV_BACKUP2_SECRET_003';
+    process.env.DATA_GOV_API_KEY_4 = 'ENV_BACKUP3_SECRET_004';
+    process.env.DATA_GOV_IN_API_KEY = 'ENV_LEGACY_OLD_000';
+    const seenEnvKeys = [];
+    const { tmpDir: envDir, config: envCfg } = makeTempStoreConfig({ cedaApiKey: '' });
+    const { app: envApp } = createApp({
+      config: envCfg,
+      fetchImpl: async (url) => {
+        const u = new URL(String(url));
+        assert.match(u.pathname, /\/resource\/9ef84268-d588-465a-a308-a864a43d0070$/);
+        seenEnvKeys.push(u.searchParams.get('api-key'));
+        return jsonResponse({ status: 'ok', records: [sampleOkRecord()] });
+      }
+    });
+    await withServer(envApp, async (base) => {
+      const r = await fetch(`${base}/api/markets/prices?state=Karnataka&commodity=Ragi`);
+      assert.equal(r.status, 200);
+      const raw = await r.text();
+      for (const secret of [
+        'ENV_PRIMARY_SECRET_001',
+        'ENV_BACKUP1_SECRET_002',
+        'ENV_BACKUP2_SECRET_003',
+        'ENV_BACKUP3_SECRET_004'
+      ]) {
+        assert.equal(raw.includes(secret), false, 'API key secret leaked in response');
+      }
+      assert.deepEqual(seenEnvKeys, ['ENV_PRIMARY_SECRET_001'], 'Primary key should succeed immediately without calling backups');
+      const body = JSON.parse(raw);
+      assert.equal(body.data_status, 'live');
+      assert.equal(body.is_live, true);
+      assert.equal(body.provider_diagnostics.agmarknet_active_slot, 'primary');
+      assert.deepEqual(
+        body.provider_diagnostics.agmarknet_attempts.map((a) => ({ slot: a.slot, http_status: a.http_status, succeeded: a.succeeded })),
+        [{ slot: 'primary', http_status: 200, succeeded: true }]
+      );
+
+      // Verify /api/markets/data-gov-in/status tests all 4 configured slots cleanly without key leakage
+      const stResp = await fetch(`${base}/api/markets/data-gov-in/status`);
+      const stRaw = await stResp.text();
+      for (const secret of [
+        'ENV_PRIMARY_SECRET_001',
+        'ENV_BACKUP1_SECRET_002',
+        'ENV_BACKUP2_SECRET_003',
+        'ENV_BACKUP3_SECRET_004'
+      ]) {
+        assert.equal(stRaw.includes(secret), false, 'Secret leaked in status response');
+      }
+      const stJson = JSON.parse(stRaw);
+      assert.equal(stJson.ok, true);
+      assert.equal(stJson.active_slot, 'primary');
+      assert.equal(stJson.key_slots.length, 4);
+      assert.deepEqual(
+        stJson.key_slots.map((s) => s.slot),
+        ['primary', 'backup 1', 'backup 2', 'backup 3']
+      );
+      assert.equal(stJson.key_slots.every((s) => s.configured && s.succeeded && s.http_status === 200), true);
+      assert.deepEqual(stJson.env_vars_present, {
+        DATA_GOV_API_KEY: true,
+        DATA_GOV_API_KEY_2: true,
+        DATA_GOV_API_KEY_3: true,
+        DATA_GOV_API_KEY_4: true,
+        DATA_GOV_IN_API_KEY: true
+      });
+    }, envDir);
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+
+  for (const rel of ['index.html', 'script.js', 'market_intel.js']) {
+    const content = fs.readFileSync(path.join(ROOT, rel), 'utf-8');
+    assert.equal(content.includes('DATA_GOV_API_KEY'), false, `${rel} must never reference DATA_GOV_API_KEY`);
+  }
+
+  // 1. Primary returns 429 (with Retry-After) -> backup 1 succeeds immediately; backup 2 & 3 not called; subsequent refresh skips primary during cooldown
+  {
+    const calls = [];
+    const { tmpDir, config } = makeTempStoreConfig({
+      dataGovInApiKey: 'KEY_P_429',
+      dataGovInApiKey2: 'KEY_B1_OK',
+      dataGovInApiKey3: 'KEY_B2_UNUSED',
+      dataGovInApiKey4: 'KEY_B3_UNUSED',
+      cedaApiKey: ''
+    });
+    const { app } = createApp({
+      config,
+      fetchImpl: async (url) => {
+        const key = new URL(String(url)).searchParams.get('api-key');
+        calls.push(key);
+        if (key === 'KEY_P_429') {
+          return new Response(JSON.stringify({ message: 'Rate limit exceeded' }), {
+            status: 429,
+            headers: { 'Content-Type': 'application/json', 'Retry-After': '45' }
+          });
+        }
+        if (key === 'KEY_B1_OK') {
+          return jsonResponse({ records: [sampleOkRecord('Maddur APMC', '3610')] });
+        }
+        throw new Error(`Unexpected key call: ${key}`);
+      }
+    });
+    await withServer(app, async (base) => {
+      const r1 = await fetch(`${base}/api/markets/prices?state=Karnataka&commodity=Ragi`);
+      assert.equal(r1.status, 200);
+      const raw1 = await r1.text();
+      assert.equal(
+        raw1.includes('KEY_P_429') || raw1.includes('KEY_B1_OK') || raw1.includes('KEY_B2_UNUSED') || raw1.includes('KEY_B3_UNUSED'),
+        false
+      );
+      const j1 = JSON.parse(raw1);
+      assert.equal(j1.data_status, 'live');
+      assert.equal(j1.records[0].market, 'Maddur APMC');
+      assert.equal(j1.provider_diagnostics.agmarknet_active_slot, 'backup 1');
+      assert.deepEqual(calls, ['KEY_P_429', 'KEY_B1_OK']);
+      assert.equal(j1.provider_diagnostics.agmarknet_attempts[0].http_status, 429);
+      assert.equal(j1.provider_diagnostics.agmarknet_attempts[0].retry_after_seconds, 45);
+      assert.equal(j1.provider_diagnostics.agmarknet_attempts[0].succeeded, false);
+      assert.equal(j1.provider_diagnostics.agmarknet_attempts[1].slot, 'backup 1');
+      assert.equal(j1.provider_diagnostics.agmarknet_attempts[1].http_status, 200);
+      assert.equal(j1.provider_diagnostics.agmarknet_attempts[1].succeeded, true);
+
+      // Next live refresh respects primary's 45s Retry-After cooldown and jumps straight to backup 1
+      calls.length = 0;
+      const r2 = await fetch(`${base}/api/markets/prices?state=Karnataka&commodity=Ragi&refresh=1`);
+      assert.equal(r2.status, 200);
+      const j2 = await r2.json();
+      assert.deepEqual(calls, ['KEY_B1_OK'], 'Primary should remain in Retry-After cooldown');
+      assert.equal(j2.provider_diagnostics.agmarknet_active_slot, 'backup 1');
+      assert.equal(j2.provider_diagnostics.agmarknet_attempts[0].slot, 'primary');
+      assert.equal(j2.provider_diagnostics.agmarknet_attempts[0].skipped, true);
+    }, tmpDir);
+  }
+
+  // 2. Primary (401), backup 1 (502), backup 2 (429) fail -> backup 3 (4th key) succeeds
+  {
+    const calls = [];
+    const { tmpDir, config } = makeTempStoreConfig({
+      dataGovInApiKey: 'KEY_P_401',
+      dataGovInApiKey2: 'KEY_B1_502',
+      dataGovInApiKey3: 'KEY_B2_429',
+      dataGovInApiKey4: 'KEY_B3_OK',
+      cedaApiKey: ''
+    });
+    const { app } = createApp({
+      config,
+      fetchImpl: async (url) => {
+        const key = new URL(String(url)).searchParams.get('api-key');
+        calls.push(key);
+        if (key === 'KEY_P_401') return jsonResponse({ message: 'Unauthorized key' }, 401);
+        if (key === 'KEY_B1_502') return jsonResponse({ message: 'Bad Gateway' }, 502);
+        if (key === 'KEY_B2_429') return jsonResponse({ message: 'Rate limit exceeded' }, 429);
+        return jsonResponse({ records: [sampleOkRecord('Tumakuru APMC', '3480')] });
+      }
+    });
+    await withServer(app, async (base) => {
+      const r = await fetch(`${base}/api/markets/prices?state=Karnataka&commodity=Ragi`);
+      assert.equal(r.status, 200);
+      const raw = await r.text();
+      assert.equal(/KEY_P_401|KEY_B1_502|KEY_B2_429|KEY_B3_OK/.test(raw), false);
+      const j = JSON.parse(raw);
+      assert.deepEqual(calls, ['KEY_P_401', 'KEY_B1_502', 'KEY_B2_429', 'KEY_B3_OK']);
+      assert.equal(j.provider_diagnostics.agmarknet_active_slot, 'backup 3');
+      assert.deepEqual(
+        j.provider_diagnostics.agmarknet_attempts.map((a) => [a.slot, a.http_status, a.succeeded]),
+        [
+          ['primary', 401, false],
+          ['backup 1', 502, false],
+          ['backup 2', 429, false],
+          ['backup 3', 200, true]
+        ]
+      );
+      assert.equal(j.records[0].market, 'Tumakuru APMC');
+    }, tmpDir);
+  }
+
+  // 3. All 4 keys fail (403 across all slots) -> flags resource restriction suspicion and falls back to CEDA
+  {
+    const calls = [];
+    const { tmpDir, config } = makeTempStoreConfig({
+      dataGovInApiKey: 'KEY_P_403',
+      dataGovInApiKey2: 'KEY_B1_403',
+      dataGovInApiKey3: 'KEY_B2_403',
+      dataGovInApiKey4: 'KEY_B3_403',
+      cedaApiKey: 'CEDA_FALLBACK_KEY_123'
+    });
+    const { app } = createApp({
+      config,
+      fetchImpl: async (url) => {
+        const u = String(url);
+        if (u.includes('api.data.gov.in')) {
+          const key = new URL(u).searchParams.get('api-key');
+          calls.push(key);
+          return jsonResponse({ message: 'Key not authorised' }, 403);
+        }
+        if (u.endsWith('/agmarknet/commodities')) {
+          return jsonResponse({ output: { data: [{ id: 24, name: 'Ragi (Finger Millet)' }] } });
+        }
+        if (u.endsWith('/agmarknet/geographies')) {
+          return jsonResponse({
+            output: { data: [{ state_id: 29, state_name: 'Karnataka', districts: [{ district_id: 560, district_name: 'Mandya' }] }] }
+          });
+        }
+        if (u.endsWith('/agmarknet/markets')) {
+          return jsonResponse({ output: { data: [{ market_id: 901, market_name: 'Mandya APMC' }] } });
+        }
+        if (u.endsWith('/agmarknet/prices')) {
+          return jsonResponse({
+            output: {
+              data: [
+                {
+                  date: todayIst,
+                  state_id: 29,
+                  district_id: 560,
+                  market_id: 901,
+                  min_price: 3300,
+                  max_price: 3650,
+                  modal_price: 3500
+                }
+              ]
+            },
+            total_pages: 1
+          });
+        }
+        throw new Error(`Unexpected URL ${u}`);
+      }
+    });
+    await withServer(app, async (base) => {
+      const r = await fetch(`${base}/api/markets/prices?state=Karnataka&district=Mandya&commodity=Ragi`);
+      assert.equal(r.status, 200);
+      const raw = await r.text();
+      assert.equal(/KEY_P_403|KEY_B1_403|KEY_B2_403|KEY_B3_403|CEDA_FALLBACK_KEY_123/.test(raw), false);
+      const j = JSON.parse(raw);
+      assert.deepEqual(calls, ['KEY_P_403', 'KEY_B1_403', 'KEY_B2_403', 'KEY_B3_403']);
+      assert.equal(j.source, 'CEDA Ashoka Agri Market Data API (Agmarknet)');
+      assert.equal(j.provider_diagnostics.ceda_optional, 'ok');
+      assert.equal(j.provider_diagnostics.resource_restriction_suspected, true);
+      assert.equal(j.provider_diagnostics.agmarknet_attempts.length, 4);
+      assert.equal(
+        j.provider_diagnostics.agmarknet_attempts.every((a) => a.http_status === 403 && a.succeeded === false),
+        true
+      );
+    }, tmpDir);
+  }
+
+  // 4. All 4 keys fail with network error / 5xx and no CEDA -> returns honest 503 unavailable with all 4 slot diagnostics
+  {
+    const calls = [];
+    const { tmpDir, config } = makeTempStoreConfig({
+      dataGovInApiKey: 'KEY_P_500',
+      dataGovInApiKey2: 'KEY_B1_503',
+      dataGovInApiKey3: 'KEY_B2_504',
+      dataGovInApiKey4: 'KEY_B3_NET',
+      cedaApiKey: ''
+    });
+    const { app } = createApp({
+      config,
+      fetchImpl: async (url) => {
+        const key = new URL(String(url)).searchParams.get('api-key');
+        calls.push(key);
+        if (key === 'KEY_P_500') return jsonResponse({ message: 'Internal server error' }, 500);
+        if (key === 'KEY_B1_503') return jsonResponse({ message: 'Service unavailable' }, 503);
+        if (key === 'KEY_B2_504') return jsonResponse({ message: 'Gateway timeout' }, 504);
+        const err = new Error('connect ETIMEDOUT');
+        err.cause = { code: 'ETIMEDOUT', message: 'connect ETIMEDOUT' };
+        throw err;
+      }
+    });
+    await withServer(app, async (base) => {
+      const r = await fetch(`${base}/api/markets/prices?state=Karnataka&commodity=Ragi`);
+      assert.equal(r.status, 503);
+      const raw = await r.text();
+      assert.equal(/KEY_P_500|KEY_B1_503|KEY_B2_504|KEY_B3_NET/.test(raw), false);
+      const j = JSON.parse(raw);
+      assert.equal(j.ok, false);
+      assert.equal(j.data_status, 'unavailable');
+      assert.deepEqual(calls, ['KEY_P_500', 'KEY_B1_503', 'KEY_B2_504', 'KEY_B3_NET']);
+      assert.deepEqual(
+        j.provider_diagnostics.agmarknet_attempts.map((a) => [a.slot, a.http_status, a.classification, a.succeeded]),
+        [
+          ['primary', 500, 'upstream_http_error', false],
+          ['backup 1', 503, 'upstream_http_error', false],
+          ['backup 2', 504, 'upstream_http_error', false],
+          ['backup 3', null, 'network_timeout', false]
+        ]
+      );
+    }, tmpDir);
+  }
+
+  // 5. Invalid resource ID (404) or malformed request (400) stops immediately without rotating keys
+  for (const sc of [
+    { status: 404, classification: 'incorrect_resource_id', msg: 'Resource not found' },
+    { status: 400, classification: 'malformed_request', msg: 'Invalid filter query parameter' }
+  ]) {
+    const calls = [];
+    const { tmpDir, config } = makeTempStoreConfig({
+      dataGovInApiKey: 'KEY_P_STOP',
+      dataGovInApiKey2: 'KEY_B1_UNUSED',
+      dataGovInApiKey3: 'KEY_B2_UNUSED',
+      dataGovInApiKey4: 'KEY_B3_UNUSED',
+      cedaApiKey: ''
+    });
+    const { app } = createApp({
+      config,
+      fetchImpl: async (url) => {
+        calls.push(new URL(String(url)).searchParams.get('api-key'));
+        return jsonResponse({ message: sc.msg }, sc.status);
+      }
+    });
+    await withServer(app, async (base) => {
+      const r = await fetch(`${base}/api/markets/prices?state=Karnataka&commodity=Ragi`);
+      assert.equal(r.status, 503);
+      const j = await r.json();
+      assert.deepEqual(calls, ['KEY_P_STOP'], `${sc.status} must not wastefully rotate to backup keys`);
+      assert.equal(j.provider_diagnostics.agmarknet_data_gov_in, sc.classification);
+      assert.equal(j.provider_diagnostics.agmarknet_attempts.length, 1);
+      assert.equal(j.provider_diagnostics.agmarknet_attempts[0].http_status, sc.status);
+    }, tmpDir);
+  }
+});
+
+test('Mandi Board loadMandiDashboard never displays cached or reference prices as live', async () => {
+  const vm = await import('node:vm');
+  const trCode = fs.readFileSync(path.join(ROOT, 'translations.js'), 'utf-8');
+  const trSandbox = { window: {} };
+  vm.runInNewContext(trCode, trSandbox);
+  const { loadMandiDashboard, appState } = await import('../script.js');
+
+  const makeEl = (tag = 'div') => ({
+    tagName: tag.toUpperCase(),
+    textContent: '',
+    value: '',
+    hidden: false,
+    className: '',
+    _inner: '',
+    get innerHTML() {
+      return this._inner;
+    },
+    set innerHTML(v) {
+      this._inner = v;
+      if (!v) this.children = [];
+    },
+    children: [],
+    classList: { add: () => {}, remove: () => {} },
+    addEventListener: () => {},
+    appendChild(child) {
+      this.children.push(child);
+    }
+  });
+
+  const tbody = makeEl('tbody');
+  const mobileCards = makeEl('div');
+  const banner = makeEl('div');
+  const elements = {
+    'mandi-crop-input': { value: 'Ragi' },
+    'mandi-state-select': { value: 'Karnataka' },
+    'mandi-district-select': { value: '' },
+    'mandi-market-select': makeEl('select'),
+    'mandi-date-input': { value: '' },
+    'mandi-status-banner': banner,
+    'mandi-last-updated': makeEl('span'),
+    'mandi-compare-summary': makeEl('div'),
+    'mandi-prices-wrap': makeEl('div'),
+    'mandi-table-body': tbody,
+    'mandi-mobile-cards': mobileCards,
+    'mandi-ceda-attribution': makeEl('p'),
+    'mandi-trend-wrap': makeEl('div'),
+    'mandi-trend-note': makeEl('p'),
+    'mandi-trend-badge': makeEl('span'),
+    'mandi-trend-canvas': makeEl('canvas'),
+    'mandi-quick-crops': makeEl('div'),
+    'mandi-msp-strip': makeEl('div'),
+    'mandi-msp-text': makeEl('span')
+  };
+
+  const prevWindow = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevFetch = globalThis.fetch;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+
+  try {
+    const store = new Map();
+    Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
+    globalThis.document = {
+      documentElement: { lang: 'en' },
+      title: '',
+      getElementById: (id) => elements[id] || null,
+      querySelectorAll: () => [],
+      createElement: (tag) => makeEl(tag)
+    };
+    globalThis.window = {
+      TRANSLATIONS: trSandbox.window.TRANSLATIONS,
+      location: { protocol: 'http:', hostname: '127.0.0.1', origin: 'http://127.0.0.1:3000', search: '', hash: '', pathname: '/' },
+      localStorage: {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k)
+      },
+      setTimeout,
+      clearTimeout
+    };
+
+    // 1. Live response caches rows in localStorage, then API outage falls back to cached localStorage rows -> MUST render Cached, NOT Live
+    let apiFail = false;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes('/api/markets/prices/history')) return jsonResponse({ ok: false, records: [] }, 503);
+      if (u.includes('/api/markets/prices')) {
+        if (apiFail) return jsonResponse({ ok: false, data_status: 'unavailable', records: [], message: 'Temporarily unavailable' }, 503);
+        return jsonResponse({
+          ok: true,
+          data_status: 'live',
+          reporting_date: '2026-12-17',
+          source: 'Agmarknet via data.gov.in',
+          records: [
+            {
+              commodity: 'Ragi',
+              state: 'Karnataka',
+              district: 'Mandya',
+              market: 'Mandya APMC',
+              min_price: 3400,
+              max_price: 3650,
+              modal_price: 3520,
+              unit: 'INR/quintal',
+              reporting_date: '2026-12-17',
+              source: 'Agmarknet via data.gov.in',
+              data_status: 'live'
+            }
+          ]
+        });
+      }
+      return jsonResponse({ ok: true, geographies: [], markets: [] });
+    };
+
+    appState.lang = 'en';
+    appState.isStaticHost = false;
+    appState.mandiBoard.records = [];
+    await loadMandiDashboard({ forceRefresh: true });
+    assert.equal(appState.mandiBoard.dailyStatus, 'live');
+    assert.match(tbody.children[0].innerHTML, /status-tag is-live/);
+
+    // Now simulate backend failure so loadMandiDashboard falls back to previously saved localStorage cache
+    apiFail = true;
+    await loadMandiDashboard({ forceRefresh: true });
+    assert.equal(appState.mandiBoard.dailyStatus, 'cached');
+    assert.equal(appState.mandiBoard.records[0].data_status, 'cached');
+    assert.equal(tbody.children[0].innerHTML.includes('is-live'), false, 'Cached row must never display Live status badge');
+    assert.match(tbody.children[0].innerHTML, /status-tag is-cached/);
+    assert.match(banner.textContent, /previously retrieved/i);
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDoc;
+    globalThis.fetch = prevFetch;
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+  }
+});
+
+test('Live GPS location, Nominatim mapping & caching, missing field preservation, exact-GPS weather, errors, and manual fallback', async () => {
+  // 1. Server-side Nominatim address variation mapping (county, state_district, suburb, village, town, municipality) without inventing missing fields
+  {
+    const rural = extractNominatimAddress({
+      village: 'Besagarahalli',
+      county: 'Maddur',
+      state_district: 'Mandya District',
+      state: 'Karnataka'
+    });
+    assert.deepEqual(rural, {
+      state: 'Karnataka',
+      district: 'Mandya',
+      taluk: 'Maddur',
+      village: 'Besagarahalli',
+      displayName: ''
+    });
+
+    const suburbUrban = extractNominatimAddress({
+      suburb: 'Yelahanka',
+      county: 'Bengaluru North',
+      state_district: 'Bengaluru Urban',
+      state: 'Karnataka'
+    });
+    assert.deepEqual(suburbUrban, {
+      state: 'Karnataka',
+      district: 'Bengaluru Urban',
+      taluk: 'Bengaluru North',
+      village: 'Yelahanka',
+      displayName: ''
+    });
+
+    const townMunicipality = extractNominatimAddress({
+      town: 'Channarayapatna',
+      municipality: 'Channarayapatna Taluk',
+      state_district: 'Hassan District',
+      state: 'Karnataka'
+    });
+    assert.deepEqual(townMunicipality, {
+      state: 'Karnataka',
+      district: 'Hassan',
+      taluk: 'Channarayapatna Taluk',
+      village: 'Channarayapatna',
+      displayName: ''
+    });
+
+    // Missing village & taluk must remain '' (never invented from district/county)
+    const missingVillageAndTaluk = extractNominatimAddress({
+      state_district: 'Udupi District',
+      state: 'Karnataka'
+    });
+    assert.deepEqual(missingVillageAndTaluk, {
+      state: 'Karnataka',
+      district: 'Udupi',
+      taluk: '',
+      village: '',
+      displayName: ''
+    });
+  }
+
+  // 2. Backend /api/locations/reverse caches nearby coordinates so repeated requests do not hit Nominatim repeatedly
+  {
+    let nominatimHits = 0;
+    const { tmpDir, config } = makeTempStoreConfig({ dataGovInApiKey: '' });
+    const { app } = createApp({
+      config,
+      fetchImpl: async (url) => {
+        if (String(url).includes('nominatim.openstreetmap.org/reverse')) {
+          nominatimHits += 1;
+          return jsonResponse({
+            display_name: 'Kodigenahalli, Madhugiri, Tumakuru, Karnataka, India',
+            address: {
+              village: 'Kodigenahalli',
+              county: 'Madhugiri',
+              state_district: 'Tumakuru District',
+              state: 'Karnataka'
+            }
+          });
+        }
+        throw new Error(`Unexpected URL ${url}`);
+      }
+    });
+
+    await withServer(app, async (base) => {
+      const r1 = await (await fetch(`${base}/api/locations/reverse?lat=13.71923&lon=77.31144`)).json();
+      assert.equal(r1.ok, true);
+      assert.equal(r1.cached, false);
+      assert.equal(r1.location.taluk, 'Madhugiri');
+      assert.equal(r1.location.district, 'Tumakuru');
+      assert.equal(r1.location.village, 'Kodigenahalli');
+
+      const r2 = await (await fetch(`${base}/api/locations/reverse?lat=13.71921&lon=77.31141`)).json();
+      assert.equal(r2.ok, true);
+      assert.equal(r2.cached, true);
+      assert.equal(nominatimHits, 1, 'Expected second lookup at same rounded coords to use cache');
+    }, tmpDir);
+  }
+
+  // 3. Frontend live GPS detection -> automatic UI + exact-GPS Open-Meteo weather + error states + manual fallback
+  const vm = await import('node:vm');
+  const trCode = fs.readFileSync(path.join(ROOT, 'translations.js'), 'utf-8');
+  const trSandbox = { window: {} };
+  vm.runInNewContext(trCode, trSandbox);
+  const {
+    detectAndApplyLiveLocation,
+    fetchWeatherForecast,
+    loadLocationHierarchy,
+    resolveActiveLocation,
+    renderLiveGpsSummaryBanner,
+    appState
+  } = await import('../script.js');
+
+  const prevWindow = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevFetch = globalThis.fetch;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+
+  const makeSelect = (id, initialValues = []) => {
+    const el = {
+      id,
+      tagName: 'SELECT',
+      value: '',
+      _options: [],
+      get options() {
+        return this._options;
+      },
+      set innerHTML(v) {
+        if (!v) this._options = [];
+      },
+      appendChild(child) {
+        this._options.push(child);
+      },
+      querySelector(sel) {
+        const m = sel.match(/option\[value="([^"]+)"\]/);
+        if (m) return this._options.find((o) => o.value === m[1]) || null;
+        return null;
+      }
+    };
+    initialValues.forEach((v) => el._options.push({ value: v, textContent: v }));
+    return el;
+  };
+
+  const makeBox = (id) => {
+    const classes = new Set();
+    return {
+      id,
+      textContent: '',
+      value: '',
+      innerHTML: '',
+      hidden: true,
+      disabled: false,
+      attrs: {},
+      children: [],
+      className: '',
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        contains: (c) => classes.has(c)
+      },
+      setAttribute(k, v) {
+        this.attrs[k] = String(v);
+      },
+      removeAttribute(k) {
+        delete this.attrs[k];
+      },
+      appendChild(ch) {
+        this.children.push(ch);
+      }
+    };
+  };
+
+  const elements = {
+    'gps-detect-btn': makeBox('gps-detect-btn'),
+    'gps-refresh-btn': makeBox('gps-refresh-btn'),
+    'gps-status-msg': makeBox('gps-status-msg'),
+    'gps-confirm-box': makeBox('gps-confirm-box'),
+    'gps-detected-label': makeBox('gps-detected-label'),
+    'gps-detected-details': makeBox('gps-detected-details'),
+    'weather-loc-display': makeBox('weather-loc-display'),
+    'weather-notice': makeBox('weather-notice'),
+    'weather-metrics': makeBox('weather-metrics'),
+    'sow-advisory-box': makeBox('sow-advisory-box'),
+    'weather-daily-wrap': makeBox('weather-daily-wrap'),
+    'weather-daily-grid': makeBox('weather-daily-grid'),
+    'weather-loc-feedback': makeBox('weather-loc-feedback'),
+    'w-current-temp': makeBox('w-current-temp'),
+    'w-current-rain': makeBox('w-current-rain'),
+    'w-humidity': makeBox('w-humidity'),
+    'w-wind': makeBox('w-wind'),
+    'w-total-rain': makeBox('w-total-rain'),
+    'w-temp-range': makeBox('w-temp-range'),
+    'w-rain-prob': makeBox('w-rain-prob'),
+    'w-forecast-period': makeBox('w-forecast-period'),
+    'w-last-updated': makeBox('w-last-updated'),
+    'sow-badge': makeBox('sow-badge'),
+    'sow-reason': makeBox('sow-reason'),
+    'sow-warning': makeBox('sow-warning'),
+    'sow-limitation': makeBox('sow-limitation'),
+    'dash-farm-location': makeBox('dash-farm-location'),
+    'loc-state-select': makeSelect('loc-state-select', ['karnataka', 'maharashtra', 'other']),
+    'loc-district-select': makeSelect('loc-district-select'),
+    'loc-taluk-select': makeSelect('loc-taluk-select'),
+    'loc-village-select': makeSelect('loc-village-select'),
+    'profile-state': makeSelect('profile-state', ['karnataka', 'maharashtra', 'other']),
+    'profile-district': makeSelect('profile-district')
+  };
+
+  const localStore = new Map();
+  globalThis.window = {
+    TRANSLATIONS: trSandbox.window.TRANSLATIONS,
+    isSecureContext: true,
+    location: { protocol: 'https:', hostname: 'agroguide.app', pathname: '/', search: '', hash: '' },
+    localStorage: {
+      getItem: (k) => (localStore.has(k) ? localStore.get(k) : null),
+      setItem: (k, v) => localStore.set(k, String(v)),
+      removeItem: (k) => localStore.delete(k)
+    },
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout
+  };
+  globalThis.document = {
+    createElement: () => makeBox('dyn'),
+    getElementById: (id) => elements[id] || null,
+    querySelectorAll: () => []
+  };
+  Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
+
+  const sampleOpenMeteoPayload = (temp = 27.4, rain = 1.6) => ({
+    current: {
+      time: '2026-12-17T12:00',
+      temperature_2m: temp,
+      relative_humidity_2m: 64,
+      wind_speed_10m: 11.2,
+      precipitation: rain,
+      weather_code: 2
+    },
+    daily: {
+      time: ['2026-12-17', '2026-12-18', '2026-12-19'],
+      temperature_2m_max: [29, 30, 28],
+      temperature_2m_min: [19, 18, 19],
+      precipitation_sum: [1.6, 4.2, 0.0],
+      precipitation_probability_max: [40, 65, 10]
+    }
+  });
+
+  try {
+    appState.lang = 'en';
+    appState.backendAvailable = true;
+    appState.authFarmer = null;
+
+    // 3a. Permission denied: never overwrites state/district or claims GPS worked
+    appState.state = 'karnataka';
+    appState.district = 'Mandya';
+    appState.taluk = 'Mandya';
+    appState.village = 'Mandya';
+    appState.customLocation = null;
+
+    const deniedGeo = {
+      getCurrentPosition: (_ok, errCb) => errCb({ code: 1, message: 'User denied Geolocation' })
+    };
+    const deniedRes = await detectAndApplyLiveLocation({ geolocation: deniedGeo });
+    assert.equal(deniedRes.ok, false);
+    assert.equal(deniedRes.errorCode, 'PERMISSION_DENIED');
+    assert.equal(elements['gps-status-msg'].hidden, false);
+    assert.equal(elements['gps-status-msg'].classList.contains('is-error'), true);
+    assert.match(elements['gps-status-msg'].textContent, /permission was denied/i);
+    assert.equal(appState.customLocation, null);
+    assert.equal(appState.district, 'Mandya');
+    assert.equal(elements['gps-confirm-box'].hidden, true);
+
+    // 3b. Insecure origin check on non-localhost HTTP
+    const insecureRes = await detectAndApplyLiveLocation({
+      geolocation: deniedGeo,
+      isSecure: false,
+      hostname: 'agroguide.example.com'
+    });
+    assert.equal(insecureRes.ok, false);
+    assert.equal(insecureRes.errorCode, 'INSECURE_ORIGIN');
+    assert.match(elements['gps-status-msg'].textContent, /HTTPS/i);
+
+    // 3c. Location timeout (both high-accuracy and low-accuracy fallback time out)
+    let timeoutCalls = 0;
+    const timeoutGeo = {
+      getCurrentPosition: (_ok, errCb) => {
+        timeoutCalls += 1;
+        errCb({ code: 3, message: 'Timeout' });
+      }
+    };
+    const timeoutRes = await detectAndApplyLiveLocation({ geolocation: timeoutGeo });
+    assert.equal(timeoutRes.ok, false);
+    assert.equal(timeoutRes.errorCode, 'TIMEOUT');
+    assert.equal(timeoutCalls, 2, 'Should retry once with standard accuracy on timeout');
+    assert.match(elements['gps-status-msg'].textContent, /timed out/i);
+
+    // 3d. Mobile fallback resilience + successful reverse geocode + exact GPS Open-Meteo weather + auto UI update + privacy
+    const seenWeatherCoords = [];
+    let geoCallIdx = 0;
+    const mobileGeo = {
+      getCurrentPosition: (okCb, errCb, opts) => {
+        geoCallIdx += 1;
+        if (geoCallIdx === 1 && opts.enableHighAccuracy === true) {
+          return errCb({ code: 2, message: 'GPS hardware unavailable indoors' });
+        }
+        return okCb({ coords: { latitude: 13.34187, longitude: 74.74219, accuracy: 28 } });
+      }
+    };
+    const successFetch = async (url) => {
+      const u = String(url);
+      if (u.includes('/api/locations/reverse')) {
+        return jsonResponse({
+          ok: true,
+          location: {
+            lat: 13.3419,
+            lon: 74.7422,
+            state: 'Karnataka',
+            district: 'Udupi',
+            taluk: 'Udupi',
+            village: 'Manipal'
+          }
+        });
+      }
+      if (u.includes('api.open-meteo.com/v1/forecast')) {
+        const parsed = new URL(u);
+        seenWeatherCoords.push({
+          lat: Number(parsed.searchParams.get('latitude')),
+          lon: Number(parsed.searchParams.get('longitude'))
+        });
+        return jsonResponse(sampleOpenMeteoPayload(28.2, 2.4));
+      }
+      throw new Error(`Unexpected URL ${u}`);
+    };
+
+    const okRes = await detectAndApplyLiveLocation({
+      geolocation: mobileGeo,
+      fetchImpl: successFetch
+    });
+    assert.equal(okRes.ok, true);
+    assert.equal(okRes.weatherOk, true);
+    assert.equal(appState.state, 'karnataka');
+    assert.equal(appState.district, 'Udupi');
+    assert.equal(appState.taluk, 'Udupi');
+    assert.equal(appState.village, 'Manipal');
+    assert.equal(elements['loc-district-select'].value, 'Udupi', 'Unlisted district must not fall back to Mandya');
+    assert.equal(elements['loc-taluk-select'].value, 'Udupi');
+    assert.equal(elements['loc-village-select'].value, 'Manipal');
+    assert.deepEqual(seenWeatherCoords[0], { lat: 13.34187, lon: 74.74219 });
+    assert.equal(appState.weatherMode, 'live');
+    assert.equal(elements['w-current-temp'].textContent, '28°C');
+    assert.equal(elements['w-current-rain'].textContent, '2.4 mm');
+    assert.equal(elements['w-humidity'].textContent, '64%');
+    assert.equal(elements['w-wind'].textContent, '11 km/h');
+    assert.match(elements['weather-loc-display'].textContent, /Manipal.*13\.3419°N, 74\.7422°E/);
+    assert.equal(elements['gps-confirm-box'].hidden, false);
+    assert.match(elements['gps-detected-details'].textContent, /Manipal.*Udupi.*Karnataka/);
+    assert.equal(elements['gps-detect-btn'].textContent, 'Refresh Live Location');
+
+    // Privacy: localStorage profile must NOT store precise GPS coordinates
+    const storedProfile = JSON.parse(localStore.get('agroguide_profile_v1'));
+    assert.equal(storedProfile.customLocation, null, 'Precise GPS coordinates must not be saved in localStorage');
+
+    // 3e. Missing village & taluk from geocoder: neither invented, dropdown stays empty, only returned fields shown
+    const partialGeo = {
+      getCurrentPosition: (okCb) => okCb({ coords: { latitude: 15.8501, longitude: 74.5002, accuracy: 35 } })
+    };
+    const partialFetch = async (url) => {
+      const u = String(url);
+      if (u.includes('/api/locations/reverse')) {
+        return jsonResponse({
+          ok: true,
+          location: {
+            lat: 15.8501,
+            lon: 74.5002,
+            state: 'Karnataka',
+            district: 'Belagavi',
+            taluk: '',
+            village: ''
+          }
+        });
+      }
+      if (u.includes('api.open-meteo.com/v1/forecast')) {
+        return jsonResponse(sampleOpenMeteoPayload(25.0, 0.0));
+      }
+      throw new Error(`Unexpected URL ${u}`);
+    };
+    const partialRes = await detectAndApplyLiveLocation({
+      geolocation: partialGeo,
+      fetchImpl: partialFetch
+    });
+    assert.equal(partialRes.ok, true);
+    assert.equal(appState.district, 'Belagavi');
+    assert.equal(appState.taluk, '', 'Missing taluk must not be invented');
+    assert.equal(appState.village, '', 'Missing village must not be invented');
+    assert.equal(elements['loc-taluk-select'].value, '');
+    assert.equal(elements['loc-village-select'].value, '');
+    assert.equal(elements['gps-detected-details'].textContent.includes('Village'), false);
+    assert.equal(elements['gps-detected-details'].textContent.includes('Taluk'), false);
+    assert.match(elements['gps-detected-details'].textContent, /District: Belagavi/);
+
+    // 3f. Weather API failure at fresh GPS coords (no matching cache) -> honest unavailable state
+    localStore.clear();
+    const failWeatherGeo = {
+      getCurrentPosition: (okCb) => okCb({ coords: { latitude: 14.4644, longitude: 75.9218, accuracy: 20 } })
+    };
+    const failWeatherFetch = async (url) => {
+      if (String(url).includes('/api/locations/reverse')) {
+        return jsonResponse({
+          ok: true,
+          location: { state: 'Karnataka', district: 'Davanagere', taluk: '', village: 'Harihar' }
+        });
+      }
+      return jsonResponse({ error: true }, 502);
+    };
+    const weatherFailRes = await detectAndApplyLiveLocation({
+      geolocation: failWeatherGeo,
+      fetchImpl: failWeatherFetch
+    });
+    assert.equal(weatherFailRes.ok, true);
+    assert.equal(weatherFailRes.weatherOk, false);
+    assert.equal(appState.weatherMode, 'unavailable');
+    assert.equal(elements['weather-metrics'].hidden, true);
+    assert.equal(elements['weather-notice'].hidden, false);
+    assert.match(elements['weather-notice'].textContent, /Open-Meteo/);
+
+    // 3g. Refresh live location updates coordinates + weather directly
+    const refreshedGeo = {
+      getCurrentPosition: (okCb) => okCb({ coords: { latitude: 14.4699, longitude: 75.9288, accuracy: 15 } })
+    };
+    const refreshedFetch = async (url) => {
+      const u = String(url);
+      if (u.includes('/api/locations/reverse')) {
+        return jsonResponse({
+          ok: true,
+          location: { state: 'Karnataka', district: 'Davanagere', taluk: 'Harihar', village: 'Harihar' }
+        });
+      }
+      if (u.includes('api.open-meteo.com/v1/forecast')) {
+        return jsonResponse(sampleOpenMeteoPayload(31.0, 0.2));
+      }
+      throw new Error(`Unexpected URL ${u}`);
+    };
+    const refreshRes = await detectAndApplyLiveLocation({
+      geolocation: refreshedGeo,
+      fetchImpl: refreshedFetch
+    });
+    assert.equal(refreshRes.ok, true);
+    assert.equal(refreshRes.weatherOk, true);
+    assert.equal(elements['w-current-temp'].textContent, '31°C');
+
+    // 3h. Manual location fallback clears custom GPS location and resets live GPS banner
+    const locationsJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'locations.json'), 'utf-8'));
+    globalThis.fetch = async () => jsonResponse(locationsJson);
+    await loadLocationHierarchy();
+    appState.customLocation = null;
+    appState.detectedStateName = '';
+    appState.state = 'karnataka';
+    appState.district = 'Mandya';
+    appState.taluk = 'Mandya';
+    appState.village = 'Mandya';
+    renderLiveGpsSummaryBanner();
+    assert.equal(elements['gps-confirm-box'].hidden, true);
+    assert.equal(elements['gps-detect-btn'].textContent, 'Use Live Location');
+    const manualLoc = resolveActiveLocation();
+    assert.equal(manualLoc.isCustom, false);
+    assert.equal(typeof manualLoc.lat, 'number');
+    assert.equal(typeof manualLoc.lon, 'number');
+    const manualWeatherOk = await fetchWeatherForecast({
+      fetchImpl: async () => jsonResponse(sampleOpenMeteoPayload(26.5, 0.0))
+    });
+    assert.equal(manualWeatherOk, true);
+    assert.equal(elements['w-current-temp'].textContent, '27°C');
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDoc;
+    globalThis.fetch = prevFetch;
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+  }
+});
+
+
+
+
 

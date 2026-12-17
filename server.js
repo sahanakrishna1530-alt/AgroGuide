@@ -118,7 +118,10 @@ export function buildConfig(overrides = {}) {
   const merged = {
     host: resolveBindHost(process.env.HOST),
     port: parsePortEnv(process.env.PORT, 3000),
-    dataGovInApiKey: process.env.DATA_GOV_IN_API_KEY || '',
+    dataGovInApiKey: process.env.DATA_GOV_API_KEY || process.env.DATA_GOV_IN_API_KEY || '',
+    dataGovInApiKey2: process.env.DATA_GOV_API_KEY_2 || '',
+    dataGovInApiKey3: process.env.DATA_GOV_API_KEY_3 || '',
+    dataGovInApiKey4: process.env.DATA_GOV_API_KEY_4 || '',
     dataGovInResourceId:
       process.env.DATA_GOV_IN_RESOURCE_ID || '9ef84268-d588-465a-a308-a864a43d0070',
     dataGovInBaseUrl: 'https://api.data.gov.in/resource',
@@ -151,11 +154,17 @@ export function buildConfig(overrides = {}) {
     allowedOrigins: process.env.ALLOWED_ORIGINS || '*',
     ...overrides
   };
-  merged.dataGovInApiKey = String(merged.dataGovInApiKey || '')
-    .trim()
-    .replace(/^DATA_GOV_IN_API_KEY\s*=\s*/i, '')
-    .replace(/^["']+|["']+$/g, '')
-    .trim();
+  const cleanDataGovKey = (rawVal) =>
+    String(rawVal || '')
+      .trim()
+      .replace(/^DATA_GOV(?:_IN)?_API_KEY(?:_\d)?\s*=\s*/i, '')
+      .replace(/^["']+|["']+$/g, '')
+      .replace(/^api-key\s*=\s*/i, '')
+      .trim();
+  merged.dataGovInApiKey = cleanDataGovKey(merged.dataGovInApiKey);
+  merged.dataGovInApiKey2 = cleanDataGovKey(merged.dataGovInApiKey2);
+  merged.dataGovInApiKey3 = cleanDataGovKey(merged.dataGovInApiKey3);
+  merged.dataGovInApiKey4 = cleanDataGovKey(merged.dataGovInApiKey4);
   merged.dataGovInResourceId = String(
     merged.dataGovInResourceId || '9ef84268-d588-465a-a308-a864a43d0070'
   ).trim();
@@ -286,14 +295,14 @@ const APMC_REFERENCE_BY_STATE = {
 };
 
 const COMMODITY_ALIASES = {
-  rice: ['Rice', 'Paddy(Dhan)(Common)', 'Paddy(Dhan)(Basmati)', 'Paddy'],
-  paddy: ['Paddy(Dhan)(Common)', 'Rice', 'Paddy'],
+  rice: ['Rice', 'Paddy(Common)', 'Paddy(Fine/Superfine/Grade A)', 'Paddy(Dhan)(Common)', 'Paddy(Dhan)(Basmati)', 'Paddy'],
+  paddy: ['Paddy(Common)', 'Paddy(Fine/Superfine/Grade A)', 'Paddy(Dhan)(Common)', 'Rice', 'Paddy'],
   wheat: ['Wheat', 'Wheat Atta'],
   maize: ['Maize'],
   cotton: ['Cotton'],
   sugarcane: ['Sugarcane'],
   groundnut: ['Groundnut', 'Groundnut (Split)', 'Groundnut pods (raw)'],
-  ragi: ['Ragi (Finger Millet)', 'Ragi'],
+  ragi: ['Ragi (Finger Millet)', 'Ragi(Finger Millet)', 'Ragi'],
   chickpea: ['Bengal Gram(Gram)(Whole)', 'Gram Raw(Chholia)', 'Chickpea', 'Kabuli Chana(Chickpeas-White)'],
   gram: ['Bengal Gram(Gram)(Whole)', 'Gram Raw(Chholia)', 'Chickpea'],
   soybean: ['Soyabean', 'Soybean'],
@@ -1362,6 +1371,48 @@ function stripLeadingId3Tag(buf) {
   return buf;
 }
 
+export function extractNominatimAddress(addr = {}, displayName = '') {
+  const safeAddr = addr && typeof addr === 'object' ? addr : {};
+  const pickFirst = (...vals) => {
+    for (const v of vals) {
+      const s = String(v || '').trim();
+      if (s) return s;
+    }
+    return '';
+  };
+
+  const state = pickFirst(safeAddr.state, safeAddr.region);
+  const rawDistrict = pickFirst(safeAddr.state_district, safeAddr.district, safeAddr.city_district);
+  const district = rawDistrict.replace(/\s+District$/i, '').trim();
+
+  const localFine = pickFirst(
+    safeAddr.village,
+    safeAddr.hamlet,
+    safeAddr.town,
+    safeAddr.suburb,
+    safeAddr.neighbourhood,
+    safeAddr.quarter,
+    safeAddr.locality
+  );
+  const rawTaluk = pickFirst(
+    safeAddr.subdistrict,
+    safeAddr.county,
+    safeAddr.tehsil,
+    safeAddr.taluk,
+    localFine && safeAddr.municipality ? safeAddr.municipality : ''
+  );
+  const taluk = rawTaluk.trim();
+  const village = pickFirst(localFine, safeAddr.municipality, safeAddr.city);
+
+  return {
+    state,
+    district,
+    taluk,
+    village,
+    displayName: String(displayName || '').trim()
+  };
+}
+
 export function createApp({
   config: configOverrides = {},
   fetchImpl = globalThis.fetch,
@@ -1371,13 +1422,32 @@ export function createApp({
   const config = buildConfig(configOverrides);
   const marketCache = new InMemoryMarketCache();
   const storedStore = new StoredMandiStore(config.storedPricesPath);
+  const reverseGeoCache = new Map();
+  const inFlightReverseGeo = new Map();
+  let lastNominatimCallMs = 0;
   const scrubSecrets = (txt) =>
     scrubSecretText(txt, [
       config.dataGovInApiKey,
+      config.dataGovInApiKey2,
+      config.dataGovInApiKey3,
+      config.dataGovInApiKey4,
+      process.env.DATA_GOV_API_KEY,
+      process.env.DATA_GOV_API_KEY_2,
+      process.env.DATA_GOV_API_KEY_3,
+      process.env.DATA_GOV_API_KEY_4,
+      process.env.DATA_GOV_IN_API_KEY,
       config.cedaApiKey,
       config.geminiApiKey,
       config.googleCloudTtsApiKey
     ]);
+  const dataGovSlotCooldownUntil = new Map();
+  const getAllDataGovKeySlots = () => [
+    { slot: 'primary', key: config.dataGovInApiKey },
+    { slot: 'backup 1', key: config.dataGovInApiKey2 },
+    { slot: 'backup 2', key: config.dataGovInApiKey3 },
+    { slot: 'backup 3', key: config.dataGovInApiKey4 }
+  ];
+  const getConfiguredDataGovKeySlots = () => getAllDataGovKeySlots().filter((s) => Boolean(s.key));
   let farmerDb;
   try {
     farmerDb = new AgroGuideDatabase(config.dbPath, config.sessionSecret);
@@ -2413,12 +2483,37 @@ export function createApp({
     return null;
   }
 
-  async function probeDataGovInOnce({ state = '', district = '', market = '', commodity = '', limit = 1 } = {}) {
-    if (!config.dataGovInApiKey) {
+  function parseRetryAfterSeconds(rawHeader) {
+    const raw = String(rawHeader || '').trim();
+    if (!raw) return null;
+    if (/^\d+(?:\.\d+)?$/.test(raw)) {
+      const secs = Math.ceil(Number.parseFloat(raw));
+      return Number.isFinite(secs) && secs > 0 ? Math.min(secs, 3600) : null;
+    }
+    const ts = Date.parse(raw);
+    if (Number.isFinite(ts)) {
+      const diffSec = Math.ceil((ts - Date.now()) / 1000);
+      return diffSec > 0 ? Math.min(diffSec, 3600) : null;
+    }
+    return null;
+  }
+
+  async function probeDataGovInWithKey(
+    slotEntry,
+    { state = '', district = '', market = '', commodity = '', limit = 1 } = {}
+  ) {
+    const slot = (slotEntry && slotEntry.slot) || 'primary';
+    const apiKey = (slotEntry && slotEntry.key) || '';
+    if (!apiKey) {
       return {
         rawJson: null,
+        shouldRotate: false,
+        permissionError: false,
         detail: {
+          slot,
           configured: false,
+          attempted: false,
+          succeeded: false,
           resource_id: config.dataGovInResourceId,
           reachable: false,
           classification: 'missing_api_key',
@@ -2427,14 +2522,15 @@ export function createApp({
           response_fields: [],
           record_count: 0,
           total: null,
+          retry_after_seconds: null,
           error_code: 'missing_api_key',
-          error_message: 'DATA_GOV_IN_API_KEY is not configured.'
+          error_message: 'DATA_GOV_IN_API_KEY / DATA_GOV_API_KEY is not configured.'
         }
       };
     }
 
     const url = new URL(`${config.dataGovInBaseUrl}/${config.dataGovInResourceId}`);
-    url.searchParams.set('api-key', config.dataGovInApiKey);
+    url.searchParams.set('api-key', apiKey);
     url.searchParams.set('format', 'json');
     url.searchParams.set('limit', String(limit));
     if (state) url.searchParams.set('filters[state]', String(state).trim());
@@ -2463,8 +2559,13 @@ export function createApp({
       }
       return {
         rawJson: null,
+        shouldRotate: true,
+        permissionError: false,
         detail: {
+          slot,
           configured: true,
+          attempted: true,
+          succeeded: false,
           resource_id: config.dataGovInResourceId,
           reachable: false,
           classification,
@@ -2473,6 +2574,7 @@ export function createApp({
           response_fields: [],
           record_count: 0,
           total: null,
+          retry_after_seconds: null,
           error_code: causeCode || classification,
           error_message: scrubSecrets(rawMsg)
         }
@@ -2482,6 +2584,11 @@ export function createApp({
     const httpStatus = resp.status;
     const contentType =
       (resp.headers && typeof resp.headers.get === 'function' ? resp.headers.get('content-type') : '') || null;
+    const retryAfterSec =
+      resp.headers && typeof resp.headers.get === 'function'
+        ? parseRetryAfterSeconds(resp.headers.get('retry-after'))
+        : null;
+
     let rawJson = null;
     let rawText = '';
     try {
@@ -2505,26 +2612,59 @@ export function createApp({
     let classification = 'ok';
     let errorCode = null;
     let errorMessage = null;
+    let shouldRotate = false;
+    let permissionError = false;
 
-    if (httpStatus === 401 || httpStatus === 403) {
+    if (httpStatus === 401) {
       classification = 'invalid_api_key';
-      errorCode = `http_${httpStatus}`;
-      errorMessage = upstreamMsg || `data.gov.in rejected authentication (HTTP ${httpStatus}).`;
+      errorCode = 'http_401';
+      errorMessage = upstreamMsg || `data.gov.in rejected ${slot} key as invalid or unauthorised (HTTP 401).`;
+      shouldRotate = true;
+    } else if (httpStatus === 403) {
+      classification = 'invalid_api_key';
+      errorCode = 'http_403';
+      permissionError = true;
+      errorMessage =
+        upstreamMsg ||
+        `data.gov.in denied access for ${slot} key (HTTP 403; could indicate key permissions or resource-level restriction).`;
+      shouldRotate = true;
+    } else if (httpStatus === 400) {
+      classification = 'malformed_request';
+      errorCode = 'http_400';
+      errorMessage = upstreamMsg || 'Malformed request or invalid filter parameters sent to data.gov.in (HTTP 400).';
+      shouldRotate = false;
     } else if (httpStatus === 404) {
       classification = 'incorrect_resource_id';
       errorCode = 'http_404';
       errorMessage = upstreamMsg || `Resource ID ${config.dataGovInResourceId} was not found (HTTP 404).`;
+      shouldRotate = false;
     } else if (httpStatus === 429) {
       classification = 'rate_limited';
       errorCode = 'http_429';
-      errorMessage = upstreamMsg || 'data.gov.in API rate limit exceeded (HTTP 429).';
+      const waitSec = retryAfterSec || 30;
+      dataGovSlotCooldownUntil.set(slot, { untilMs: Date.now() + waitSec * 1000, retryAfterSeconds: waitSec });
+      errorMessage =
+        upstreamMsg ||
+        `data.gov.in rate limit exceeded on ${slot} key (HTTP 429${retryAfterSec ? `; Retry-After: ${retryAfterSec}s` : ''}).`;
+      shouldRotate = true;
+    } else if (httpStatus >= 500) {
+      classification = 'upstream_http_error';
+      errorCode = `http_${httpStatus}`;
+      errorMessage = upstreamMsg || `data.gov.in upstream server error (HTTP ${httpStatus}).`;
+      shouldRotate = true;
     } else if (httpStatus >= 400) {
       if (/api[-_\s]?key|invalid key|unauthorized/i.test(upstreamMsg)) {
         classification = 'invalid_api_key';
+        shouldRotate = true;
       } else if (/resource|index.*not found|invalid resource/i.test(upstreamMsg)) {
         classification = 'incorrect_resource_id';
+        shouldRotate = false;
+      } else if (/malformed|bad request|invalid param|invalid filter/i.test(upstreamMsg)) {
+        classification = 'malformed_request';
+        shouldRotate = false;
       } else {
         classification = 'upstream_http_error';
+        shouldRotate = false;
       }
       errorCode = `http_${httpStatus}`;
       errorMessage = upstreamMsg || `data.gov.in returned HTTP ${httpStatus}.`;
@@ -2532,24 +2672,39 @@ export function createApp({
       classification = 'invalid_response_format';
       errorCode = 'invalid_json';
       errorMessage = 'data.gov.in returned a non-JSON response.';
-    } else if (rawJson.status === 'error' && /api[-_\s]?key|unauthorized|forbidden/i.test(upstreamMsg)) {
+      shouldRotate = true;
+    } else if (rawJson.status === 'error' && /api[-_\s]?key|unauthorized|forbidden|not authorised/i.test(upstreamMsg)) {
       classification = 'invalid_api_key';
       errorCode = 'api_key_rejected';
+      shouldRotate = true;
       errorMessage = upstreamMsg || 'data.gov.in rejected the API key.';
     } else if (rawJson.status === 'error' && /resource|not found|invalid index/i.test(upstreamMsg)) {
       classification = 'incorrect_resource_id';
       errorCode = 'invalid_resource_id';
+      shouldRotate = false;
       errorMessage = upstreamMsg || `Invalid resource ID ${config.dataGovInResourceId}.`;
+    } else if (rawJson.status === 'error' && /malformed|invalid filter|invalid parameter/i.test(upstreamMsg)) {
+      classification = 'malformed_request';
+      errorCode = 'malformed_request';
+      shouldRotate = false;
+      errorMessage = upstreamMsg || 'Malformed query parameters reported by data.gov.in.';
     } else if (!Array.isArray(rawJson.records)) {
       classification = 'unexpected_response_shape';
       errorCode = 'missing_records';
+      shouldRotate = true;
       errorMessage = upstreamMsg || 'Unexpected response structure from data.gov.in (missing records list).';
     }
 
+    const succeeded = classification === 'ok';
     return {
       rawJson,
+      shouldRotate: succeeded ? false : shouldRotate,
+      permissionError,
       detail: {
+        slot,
         configured: true,
+        attempted: true,
+        succeeded,
         resource_id: config.dataGovInResourceId,
         reachable: true,
         classification,
@@ -2558,9 +2713,219 @@ export function createApp({
         response_fields: responseFields,
         record_count: recordCount,
         total: rawJson && rawJson.total !== undefined ? rawJson.total : null,
+        retry_after_seconds: retryAfterSec,
         error_code: errorCode,
         error_message: errorMessage
       }
+    };
+  }
+
+  function toSafeAttemptDiagnostic(detail, extra = {}) {
+    return {
+      slot: detail.slot,
+      attempted: Boolean(detail.attempted),
+      http_status: detail.http_status ?? null,
+      classification: detail.classification,
+      succeeded: Boolean(detail.succeeded),
+      ...(detail.retry_after_seconds !== null && detail.retry_after_seconds !== undefined
+        ? { retry_after_seconds: detail.retry_after_seconds }
+        : {}),
+      ...(detail.error_code ? { error_code: detail.error_code } : {}),
+      ...(detail.error_message ? { error_message: scrubSecrets(detail.error_message) } : {}),
+      ...extra
+    };
+  }
+
+  async function probeDataGovInOnce(queryParams = {}) {
+    const configuredSlots = getConfiguredDataGovKeySlots();
+    if (configuredSlots.length === 0) {
+      return probeDataGovInWithKey({ slot: 'primary', key: '' }, queryParams);
+    }
+    return probeDataGovInWithKey(configuredSlots[0], queryParams);
+  }
+
+  async function probeAllDataGovKeySlots(queryParams = {}) {
+    const allSlots = getAllDataGovKeySlots();
+    const configuredSlots = allSlots.filter((s) => Boolean(s.key));
+    if (configuredSlots.length === 0) {
+      const missing = await probeDataGovInWithKey({ slot: 'primary', key: '' }, queryParams);
+      return {
+        ok: false,
+        active_slot: null,
+        detail: missing.detail,
+        key_slots: allSlots.map((s) => ({
+          slot: s.slot,
+          configured: false,
+          attempted: false,
+          succeeded: false,
+          http_status: null,
+          classification: 'missing_api_key',
+          record_count: 0,
+          error_code: 'missing_api_key',
+          error_message: `${s.slot} key slot is not configured.`
+        }))
+      };
+    }
+
+    const keySlots = [];
+    let firstSuccessDetail = null;
+    let lastAttemptDetail = null;
+
+    for (const entry of allSlots) {
+      if (!entry.key) {
+        keySlots.push({
+          slot: entry.slot,
+          configured: false,
+          attempted: false,
+          succeeded: false,
+          http_status: null,
+          classification: 'not_configured',
+          record_count: 0,
+          error_code: null,
+          error_message: null
+        });
+        continue;
+      }
+      const probe = await probeDataGovInWithKey(entry, queryParams);
+      lastAttemptDetail = probe.detail;
+      if (probe.detail.succeeded && !firstSuccessDetail) {
+        firstSuccessDetail = probe.detail;
+      }
+      keySlots.push({
+        slot: probe.detail.slot,
+        configured: true,
+        attempted: true,
+        reachable: probe.detail.reachable,
+        succeeded: probe.detail.succeeded,
+        http_status: probe.detail.http_status,
+        classification: probe.detail.classification,
+        record_count: probe.detail.record_count,
+        retry_after_seconds: probe.detail.retry_after_seconds ?? null,
+        error_code: probe.detail.error_code,
+        error_message: probe.detail.error_message
+      });
+    }
+
+    const summaryDetail = firstSuccessDetail || lastAttemptDetail;
+    return {
+      ok: Boolean(firstSuccessDetail),
+      active_slot: firstSuccessDetail ? firstSuccessDetail.slot : null,
+      detail: summaryDetail,
+      key_slots: keySlots
+    };
+  }
+
+  async function queryDataGovWithFallback(
+    queryParams = {},
+    { preferredSlot = 'primary', skipSlots = new Set(), respectCooldown = true } = {}
+  ) {
+    const configuredSlots = getConfiguredDataGovKeySlots();
+    if (configuredSlots.length === 0) {
+      const missing = await probeDataGovInWithKey({ slot: 'primary', key: '' }, queryParams);
+      return {
+        ok: false,
+        rawJson: null,
+        activeSlot: null,
+        detail: missing.detail,
+        attempts: [toSafeAttemptDiagnostic(missing.detail)],
+        nonRotatable: true,
+        all403: false
+      };
+    }
+
+    // Put preferred slot first while preserving natural sequential order for remaining slots
+    const orderedSlots = [...configuredSlots].sort((a, b) => {
+      if (a.slot === preferredSlot) return -1;
+      if (b.slot === preferredSlot) return 1;
+      return 0;
+    });
+
+    const attempts = [];
+    let lastDetail = null;
+    let nonRotatable = false;
+    let permission403Count = 0;
+    let attemptedCount = 0;
+    const maxAttempts = orderedSlots.length; // capped at max 3 configured slots (no infinite loop)
+
+    for (const slotEntry of orderedSlots) {
+      if (attempts.length >= maxAttempts) break;
+      if (skipSlots.has(slotEntry.slot)) {
+        continue;
+      }
+
+      if (respectCooldown) {
+        const cd = dataGovSlotCooldownUntil.get(slotEntry.slot);
+        if (cd && Date.now() < cd.untilMs) {
+          const remainingSec = Math.max(1, Math.ceil((cd.untilMs - Date.now()) / 1000));
+          const cdDetail = {
+            slot: slotEntry.slot,
+            configured: true,
+            attempted: false,
+            succeeded: false,
+            resource_id: config.dataGovInResourceId,
+            reachable: true,
+            classification: 'rate_limited',
+            http_status: 429,
+            content_type: null,
+            response_fields: [],
+            record_count: 0,
+            total: null,
+            retry_after_seconds: remainingSec,
+            error_code: 'rate_limit_cooldown',
+            error_message: `Skipped ${slotEntry.slot} key during Retry-After cooldown (${remainingSec}s remaining).`
+          };
+          lastDetail = cdDetail;
+          attempts.push(toSafeAttemptDiagnostic(cdDetail, { skipped: true, reason: 'rate_limit_cooldown' }));
+          continue;
+        }
+        if (cd && Date.now() >= cd.untilMs) {
+          dataGovSlotCooldownUntil.delete(slotEntry.slot);
+        }
+      }
+
+      attemptedCount += 1;
+      const probe = await probeDataGovInWithKey(slotEntry, queryParams);
+      lastDetail = probe.detail;
+      attempts.push(toSafeAttemptDiagnostic(probe.detail));
+
+      if (probe.detail.classification === 'ok') {
+        return {
+          ok: true,
+          rawJson: probe.rawJson,
+          activeSlot: slotEntry.slot,
+          detail: probe.detail,
+          attempts,
+          nonRotatable: false,
+          all403: false
+        };
+      }
+
+      if (probe.detail.http_status === 403 || probe.permissionError) {
+        permission403Count += 1;
+      }
+
+      if (
+        probe.detail.classification === 'invalid_api_key' ||
+        probe.detail.classification === 'rate_limited'
+      ) {
+        skipSlots.add(slotEntry.slot);
+      }
+
+      if (!probe.shouldRotate) {
+        nonRotatable = true;
+        break;
+      }
+    }
+
+    const all403 = attemptedCount > 0 && permission403Count === attemptedCount;
+    return {
+      ok: false,
+      rawJson: null,
+      activeSlot: null,
+      detail: lastDetail,
+      attempts,
+      nonRotatable,
+      all403
     };
   }
 
@@ -2622,21 +2987,27 @@ export function createApp({
       return {
         ...fresh.payload,
         data_status: 'cached',
+        is_cached: true,
+        is_live: false,
         cached_at: fresh.cached_at,
-        records: (fresh.payload.records || []).map((r) => ({ ...r, data_status: 'cached' }))
+        records: (fresh.payload.records || []).map((r) => ({ ...r, data_status: 'cached', is_delayed: true }))
       };
     }
 
+    const configuredSlots = getConfiguredDataGovKeySlots();
     const diagnostics = {
       agmarknet_data_gov_in: 'not_attempted',
+      agmarknet_active_slot: null,
+      agmarknet_attempts: [],
       agmarknet_detail: null,
+      resource_restriction_suspected: false,
       stored_official_records: 'not_checked',
       ceda_optional: config.cedaApiKey ? 'configured_optional' : 'not_configured_optional'
     };
     let lastReason = '';
 
-    // 1. Prioritize official automated data.gov.in AGMARKNET daily feed
-    if (!config.dataGovInApiKey) {
+    // 1. Prioritize official automated data.gov.in AGMARKNET daily feed (with primary -> backup 1 -> backup 2 -> backup 3 failover)
+    if (configuredSlots.length === 0) {
       diagnostics.agmarknet_data_gov_in = 'missing_api_key';
       diagnostics.agmarknet_detail = {
         configured: false,
@@ -2649,7 +3020,7 @@ export function createApp({
         record_count: 0,
         total: null,
         error_code: 'missing_api_key',
-        error_message: 'DATA_GOV_IN_API_KEY is not configured.'
+        error_message: 'DATA_GOV_IN_API_KEY / DATA_GOV_API_KEY is not configured.'
       };
       lastReason = 'DATA_GOV_IN_API_KEY is not configured.';
     } else {
@@ -2662,23 +3033,49 @@ export function createApp({
 
       let chosenRecords = null;
       let usedStateWideFallback = false;
+      let activeSlot = configuredSlots[0].slot;
+      const failedSlotsThisRequest = new Set();
 
       const queryPair = async (candCommodity, candDistrict, candMarket) => {
-        const probe = await probeDataGovInOnce({
-          state,
-          district: candDistrict,
-          market: candMarket,
-          commodity: candCommodity,
-          limit
-        });
-        diagnostics.agmarknet_detail = probe.detail;
-        diagnostics.agmarknet_data_gov_in = probe.detail.classification;
+        const res = await queryDataGovWithFallback(
+          {
+            state,
+            district: candDistrict,
+            market: candMarket,
+            commodity: candCommodity,
+            limit
+          },
+          {
+            preferredSlot: activeSlot,
+            skipSlots: failedSlotsThisRequest,
+            respectCooldown: true
+          }
+        );
 
-        if (probe.detail.classification !== 'ok') {
-          lastReason = probe.detail.error_message || `data.gov.in failed (${probe.detail.classification}).`;
+        if (res.attempts.length > 0) {
+          diagnostics.agmarknet_attempts.push(...res.attempts);
+        }
+        if (res.detail) {
+          diagnostics.agmarknet_detail = res.detail;
+          diagnostics.agmarknet_data_gov_in = res.detail.classification;
+        }
+        if (res.all403) {
+          diagnostics.resource_restriction_suspected = true;
+        }
+
+        if (!res.ok) {
+          const baseErr =
+            (res.detail && res.detail.error_message) ||
+            `data.gov.in failed (${(res.detail && res.detail.classification) || 'unavailable'}).`;
+          lastReason = res.all403
+            ? `${baseErr} All tried keys returned HTTP 403, which may reflect resource-level access restrictions on ${config.dataGovInResourceId}.`
+            : baseErr;
           return { stop: true, records: null };
         }
-        return { stop: false, records: probe.rawJson.records };
+
+        activeSlot = res.activeSlot;
+        diagnostics.agmarknet_active_slot = res.activeSlot;
+        return { stop: false, records: res.rawJson.records };
       };
 
       outerLoop:
@@ -2771,6 +3168,8 @@ export function createApp({
             ok: true,
             data_status: topStatus,
             is_delayed: topStatus === 'delayed',
+            is_live: topStatus === 'live',
+            is_cached: false,
             source: AGMARKNET_SOURCE,
             source_url: AGMARKNET_URL,
             licence: AGMARKNET_LICENCE,
@@ -2795,7 +3194,14 @@ export function createApp({
     // 2. Fallback to stale in-memory cache if data.gov.in previously succeeded (unless explicitly refreshing)
     if (!forceRefresh) {
       const stale = agmarknetFallbackToStale(cacheParams, lastReason);
-      if (stale) return stale;
+      if (stale) {
+        return {
+          ...stale,
+          is_cached: true,
+          is_live: false,
+          records: (stale.records || []).map((r) => ({ ...r, data_status: 'cached', is_delayed: true }))
+        };
+      }
 
       if (config.cedaApiKey && commodity) {
         const cedaCached = await fetchOptionalCedaPrices({
@@ -2881,7 +3287,7 @@ export function createApp({
     // 6. Honest unavailable response (no fabricated prices, farmer-friendly wording)
     const guidance = cedaFailureMessage
       ? `Verified live APMC market prices could not be retrieved right now. ${cedaFailureMessage}`
-      : !config.dataGovInApiKey && !config.cedaApiKey
+      : configuredSlots.length === 0 && !config.cedaApiKey
       ? 'Neither DATA_GOV_IN_API_KEY nor CEDA_API_KEY is configured, so verified mandi prices are currently unavailable for this query.'
       : 'Verified live APMC market prices are temporarily unavailable for this query right now.';
 
@@ -3576,7 +3982,8 @@ export function createApp({
       stored_official_records: storeSummary,
       providers: {
         agmarknet_data_gov_in: {
-          configured: Boolean(config.dataGovInApiKey),
+          configured: getConfiguredDataGovKeySlots().length > 0,
+          configured_slots: getConfiguredDataGovKeySlots().map((s) => s.slot),
           resource_id: config.dataGovInResourceId
         },
         official_csv_upload: {
@@ -4230,50 +4637,104 @@ export function createApp({
       return res.status(400).json({ ok: false, message: 'Valid lat and lon coordinates are required.' });
     }
 
-    try {
-      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
-        lat.toFixed(6)
-      )}&lon=${encodeURIComponent(lon.toFixed(6))}&zoom=14&addressdetails=1`;
-      const resp = await fetchImpl(url, {
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': 'AgroGuide-FarmerPlatform/1.0'
-        },
-        signal: AbortSignal.timeout(config.requestTimeoutMs)
+    const roundedLat = Number(lat.toFixed(4));
+    const roundedLon = Number(lon.toFixed(4));
+    const cacheKey = `${roundedLat.toFixed(4)},${roundedLon.toFixed(4)}`;
+    const nowMs = Date.now();
+    const cached = reverseGeoCache.get(cacheKey);
+    if (cached && nowMs - cached.storedAt < 30 * 60 * 1000) {
+      return res.json({
+        ok: true,
+        cached: true,
+        location: {
+          lat,
+          lon,
+          ...cached.location
+        }
       });
-      if (!resp.ok) {
-        return res.status(502).json({
-          ok: false,
-          message: 'Could not look up district and village name from coordinates.'
-        });
-      }
-      const data = await resp.json();
-      const addr = (data && data.address) || {};
-      const state = String(addr.state || '').trim();
-      const rawDistrict = addr.state_district || addr.district || addr.county || '';
-      const district = String(rawDistrict).replace(/\s+District$/i, '').trim();
-      const taluk = String(addr.subdistrict || addr.county || '').trim();
-      const village = String(
-        addr.village || addr.town || addr.hamlet || addr.suburb || addr.city || ''
-      ).trim();
+    }
 
-      if (!state && !district && !village) {
-        return res.status(502).json({
+    try {
+      let lookupPromise = inFlightReverseGeo.get(cacheKey);
+      if (!lookupPromise) {
+        lookupPromise = (async () => {
+          if (fetchImpl === globalThis.fetch && lastNominatimCallMs > 0) {
+            const elapsed = Date.now() - lastNominatimCallMs;
+            if (elapsed < 1050) {
+              await new Promise((r) => setTimeout(r, 1050 - elapsed));
+            }
+          }
+          lastNominatimCallMs = Date.now();
+
+          const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+            roundedLat.toFixed(4)
+          )}&lon=${encodeURIComponent(roundedLon.toFixed(4))}&zoom=14&addressdetails=1`;
+          const resp = await fetchImpl(url, {
+            headers: {
+              Accept: 'application/json',
+              'Accept-Language': 'en',
+              'User-Agent': 'AgroGuide-FarmerPlatform/1.0 (+https://agroguide.app)'
+            },
+            signal: AbortSignal.timeout(config.requestTimeoutMs)
+          });
+          if (!resp.ok) {
+            return {
+              status: resp.status === 429 ? 429 : 502,
+              ok: false,
+              message:
+                resp.status === 429
+                  ? 'Location lookup service is busy right now. Please try again in a moment.'
+                  : 'Could not look up district and village name from coordinates.'
+            };
+          }
+
+          const data = await resp.json();
+          const addr = (data && data.address) || {};
+          const parsed = extractNominatimAddress(addr, data?.display_name || '');
+
+          if (!parsed.state && !parsed.district && !parsed.taluk && !parsed.village) {
+            return {
+              status: 502,
+              ok: false,
+              message: 'Reverse geocoding returned incomplete address details for these coordinates.'
+            };
+          }
+
+          if (reverseGeoCache.size >= 250) {
+            const oldestKey = reverseGeoCache.keys().next().value;
+            if (oldestKey) reverseGeoCache.delete(oldestKey);
+          }
+          reverseGeoCache.set(cacheKey, {
+            storedAt: Date.now(),
+            location: parsed
+          });
+
+          return {
+            status: 200,
+            ok: true,
+            location: parsed
+          };
+        })().finally(() => {
+          inFlightReverseGeo.delete(cacheKey);
+        });
+        inFlightReverseGeo.set(cacheKey, lookupPromise);
+      }
+
+      const result = await lookupPromise;
+      if (!result.ok) {
+        return res.status(result.status || 502).json({
           ok: false,
-          message: 'Reverse geocoding returned incomplete address details for these coordinates.'
+          message: result.message
         });
       }
 
       return res.json({
         ok: true,
+        cached: false,
         location: {
           lat,
           lon,
-          state,
-          district,
-          taluk: taluk !== district ? taluk : '',
-          village,
-          displayName: data.display_name || ''
+          ...result.location
         }
       });
     } catch {
@@ -4466,16 +4927,25 @@ export function createApp({
     const [commodity, errCommodity] = validateOptionalText(req.query.commodity, 'commodity');
     if (errCommodity) return res.status(400).json({ ok: false, message: errCommodity });
 
-    const probe = await probeDataGovInOnce({
+    const probeAll = await probeAllDataGovKeySlots({
       state: state || '',
       district: district || '',
       commodity: commodity || '',
       limit: 1
     });
     return res.status(200).json({
-      ok: probe.detail.classification === 'ok',
+      ok: probeAll.ok,
       checked_at: utcNowIso(),
-      ...probe.detail
+      active_slot: probeAll.active_slot,
+      key_slots: probeAll.key_slots,
+      env_vars_present: {
+        DATA_GOV_API_KEY: Boolean(process.env.DATA_GOV_API_KEY && String(process.env.DATA_GOV_API_KEY).trim()),
+        DATA_GOV_API_KEY_2: Boolean(process.env.DATA_GOV_API_KEY_2 && String(process.env.DATA_GOV_API_KEY_2).trim()),
+        DATA_GOV_API_KEY_3: Boolean(process.env.DATA_GOV_API_KEY_3 && String(process.env.DATA_GOV_API_KEY_3).trim()),
+        DATA_GOV_API_KEY_4: Boolean(process.env.DATA_GOV_API_KEY_4 && String(process.env.DATA_GOV_API_KEY_4).trim()),
+        DATA_GOV_IN_API_KEY: Boolean(process.env.DATA_GOV_IN_API_KEY && String(process.env.DATA_GOV_IN_API_KEY).trim())
+      },
+      ...probeAll.detail
     });
   });
 

@@ -345,6 +345,13 @@
             <div class="section-actions">
               <button type="button" id="market-source-chip" class="source-chip" data-source-id="market" data-i18n="source_chip_unavailable">Unavailable</button>
               <button type="button" id="refresh-market-btn" class="btn btn-outline-dark btn-compact" data-i18n="btn_refresh_market">Refresh Prices</button>
+              <button type="button" id="results-listen-btn" class="listen-btn" data-speech-key="section:results" hidden>
+                <span aria-hidden="true">🔊</span>
+                <span data-i18n="btn_listen">Listen</span>
+              </button>
+              <button type="button" id="results-stop-btn" class="btn btn-outline-dark btn-compact voice-stop-btn" data-stop-for="section:results" data-i18n="btn_stop_audio" hidden>
+                Stop Audio
+              </button>
             </div>
           </div>
 
@@ -404,11 +411,11 @@
               <p id="guide-crop-subtitle" class="field-hint"></p>
             </div>
             <div class="section-actions">
-              <button type="button" id="guide-listen-btn" class="listen-btn">
+              <button type="button" id="guide-listen-btn" class="listen-btn" data-speech-key="section:guide">
                 <span aria-hidden="true">🔊</span>
                 <span data-i18n="btn_listen">Listen</span>
               </button>
-              <button type="button" id="guide-stop-btn" class="btn btn-outline-dark btn-compact" data-i18n="btn_stop_audio" hidden>
+              <button type="button" id="guide-stop-btn" class="btn btn-outline-dark btn-compact voice-stop-btn" data-stop-for="section:guide" data-i18n="btn_stop_audio" hidden>
                 Stop Audio
               </button>
             </div>
@@ -433,9 +440,12 @@
           </div>
           <div class="section-actions">
             <button type="button" id="weather-source-chip" class="source-chip" data-source-id="weather" data-i18n="source_chip_unavailable">Unavailable</button>
-            <button type="button" id="weather-listen-btn" class="listen-btn" hidden>
+            <button type="button" id="weather-listen-btn" class="listen-btn" data-speech-key="section:weather" hidden>
               <span aria-hidden="true">🔊</span>
               <span data-i18n="btn_listen">Listen</span>
+            </button>
+            <button type="button" id="weather-stop-btn" class="btn btn-outline-dark btn-compact voice-stop-btn" data-stop-for="section:weather" data-i18n="btn_stop_audio" hidden>
+              Stop Audio
             </button>
           </div>
         </div>
@@ -448,20 +458,27 @@
               <p class="field-hint" data-i18n="weather_location_note">Select your location hierarchy below or auto-detect with GPS for field-accurate forecasts.</p>
             </div>
             <button type="button" id="gps-detect-btn" class="btn btn-lime" data-i18n="weather_detect_gps_btn">
-              Use My GPS Location
+              Use Live Location
             </button>
           </div>
 
-          <p id="gps-status-msg" class="field-hint" role="status" aria-live="polite" hidden></p>
+          <p id="gps-permission-privacy-note" class="field-hint gps-privacy-note" data-i18n="weather_gps_privacy_note">
+            Location permission is requested only when you tap Use Live Location. Your exact coordinates stay in your current browser session for weather only and are not stored on our server. Live GPS requires HTTPS.
+          </p>
+
+          <p id="gps-status-msg" class="field-hint gps-status-msg" role="status" aria-live="polite" hidden></p>
 
           <div id="gps-confirm-box" class="gps-confirm-box" hidden>
-            <div>
-              <span class="shc-mini-label" data-i18n="weather_gps_confirm_prompt">Detected location from GPS:</span>
+            <div class="gps-confirm-info">
+              <span class="shc-mini-label" data-i18n="weather_gps_active_label">Live GPS location active:</span>
               <strong id="gps-detected-label">—</strong>
+              <p id="gps-detected-details" class="field-hint gps-detected-details" hidden></p>
             </div>
-            <button type="button" id="gps-confirm-btn" class="btn btn-deep-green btn-compact" data-i18n="weather_gps_confirm_btn">
-              Confirm &amp; Save Location
-            </button>
+            <div class="gps-confirm-actions">
+              <button type="button" id="gps-refresh-btn" class="btn btn-deep-green btn-compact" data-i18n="weather_refresh_gps_btn">
+                Refresh Live Location
+              </button>
+            </div>
           </div>
 
           <div class="location-dropdown-grid">
@@ -533,6 +550,10 @@
             <div class="weather-stat">
               <span class="weather-stat-label" data-i18n="weather_current_temp">Temperature</span>
               <strong id="w-current-temp" class="weather-stat-val">—</strong>
+            </div>
+            <div class="weather-stat">
+              <span class="weather-stat-label" data-i18n="weather_current_rain">Current Rain</span>
+              <strong id="w-current-rain" class="weather-stat-val">—</strong>
             </div>
             <div class="weather-stat">
               <span class="weather-stat-label" data-i18n="weather_humidity">Humidity</span>
@@ -630,7 +651,11 @@
                 <span id="chat-farmer-context" class="chat-context-text"></span>
               </div>
               <div class="chat-topbar-actions">
-                <button type="button" id="chat-stop-audio-btn" class="btn btn-outline-dark btn-xs" data-i18n="btn_stop_audio" hidden>Stop Audio</button>
+                <button type="button" id="chat-listen-btn" class="listen-btn btn-xs" data-speech-key="section:chat-latest" hidden>
+                  <span aria-hidden="true">🔊</span>
+                  <span data-i18n="btn_listen">Listen</span>
+                </button>
+                <button type="button" id="chat-stop-audio-btn" class="btn btn-outline-dark btn-xs voice-stop-btn" data-stop-for="chat" data-i18n="btn_stop_audio" hidden>Stop Audio</button>
                 <button type="button" id="chat-delete-conv-btn" class="btn btn-outline-dark btn-xs" data-i18n="chat_delete_btn" hidden>Delete chat</button>
               </div>
             </div>
@@ -723,6 +748,15 @@
             <h2 id="before-cult-heading" class="section-title" data-i18n="stage1_title">1. Before Cultivation</h2>
             <p class="section-desc" data-i18n="stage1_desc">Match crops to your soil, season, rainfall, and water supply.</p>
           </div>
+          <div class="section-actions">
+            <button type="button" id="before-cult-listen-btn" class="listen-btn" data-speech-key="section:before-cultivation" hidden>
+              <span aria-hidden="true">🔊</span>
+              <span data-i18n="btn_listen">Listen</span>
+            </button>
+            <button type="button" id="before-cult-stop-btn" class="btn btn-outline-dark btn-compact voice-stop-btn" data-stop-for="section:before-cultivation" data-i18n="btn_stop_audio" hidden>
+              Stop Audio
+            </button>
+          </div>
         </div>
         <div class="stage2-grid">
           <div class="card stage2-card">
@@ -760,6 +794,13 @@
           </div>
           <div class="section-actions">
             <button type="button" id="cal-source-chip" class="source-chip" data-source-id="calendar" data-i18n="source_chip_reference">Reference guide</button>
+            <button type="button" id="cal-listen-btn" class="listen-btn" data-speech-key="section:calendar" hidden>
+              <span aria-hidden="true">🔊</span>
+              <span data-i18n="btn_listen">Listen</span>
+            </button>
+            <button type="button" id="cal-stop-btn" class="btn btn-outline-dark btn-compact voice-stop-btn" data-stop-for="section:calendar" data-i18n="btn_stop_audio" hidden>
+              Stop Audio
+            </button>
           </div>
         </div>
 
@@ -808,9 +849,12 @@
           <div class="section-actions">
             <button type="button" id="stage2-source-chip" class="source-chip" data-source-id="irrigation" data-i18n="source_chip_reference">Reference guide</button>
             <button type="button" id="stage2-disease-source-chip" class="source-chip" data-source-id="diseases" data-i18n="source_chip_reference">Reference guide</button>
-            <button type="button" id="stage2-listen-btn" class="listen-btn" hidden>
+            <button type="button" id="stage2-listen-btn" class="listen-btn" data-speech-key="section:stage2" hidden>
               <span aria-hidden="true">🔊</span>
               <span data-i18n="btn_listen">Listen</span>
+            </button>
+            <button type="button" id="stage2-stop-btn" class="btn btn-outline-dark btn-compact voice-stop-btn" data-stop-for="section:stage2" data-i18n="btn_stop_audio" hidden>
+              Stop Audio
             </button>
           </div>
         </div>
@@ -917,9 +961,12 @@
           </div>
           <div class="section-actions">
             <button type="button" id="stage3-source-chip" class="source-chip" data-source-id="market" data-i18n="source_chip_unavailable">Unavailable</button>
-            <button type="button" id="stage3-listen-btn" class="listen-btn" hidden>
+            <button type="button" id="stage3-listen-btn" class="listen-btn" data-speech-key="section:stage3" hidden>
               <span aria-hidden="true">🔊</span>
               <span data-i18n="btn_listen">Listen</span>
+            </button>
+            <button type="button" id="stage3-stop-btn" class="btn btn-outline-dark btn-compact voice-stop-btn" data-stop-for="section:stage3" data-i18n="btn_stop_audio" hidden>
+              Stop Audio
             </button>
           </div>
         </div>
@@ -980,9 +1027,12 @@
           </div>
           <div class="section-actions">
             <button type="button" id="stage4-source-chip" class="source-chip" data-source-id="schemes" data-i18n="source_chip_reference">Reference guide</button>
-            <button type="button" id="stage4-listen-btn" class="listen-btn" hidden>
+            <button type="button" id="stage4-listen-btn" class="listen-btn" data-speech-key="section:stage4" hidden>
               <span aria-hidden="true">🔊</span>
               <span data-i18n="btn_listen">Listen</span>
+            </button>
+            <button type="button" id="stage4-stop-btn" class="btn btn-outline-dark btn-compact voice-stop-btn" data-stop-for="section:stage4" data-i18n="btn_stop_audio" hidden>
+              Stop Audio
             </button>
           </div>
         </div>
@@ -1073,6 +1123,13 @@
             </div>
             <div class="section-actions">
               <button type="button" id="mandi-board-source-chip" class="source-chip" data-source-id="market" data-i18n="source_chip_unavailable">Unavailable</button>
+              <button type="button" id="mandi-listen-btn" class="listen-btn" data-speech-key="section:mandi" hidden>
+                <span aria-hidden="true">🔊</span>
+                <span data-i18n="btn_listen">Listen</span>
+              </button>
+              <button type="button" id="mandi-stop-btn" class="btn btn-outline-dark btn-compact voice-stop-btn" data-stop-for="section:mandi" data-i18n="btn_stop_audio" hidden>
+                Stop Audio
+              </button>
             </div>
           </div>
 
@@ -1191,9 +1248,12 @@
               <span id="profile-saved-pill" class="saved-pill" role="status" aria-live="polite" data-i18n="profile_saved">
                 Saved on device
               </span>
-              <button type="button" id="profile-listen-btn" class="listen-btn" hidden>
+              <button type="button" id="profile-listen-btn" class="listen-btn" data-speech-key="section:profile" hidden>
                 <span aria-hidden="true">🔊</span>
                 <span data-i18n="profile_listen_btn">Listen</span>
+              </button>
+              <button type="button" id="profile-stop-btn" class="btn btn-outline-dark btn-compact voice-stop-btn" data-stop-for="section:profile" data-i18n="btn_stop_audio" hidden>
+                Stop Audio
               </button>
             </div>
           </div>
@@ -1516,9 +1576,12 @@
           </div>
         </div>
         <div class="crop-detail-head-actions">
-          <button type="button" id="crop-detail-listen-btn" class="listen-btn" hidden>
+          <button type="button" id="crop-detail-listen-btn" class="listen-btn" data-speech-key="section:crop-detail" hidden>
             <span aria-hidden="true">🔊</span>
             <span data-i18n="btn_listen">Listen</span>
+          </button>
+          <button type="button" id="crop-detail-stop-btn" class="btn btn-outline-dark btn-compact voice-stop-btn" data-stop-for="section:crop-detail" data-i18n="btn_stop_audio" hidden>
+            Stop Audio
           </button>
           <button type="button" id="crop-detail-close-x" class="icon-close-btn" aria-label="Close">✕</button>
         </div>

@@ -753,6 +753,7 @@ function getTopRecommendations(input) {
 const appState = {
   lang: 'en',
   state: 'karnataka',
+  detectedStateName: '',
   district: 'Mandya',
   taluk: 'Mandya',
   village: 'Mandya',
@@ -768,6 +769,7 @@ const appState = {
   soilHealthCard: { n: '', p: '', k: '', ph: '', oc: '' },
   cropAssumptions: {},
   speakingCropId: null,
+  activeSpeechKey: null,
   recommendations: [],
   excludedRecommendations: [],
   marketDataByCrop: {},
@@ -775,6 +777,7 @@ const appState = {
   marketUpdatedAt: '',
   weatherForecast: null,
   weatherMode: 'unavailable', // 'live' | 'cached' | 'unavailable'
+  weatherLoading: false,
   backendChecked: false,
   backendAvailable: !isGitHubPagesHost() || Boolean(getConfiguredApiOrigin()),
   isStaticHost: isGitHubPagesHost() && !getConfiguredApiOrigin(),
@@ -849,11 +852,13 @@ function loadSavedProfile() {
   if (!saved) return;
 
   if (saved.state && DISTRICTS_BY_STATE[saved.state]) appState.state = saved.state;
-  if (typeof saved.district === 'string' && saved.district.trim()) appState.district = saved.district;
+  if (typeof saved.detectedStateName === 'string') appState.detectedStateName = saved.detectedStateName;
+  if (typeof saved.district === 'string') appState.district = saved.district;
   if (typeof saved.taluk === 'string') appState.taluk = saved.taluk;
   if (typeof saved.village === 'string') appState.village = saved.village;
   if (
     saved.customLocation &&
+    !String(saved.customLocation.source || '').startsWith('gps') &&
     typeof saved.customLocation.lat === 'number' &&
     typeof saved.customLocation.lon === 'number'
   ) {
@@ -907,12 +912,17 @@ function saveCropAssumptions() {
 }
 
 function saveFarmerProfile() {
+  const persistableCustomLocation =
+    appState.customLocation && !String(appState.customLocation.source || '').startsWith('gps')
+      ? appState.customLocation
+      : null;
   writeStorageJSON(PROFILE_STORAGE_KEY, {
     state: appState.state,
+    detectedStateName: appState.detectedStateName || '',
     district: appState.district,
     taluk: appState.taluk,
     village: appState.village,
-    customLocation: appState.customLocation,
+    customLocation: persistableCustomLocation,
     landSize: appState.landSize,
     soil: appState.soil,
     season: appState.season,
@@ -929,12 +939,30 @@ function saveFarmerProfile() {
 }
 
 /* ==========================================================================
-   6. SPEECH SYNTHESIS (LISTEN / READ ALOUD)
+   6. SPEECH SYNTHESIS (LISTEN / READ ALOUD) & DYNAMIC DOM EXTRACTION
    ========================================================================== */
 let lastVoiceRetryPayload = null;
 let activeTtsAudio = null;
 let activeTtsAudioUrl = '';
 let activeTtsRequestId = 0;
+
+function normalizeSpeechSourceKey(sourceId) {
+  if (!sourceId) return null;
+  const raw = String(sourceId).trim();
+  if (!raw) return null;
+  if (raw.startsWith('section:') || raw.startsWith('crop:') || raw.startsWith('chat-')) {
+    return raw;
+  }
+  return `crop:${raw}`;
+}
+
+function setActiveSpeechState(sourceId) {
+  const normalized = normalizeSpeechSourceKey(sourceId);
+  appState.activeSpeechKey = normalized;
+  appState.speakingCropId =
+    normalized && normalized.startsWith('crop:') ? normalized.slice(5) : normalized;
+  return normalized;
+}
 
 function isAudioPlaybackActive() {
   const synthSpeaking =
@@ -952,6 +980,14 @@ function canListenForLanguage(lang = appState.lang) {
   const synthSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const audioSupported = typeof Audio !== 'undefined';
   return synthSupported || (shortLang === 'kn' && audioSupported);
+}
+
+function syncAllSectionListenVisibility() {
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+  const canListen = canListenForLanguage();
+  document.querySelectorAll('.listen-btn[data-speech-key]').forEach((btn) => {
+    btn.hidden = !canListen;
+  });
 }
 
 function base64AudioToSrc(base64Audio, mimeType = 'audio/mpeg') {
@@ -974,6 +1010,12 @@ function base64AudioToSrc(base64Audio, mimeType = 'audio/mpeg') {
 function cleanTextForSpeech(rawText) {
   let text = String(rawText || '');
   if (!text.trim()) return '';
+
+  // Remove decorative UI emojis/arrows that read awkwardly aloud
+  text = text
+    .replace(/[🔊▶📶✕↗←]/g, ' ')
+    .replace(/\s*→\s*/g, ', ')
+    .replace(/\s*[·•]\s*/g, ', ');
 
   // Remove fenced code blocks' triple backticks while keeping readable words inside
   text = text.replace(/```[^\n]*\n?([\s\S]*?)```/g, ' $1 ');
@@ -1005,14 +1047,566 @@ function cleanTextForSpeech(rawText) {
       .replace(/~~([^~]+)~~/g, '$1');
     // Remove any remaining stray Markdown asterisks, backticks, or heading hashes
     line = line.replace(/[*`]+/g, ' ').replace(/(^|\s)#+(?=\s|$)/g, ' ').replace(/\s{2,}/g, ' ').trim();
-    if (line) cleanedLines.push(line);
+    if (line && !/^[-—–]+$/.test(line)) cleanedLines.push(line);
   }
 
   return cleanedLines
     .map((line) => (/[.!?।॥,:;]$/.test(line) ? line : `${line}.`))
     .join(' ')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .replace(/,\s*\./g, '.')
     .replace(/\s{2,}/g, ' ')
     .trim();
+}
+
+const SPEECH_IGNORED_TAGS = new Set([
+  'SCRIPT',
+  'STYLE',
+  'NOSCRIPT',
+  'TEMPLATE',
+  'DATALIST',
+  'SVG',
+  'CANVAS',
+  'NAV',
+  'BUTTON',
+  'IMG',
+  'IFRAME',
+  'AUDIO',
+  'VIDEO'
+]);
+
+const SPEECH_IGNORED_CLASSES = [
+  'listen-btn',
+  'voice-stop-btn',
+  'source-chip',
+  'btn',
+  'voice-status-note',
+  'icon-close-btn',
+  'password-toggle-btn',
+  'chat-msg-footer',
+  'chat-speak-btn',
+  'chat-typing-bubble',
+  'chat-msg-avatar',
+  'crop-swatch',
+  'match-bar-track',
+  'stage2-progress-track',
+  'sr-only'
+];
+
+function sanitizeSpeechSegment(rawText) {
+  return String(rawText || '')
+    .replace(/[🔊▶📶✕↗←]/g, ' ')
+    .replace(/\s*→\s*/g, ', ')
+    .replace(/\s*[·•]\s*/g, ', ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isElementHiddenForSpeech(el, checkSelf = true) {
+  if (!el || el.nodeType !== 1) return false;
+  if (checkSelf) {
+    if (el.hidden === true) return true;
+    if (typeof el.hasAttribute === 'function' && el.hasAttribute('hidden')) return true;
+    if (typeof el.getAttribute === 'function') {
+      if (el.getAttribute('aria-hidden') === 'true') return true;
+      if (el.getAttribute('role') === 'progressbar') return true;
+    }
+    if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) return true;
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      try {
+        const cs = window.getComputedStyle(el);
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return true;
+      } catch (_) {}
+    }
+    if (el.tagName === 'DETAILS' && !el.open) return true;
+  }
+  return false;
+}
+
+function shouldSkipSpeechElement(el, checkSelf = true) {
+  if (!el || el.nodeType !== 1) return true;
+  const tag = String(el.tagName || '').toUpperCase();
+  if (SPEECH_IGNORED_TAGS.has(tag)) return true;
+  if (tag === 'TEXTAREA') return true;
+  if (isElementHiddenForSpeech(el, checkSelf)) return true;
+  if (el.id === 'chat-typing-row' || el.id === 'stage2-symptom-form') return true;
+  if (el.classList) {
+    for (const cls of SPEECH_IGNORED_CLASSES) {
+      if (el.classList.contains(cls)) return true;
+    }
+  }
+  return false;
+}
+
+function collectCompactNodeText(el) {
+  if (!el || shouldSkipSpeechElement(el, true)) return '';
+  const tag = String(el.tagName || '').toUpperCase();
+  if (tag === 'SELECT') {
+    const idx = typeof el.selectedIndex === 'number' ? el.selectedIndex : -1;
+    const opt =
+      idx >= 0 && el.options && el.options[idx]
+        ? el.options[idx]
+        : typeof el.querySelector === 'function'
+        ? el.querySelector('option:checked')
+        : null;
+    return opt ? sanitizeSpeechSegment(opt.textContent) : '';
+  }
+  if (tag === 'INPUT') {
+    const t = String(el.type || '').toLowerCase();
+    if (t === 'hidden' || t === 'checkbox' || t === 'radio') return '';
+    return sanitizeSpeechSegment(el.value || '');
+  }
+  if (el.childNodes && el.childNodes.length > 0) {
+    const parts = [];
+    for (const child of el.childNodes) {
+      if (child.nodeType === 3) {
+        const txt = sanitizeSpeechSegment(child.nodeValue);
+        if (txt) parts.push(txt);
+      } else if (child.nodeType === 1 && !shouldSkipSpeechElement(child, true)) {
+        const sub = collectCompactNodeText(child);
+        if (sub) parts.push(sub);
+      }
+    }
+    return sanitizeSpeechSegment(parts.join(' '));
+  }
+  return sanitizeSpeechSegment(el.textContent);
+}
+
+function extractVisibleSectionText(roots, options = {}) {
+  const { checkRootHidden = false } = options;
+  const rootList = Array.isArray(roots) ? roots : [roots];
+  const segments = [];
+  const seen = new Set();
+  const state = { mandiTableExtracted: false };
+
+  const pushSegment = (rawSeg) => {
+    const cleaned = sanitizeSpeechSegment(rawSeg);
+    if (!cleaned || /^[-—–]+$/.test(cleaned)) return;
+    if (/:\s*[-—–]+$/.test(cleaned)) return;
+    const dedupeKey = cleaned.toLowerCase().replace(/[\s.,;:!?।॥]+$/g, '').trim();
+    if (!dedupeKey || seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
+    segments.push(cleaned);
+  };
+
+  const getDirectChildren = (el) =>
+    Array.from(el.childNodes || []).filter((n) => n && n.nodeType === 1);
+
+  const walk = (node, isExplicitRoot = false) => {
+    if (!node) return;
+    if (node.nodeType === 3) {
+      const txt = sanitizeSpeechSegment(node.nodeValue);
+      if (txt) pushSegment(txt);
+      return;
+    }
+    if (node.nodeType !== 1) return;
+
+    const enforceSelfHidden = isExplicitRoot ? checkRootHidden : true;
+    if (shouldSkipSpeechElement(node, enforceSelfHidden)) return;
+
+    const tag = String(node.tagName || '').toUpperCase();
+    const cl = node.classList;
+
+    if (tag === 'SELECT') {
+      const val = collectCompactNodeText(node);
+      if (val) pushSegment(val);
+      return;
+    }
+
+    if (tag === 'INPUT') {
+      const val = collectCompactNodeText(node);
+      if (val) pushSegment(val);
+      return;
+    }
+
+    if (cl && cl.contains('form-group')) {
+      const labelEl =
+        typeof node.querySelector === 'function'
+          ? node.querySelector('label, .form-label, .shc-mini-label')
+          : null;
+      const selectEl =
+        typeof node.querySelector === 'function' ? node.querySelector('select') : null;
+      const outputEl =
+        typeof node.querySelector === 'function' ? node.querySelector('output') : null;
+      const inputEl =
+        typeof node.querySelector === 'function' ? node.querySelector('input') : null;
+
+      const labelText = labelEl ? collectCompactNodeText(labelEl) : '';
+      let valText = '';
+      if (selectEl) valText = collectCompactNodeText(selectEl);
+      else if (outputEl) valText = collectCompactNodeText(outputEl);
+      else if (inputEl) valText = collectCompactNodeText(inputEl);
+
+      if (labelText && valText && !/^[-—–]+$/.test(valText)) {
+        pushSegment(`${labelText.replace(/:\s*$/, '')}: ${valText}`);
+        return;
+      }
+      if (valText && !/^[-—–]+$/.test(valText)) {
+        pushSegment(valText);
+        return;
+      }
+    }
+
+    if (
+      cl &&
+      (cl.contains('best-spec-item') ||
+        cl.contains('weather-stat') ||
+        cl.contains('mandi-compare-stat') ||
+        cl.contains('stage4-net-metric') ||
+        cl.contains('stage2-day-summary') ||
+        cl.contains('crop-stage-row'))
+    ) {
+      const parts = getDirectChildren(node)
+        .filter((c) => !shouldSkipSpeechElement(c, true))
+        .map((c) => collectCompactNodeText(c))
+        .filter((p) => p && !/^[-—–]+$/.test(p));
+      if (parts.length >= 2) {
+        const label = parts[0].replace(/:\s*$/, '');
+        const rest = parts.slice(1).join(', ');
+        pushSegment(`${label}: ${rest}`);
+      } else if (parts.length === 1) {
+        pushSegment(parts[0]);
+      }
+      return;
+    }
+
+    if (cl && cl.contains('weather-day-card')) {
+      const parts = getDirectChildren(node)
+        .filter((c) => !shouldSkipSpeechElement(c, true))
+        .map((c) => collectCompactNodeText(c))
+        .filter((p) => p && !/^[-—–]+$/.test(p));
+      if (parts.length >= 2) {
+        pushSegment(`${parts[0]}: ${parts.slice(1).join(', ')}`);
+      } else if (parts.length === 1) {
+        pushSegment(parts[0]);
+      }
+      return;
+    }
+
+    if (cl && cl.contains('stage2-stage-row')) {
+      const parts = [];
+      const mainEl = node.querySelector && node.querySelector('.stage2-stage-main');
+      const metaEl = node.querySelector && node.querySelector('.stage2-stage-meta');
+      if (mainEl) {
+        getDirectChildren(mainEl).forEach((c) => {
+          const t = collectCompactNodeText(c);
+          if (t) parts.push(t);
+        });
+      }
+      if (metaEl) {
+        const mt = collectCompactNodeText(metaEl);
+        if (mt) parts.push(mt);
+      }
+      if (parts.length) pushSegment(parts.join(', '));
+      return;
+    }
+
+    if (cl && cl.contains('stage3-market-row')) {
+      const parts = getDirectChildren(node)
+        .filter((c) => !shouldSkipSpeechElement(c, true))
+        .map((c) => collectCompactNodeText(c))
+        .filter(Boolean);
+      if (parts.length) pushSegment(parts.join(' — '));
+      return;
+    }
+
+    if (cl && cl.contains('mandi-mobile-cards') && state.mandiTableExtracted) {
+      return;
+    }
+
+    if (tag === 'TABLE' && cl && cl.contains('mandi-table')) {
+      const headers = Array.from(node.querySelectorAll ? node.querySelectorAll('thead th') : []).map(
+        (th) => collectCompactNodeText(th)
+      );
+      const rows = Array.from(node.querySelectorAll ? node.querySelectorAll('tbody tr') : []);
+      if (rows.length > 0) {
+        state.mandiTableExtracted = true;
+        rows.forEach((tr) => {
+          const cells = Array.from(tr.querySelectorAll ? tr.querySelectorAll('td') : []);
+          const rowParts = [];
+          cells.forEach((td, i) => {
+            const val = collectCompactNodeText(td);
+            if (!val || /^[-—–]+$/.test(val)) return;
+            const colLabel = headers[i];
+            if (colLabel && i > 0) {
+              rowParts.push(`${colLabel}: ${val}`);
+            } else {
+              rowParts.push(val);
+            }
+          });
+          if (rowParts.length) pushSegment(rowParts.join(', '));
+        });
+      }
+      return;
+    }
+
+    if (
+      tag === 'H1' ||
+      tag === 'H2' ||
+      tag === 'H3' ||
+      tag === 'H4' ||
+      tag === 'H5' ||
+      tag === 'H6' ||
+      tag === 'P' ||
+      tag === 'LI'
+    ) {
+      const line = collectCompactNodeText(node);
+      if (line) pushSegment(line);
+      return;
+    }
+
+    if (tag === 'SPAN' || tag === 'STRONG' || tag === 'OUTPUT') {
+      const hasBlockChildren = getDirectChildren(node).some((c) =>
+        ['DIV', 'P', 'UL', 'OL', 'SECTION', 'ARTICLE', 'TABLE'].includes(
+          String(c.tagName || '').toUpperCase()
+        )
+      );
+      if (!hasBlockChildren) {
+        const inlineTxt = collectCompactNodeText(node);
+        if (inlineTxt) pushSegment(inlineTxt);
+        return;
+      }
+    }
+
+    // Generic container: recurse childNodes in DOM order, grouping adjacent inline/text nodes
+    let inlineBuf = [];
+    const flushInline = () => {
+      if (!inlineBuf.length) return;
+      const joined = sanitizeSpeechSegment(inlineBuf.join(' '));
+      inlineBuf = [];
+      if (joined) pushSegment(joined);
+    };
+
+    for (const child of node.childNodes || []) {
+      if (child.nodeType === 3) {
+        const txt = sanitizeSpeechSegment(child.nodeValue);
+        if (txt) inlineBuf.push(txt);
+        continue;
+      }
+      if (child.nodeType !== 1) continue;
+      if (shouldSkipSpeechElement(child, true)) continue;
+
+      const cTag = String(child.tagName || '').toUpperCase();
+      const isInlineTag = ['SPAN', 'STRONG', 'EM', 'B', 'I', 'SMALL', 'A', 'CODE', 'OUTPUT'].includes(cTag);
+      const hasNestedStructure =
+        child.querySelector &&
+        Boolean(child.querySelector('div, p, ul, ol, section, article, table, h1, h2, h3, h4'));
+
+      if (isInlineTag && !hasNestedStructure && (!child.classList || !child.classList.contains('status-tag'))) {
+        const inlineTxt = collectCompactNodeText(child);
+        if (inlineTxt) inlineBuf.push(inlineTxt);
+      } else {
+        flushInline();
+        walk(child, false);
+      }
+    }
+    flushInline();
+  };
+
+  for (const r of rootList) {
+    if (!r) continue;
+    walk(r, true);
+  }
+
+  return cleanTextForSpeech(segments.join('. '));
+}
+
+function resolveSpeechDomNode(selectorOrEl) {
+  if (!selectorOrEl) return null;
+  if (typeof selectorOrEl === 'string') {
+    if (typeof document === 'undefined') return null;
+    if (selectorOrEl.startsWith('#') && !selectorOrEl.includes(' ')) {
+      return typeof document.getElementById === 'function'
+        ? document.getElementById(selectorOrEl.slice(1))
+        : null;
+    }
+    return typeof document.querySelector === 'function'
+      ? document.querySelector(selectorOrEl)
+      : null;
+  }
+  return selectorOrEl;
+}
+
+function getLatestChatbotAssistantSpeechText() {
+  if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+    const assistantMsgs = Array.from(
+      document.querySelectorAll('#chat-messages-list .chat-msg.is-assistant')
+    ).filter((el) => el.id !== 'chat-typing-row' && !isElementHiddenForSpeech(el, true));
+
+    if (assistantMsgs.length > 0) {
+      const lastMsg = assistantMsgs[assistantMsgs.length - 1];
+      const bubble =
+        lastMsg.querySelector && lastMsg.querySelector('.chat-bubble');
+      const extracted = extractVisibleSectionText(bubble || lastMsg, { checkRootHidden: true });
+      if (extracted) return extracted;
+    }
+  }
+
+  const msgs = (appState.chat && Array.isArray(appState.chat.messages) && appState.chat.messages) || [];
+  for (let i = msgs.length - 1; i >= 0; i -= 1) {
+    if (msgs[i] && msgs[i].role === 'assistant' && msgs[i].content) {
+      return cleanTextForSpeech(msgs[i].content);
+    }
+  }
+  return '';
+}
+
+function buildSectionSpeechText(speechKey, triggerEl = null) {
+  const key = normalizeSpeechSourceKey(speechKey);
+  const t = getLangPack();
+  if (!key) return '';
+
+  if (key === 'section:chat-latest') {
+    return getLatestChatbotAssistantSpeechText();
+  }
+
+  if (key.startsWith('chat-')) {
+    const idx = Number(key.slice(5));
+    const msgCard =
+      (triggerEl && triggerEl.closest && triggerEl.closest('.chat-msg')) ||
+      (typeof document !== 'undefined' &&
+        typeof document.querySelector === 'function' &&
+        document.querySelector(`#chat-messages-list .chat-msg[data-msg-idx="${idx}"]`));
+    const bubble = msgCard && msgCard.querySelector && msgCard.querySelector('.chat-bubble');
+    if (bubble && !isElementHiddenForSpeech(msgCard, true)) {
+      const domText = extractVisibleSectionText(bubble, { checkRootHidden: false });
+      if (domText) return domText;
+    }
+    const m = appState.chat && appState.chat.messages && appState.chat.messages[idx];
+    return m && m.content ? cleanTextForSpeech(m.content) : '';
+  }
+
+  if (key.startsWith('crop:')) {
+    const cropId = key.slice(5);
+    const cardEl =
+      (triggerEl && triggerEl.classList && triggerEl.classList.contains('result-card')
+        ? triggerEl
+        : triggerEl && triggerEl.closest
+        ? triggerEl.closest('.result-card')
+        : null) ||
+      (typeof document !== 'undefined' &&
+        typeof document.querySelector === 'function' &&
+        document.querySelector(`#results-grid .result-card[data-crop-id="${cropId}"]`));
+    if (cardEl) {
+      const domText = extractVisibleSectionText(cardEl, { checkRootHidden: false });
+      if (domText) return domText;
+    }
+    const matched = (appState.recommendations || []).find((r) => r.crop && r.crop.id === cropId);
+    if (matched && t) return cleanTextForSpeech(buildCropSpeechPayload(matched, t));
+    return '';
+  }
+
+  const targetSelectorsBySection = {
+    'section:results': [
+      '#results-heading',
+      '#results-summary',
+      '#results-market-notice',
+      '#results-grid',
+      '#excluded-crops-note'
+    ],
+    'section:weather': ['#weather-heading', '#weather-advisor'],
+    'section:calendar': [
+      '#cal-page-heading',
+      '#page-calendar .stage2-controls-card',
+      '#page-calendar .stage2-calendar-full'
+    ],
+    'section:before-cultivation': [
+      '#before-cult-heading',
+      '#page-before-cultivation .stage2-grid'
+    ],
+    'section:stage2': [
+      '#stage2-heading',
+      '#page-during-cultivation .stage2-controls-card',
+      '#page-during-cultivation .stage2-grid'
+    ],
+    'section:stage3': [
+      '#stage3-heading',
+      '#page-before-harvest .stage3-sync-card',
+      '#page-before-harvest .stage2-grid'
+    ],
+    'section:stage4': ['#stage4-heading', '#page-after-harvest .stage4-grid'],
+    'section:guide': ['#guide-crop-title', '#guide-crop-subtitle', '#crop-guide-body'],
+    'section:crop-detail': ['#crop-detail-title', '#crop-detail-subtitle', '#crop-detail-body'],
+    'section:mandi': [
+      '#mandi-heading',
+      '#mandi-filter-form',
+      '#mandi-status-banner',
+      '#mandi-msp-strip',
+      '#mandi-compare-summary',
+      '#mandi-prices-wrap',
+      '#mandi-trend-section'
+    ],
+    'section:profile': ['#farm-page-heading', '#profile-saved-pill', '#page-farm .profile-grid']
+  };
+
+  const selectors = targetSelectorsBySection[key];
+  if (!selectors) return '';
+
+  const nodes = selectors.map((sel) => resolveSpeechDomNode(sel)).filter(Boolean);
+  if (nodes.length === 0) return '';
+
+  // For sub-blocks (e.g. #results-market-notice, #mandi-prices-wrap, #weather-metrics),
+  // honour their own hidden attribute cleanly so hidden notices/tables are never spoken.
+  const segmentsText = nodes
+    .map((node, idx) => {
+      const enforceSelfHidden = idx > 0 || key === 'section:mandi';
+      return extractVisibleSectionText(node, { checkRootHidden: enforceSelfHidden });
+    })
+    .filter(Boolean)
+    .join(' ');
+
+  return cleanTextForSpeech(segmentsText);
+}
+
+async function speakSection(speechKey, triggerEl = null) {
+  const normalizedKey = normalizeSpeechSourceKey(speechKey);
+  const t = getLangPack();
+  if (!normalizedKey || !t) return false;
+
+  const wasSame = Boolean(appState.activeSpeechKey === normalizedKey);
+  if (wasSame) {
+    stopSpeech();
+    return false;
+  }
+
+  const text = buildSectionSpeechText(normalizedKey, triggerEl);
+  if (!text) {
+    if (normalizedKey === 'section:chat-latest') {
+      const statusEl =
+        typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('chat-status-line')
+          : null;
+      const emptyMsg =
+        t.chat_listen_empty ||
+        'No assistant response yet to read aloud. Ask a farming question first.';
+      if (statusEl) {
+        statusEl.classList.remove('is-error-hint');
+        statusEl.textContent = emptyMsg;
+        statusEl.hidden = false;
+      } else {
+        showVoiceAlert(emptyMsg, null);
+      }
+    } else {
+      showVoiceAlert(
+        t.voice_section_empty || 'No displayed information in this section yet to read aloud.',
+        null
+      );
+    }
+    return false;
+  }
+
+  if (normalizedKey === 'section:chat-latest') {
+    const statusEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('chat-status-line')
+        : null;
+    if (statusEl && t.chat_listen_empty && statusEl.textContent === t.chat_listen_empty) {
+      statusEl.hidden = true;
+    }
+  }
+
+  await speakText(text, normalizedKey);
+  return true;
 }
 
 function detectSpeechLangFromText(text, fallbackLang = 'en-IN') {
@@ -1113,18 +1707,51 @@ function showVoiceAlert(message, retryPayload = null) {
 }
 
 function syncStopAudioButtons(isSpeakingNow) {
-  ['chat-stop-audio-btn', 'guide-stop-btn'].forEach((id) => {
-    const btn = typeof document !== 'undefined' ? document.getElementById(id) : null;
-    if (btn) btn.hidden = !isSpeakingNow;
-  });
-  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+  if (typeof document === 'undefined') return;
+  const activeKey = appState.activeSpeechKey;
   const t = getLangPack();
-  document.querySelectorAll('.chat-speak-btn[data-msg-idx]').forEach((btn) => {
-    const isMatch = Boolean(isSpeakingNow && appState.speakingCropId === `chat-${btn.dataset.msgIdx}`);
-    btn.classList.toggle('is-speaking', isMatch);
-    btn.textContent = isMatch ? (t && t.btn_stop_audio) || 'Stop Audio' : (t && t.btn_listen) || 'Listen';
-    btn.setAttribute('aria-pressed', String(isMatch));
-  });
+
+  if (typeof document.querySelectorAll === 'function') {
+    document.querySelectorAll('.voice-stop-btn[data-stop-for]').forEach((btn) => {
+      const stopFor = btn.getAttribute('data-stop-for');
+      let show = false;
+      if (isSpeakingNow && activeKey) {
+        if (stopFor === 'chat') {
+          show = activeKey === 'section:chat-latest' || activeKey.startsWith('chat-');
+        } else {
+          show = activeKey === normalizeSpeechSourceKey(stopFor);
+        }
+      } else if (isSpeakingNow && !activeKey && stopFor === 'chat') {
+        show = true;
+      }
+      btn.hidden = !show;
+    });
+
+    document.querySelectorAll('.listen-btn[data-speech-key]').forEach((btn) => {
+      const key = normalizeSpeechSourceKey(btn.getAttribute('data-speech-key'));
+      const isMatch = Boolean(isSpeakingNow && activeKey && key === activeKey);
+      btn.classList.toggle('is-speaking', isMatch);
+      btn.setAttribute('aria-pressed', String(isMatch));
+      const labelSpan = btn.querySelector && btn.querySelector('.listen-btn-label');
+      if (labelSpan && t) {
+        labelSpan.textContent = isMatch ? t.btn_listening : t.btn_listen;
+      }
+    });
+
+    document.querySelectorAll('.chat-speak-btn[data-msg-idx]').forEach((btn) => {
+      const isMatch = Boolean(isSpeakingNow && activeKey === `chat-${btn.dataset.msgIdx}`);
+      btn.classList.toggle('is-speaking', isMatch);
+      btn.textContent = isMatch
+        ? (t && t.btn_stop_audio) || 'Stop Audio'
+        : (t && t.btn_listen) || 'Listen';
+      btn.setAttribute('aria-pressed', String(isMatch));
+    });
+  } else if (typeof document.getElementById === 'function') {
+    ['chat-stop-audio-btn', 'guide-stop-btn'].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.hidden = !isSpeakingNow;
+    });
+  }
 }
 
 function clearActiveTtsAudioElement() {
@@ -1155,7 +1782,7 @@ function stopSpeech() {
     } catch (_) {}
   }
   clearActiveTtsAudioElement();
-  appState.speakingCropId = null;
+  setActiveSpeechState(null);
   syncStopAudioButtons(false);
 }
 
@@ -1196,18 +1823,13 @@ async function playKannadaCloudTts({ payload, rawPayload, cardId, t, requestId }
       setChatNotice();
     }
   }
-  const isCropResultCard = Boolean(cardId && !String(cardId).startsWith('chat-'));
-  if (cardId) {
-    appState.speakingCropId = cardId;
-    if (isCropResultCard) renderResults(appState.recommendations);
-  }
+  const normalizedKey = setActiveSpeechState(cardId);
   syncStopAudioButtons(true);
 
   const resetPlaybackUI = () => {
     clearActiveTtsAudioElement();
-    if (cardId && appState.speakingCropId === cardId) {
-      appState.speakingCropId = null;
-      if (isCropResultCard) renderResults(appState.recommendations);
+    if (!normalizedKey || appState.activeSpeechKey === normalizedKey) {
+      setActiveSpeechState(null);
     }
     syncStopAudioButtons(false);
   };
@@ -1284,10 +1906,12 @@ async function speakText(text, cardId = null) {
   const shortLang = targetSpeechLang.toLowerCase().split('-')[0];
   const requiresStrictBrowserVoice = shortLang === 'hi';
 
-  const wasSame = Boolean(cardId && appState.speakingCropId === cardId && isAudioPlaybackActive());
+  const normalizedKey = normalizeSpeechSourceKey(cardId);
+  const wasSame = Boolean(
+    normalizedKey && appState.activeSpeechKey === normalizedKey && isAudioPlaybackActive()
+  );
   stopSpeech();
   if (wasSame) {
-    renderResults(appState.recommendations);
     return;
   }
 
@@ -1305,7 +1929,6 @@ async function speakText(text, cardId = null) {
       matchedKnVoice = getVoiceForSpeechLang('kn-IN');
     }
 
-    const isCropResultCard = Boolean(cardId && !String(cardId).startsWith('chat-'));
     if (matchedKnVoice && hasBrowserSpeech) {
       hideVoiceAlert();
       try {
@@ -1314,35 +1937,30 @@ async function speakText(text, cardId = null) {
         utterance.voice = matchedKnVoice;
         utterance.rate = 0.95;
 
-        if (cardId) {
-          appState.speakingCropId = cardId;
-          if (isCropResultCard) renderResults(appState.recommendations);
-        }
+        setActiveSpeechState(normalizedKey);
         syncStopAudioButtons(true);
 
         const reset = () => {
-          if (cardId && appState.speakingCropId === cardId) {
-            appState.speakingCropId = null;
-            if (isCropResultCard) renderResults(appState.recommendations);
-          }
+          if (requestId !== activeTtsRequestId) return;
+          setActiveSpeechState(null);
           syncStopAudioButtons(false);
         };
         utterance.onend = reset;
         utterance.onerror = () => {
           if (requestId !== activeTtsRequestId) return;
           reset();
-          playKannadaCloudTts({ payload, rawPayload, cardId, t, requestId });
+          playKannadaCloudTts({ payload, rawPayload, cardId: normalizedKey, t, requestId });
         };
 
         window.speechSynthesis.speak(utterance);
         return;
       } catch (_) {
-        appState.speakingCropId = null;
+        setActiveSpeechState(null);
         syncStopAudioButtons(false);
       }
     }
 
-    await playKannadaCloudTts({ payload, rawPayload, cardId, t, requestId });
+    await playKannadaCloudTts({ payload, rawPayload, cardId: normalizedKey, t, requestId });
     return;
   }
 
@@ -1361,7 +1979,7 @@ async function speakText(text, cardId = null) {
 
   if (requiresStrictBrowserVoice && !matchedVoice) {
     const blockedMsg = t.voice_fallback_blocked_hi || t.voice_unavailable;
-    showVoiceAlert(blockedMsg, { text: rawPayload, cardId });
+    showVoiceAlert(blockedMsg, { text: rawPayload, cardId: normalizedKey });
     if (currentPageKey === 'chatbot') {
       setChatNotice({ text: blockedMsg, isError: false, showRetry: false });
     }
@@ -1381,25 +1999,20 @@ async function speakText(text, cardId = null) {
     if (matchedVoice) utterance.voice = matchedVoice;
     utterance.rate = 0.95;
 
-    if (cardId) {
-      appState.speakingCropId = cardId;
-      renderResults(appState.recommendations);
-    }
+    setActiveSpeechState(normalizedKey);
     syncStopAudioButtons(true);
 
     const reset = () => {
+      if (requestId !== activeTtsRequestId) return;
+      setActiveSpeechState(null);
       syncStopAudioButtons(false);
-      if (cardId && appState.speakingCropId === cardId) {
-        appState.speakingCropId = null;
-        renderResults(appState.recommendations);
-      }
     };
     utterance.onend = reset;
     utterance.onerror = reset;
 
     window.speechSynthesis.speak(utterance);
   } catch (_) {
-    appState.speakingCropId = null;
+    setActiveSpeechState(null);
     syncStopAudioButtons(false);
   }
 }
@@ -1507,10 +2120,17 @@ function updateDashboardSummary() {
 
   const locEl = document.getElementById('dash-farm-location');
   const sizeEl = document.getElementById('dash-farm-size');
-  const stateLabel = (t.states && t.states[appState.state]) || appState.state;
+  const stateLabel =
+    (appState.state === 'other' && appState.detectedStateName) ||
+    (t.states && t.states[appState.state]) ||
+    appState.state;
   const activeLoc = resolveActiveLocation();
 
-  if (locEl) locEl.textContent = activeLoc.isCustom ? activeLoc.label : `${appState.district}, ${stateLabel}`;
+  if (locEl) {
+    locEl.textContent = activeLoc.isCustom
+      ? activeLoc.label
+      : [appState.district, stateLabel].filter(Boolean).join(', ');
+  }
   if (sizeEl) sizeEl.textContent = `${formatIndianNumber(appState.landSize)} ${t.acres_unit || 'acres'}`;
 
   const dashWeather = document.getElementById('dash-weather-summary');
@@ -1666,7 +2286,17 @@ function getHierarchyDistrictObj(stateKey, districtName) {
   );
 }
 
-function populateLocationDropdowns() {
+function isLiveGpsLocationActive() {
+  return Boolean(
+    appState.customLocation &&
+      String(appState.customLocation.source || '').startsWith('gps') &&
+      Number.isFinite(appState.customLocation.lat) &&
+      Number.isFinite(appState.customLocation.lon)
+  );
+}
+
+function populateLocationDropdowns(options = {}) {
+  const { preserveDetected = isLiveGpsLocationActive() } = options;
   const t = getLangPack();
   const stateSel = document.getElementById('loc-state-select');
   const distSel = document.getElementById('loc-district-select');
@@ -1675,17 +2305,29 @@ function populateLocationDropdowns() {
   if (!stateSel || !distSel || !talukSel || !villageSel) return;
 
   stateSel.value = appState.state;
-  populateDistrictSelectInto(distSel, appState.state, appState.district);
+  populateDistrictSelectInto(distSel, appState.state, appState.district, {
+    updateAppState: !preserveDetected,
+    preserveMissing: preserveDetected,
+    allowCustomOption: true
+  });
 
   const distObj = getHierarchyDistrictObj(appState.state, distSel.value);
   const taluks = distObj && Array.isArray(distObj.taluks) ? distObj.taluks : [];
 
   talukSel.innerHTML = '';
+  if (preserveDetected && !String(appState.taluk || '').trim()) {
+    const emptyOpt = document.createElement('option');
+    emptyOpt.value = '';
+    emptyOpt.textContent = '—';
+    talukSel.appendChild(emptyOpt);
+  }
   if (taluks.length === 0) {
-    const opt = document.createElement('option');
-    opt.value = distSel.value;
-    opt.textContent = distSel.value || 'Local';
-    talukSel.appendChild(opt);
+    if (!preserveDetected) {
+      const opt = document.createElement('option');
+      opt.value = distSel.value || '';
+      opt.textContent = distSel.value || 'Local';
+      talukSel.appendChild(opt);
+    }
   } else {
     taluks.forEach((tk) => {
       const opt = document.createElement('option');
@@ -1695,11 +2337,20 @@ function populateLocationDropdowns() {
     });
   }
 
+  const wantedTaluk = String(appState.taluk || '').trim();
   const matchedTaluk = taluks.find(
-    (tk) => tk.name.toLowerCase() === String(appState.taluk || '').toLowerCase()
+    (tk) => tk.name.toLowerCase() === wantedTaluk.toLowerCase()
   );
   if (matchedTaluk) {
     talukSel.value = matchedTaluk.name;
+  } else if (wantedTaluk) {
+    const customTk = document.createElement('option');
+    customTk.value = wantedTaluk;
+    customTk.textContent = wantedTaluk;
+    talukSel.appendChild(customTk);
+    talukSel.value = wantedTaluk;
+  } else if (preserveDetected) {
+    talukSel.value = '';
   } else if (taluks.length > 0) {
     talukSel.value = taluks[0].name;
     appState.taluk = taluks[0].name;
@@ -1707,14 +2358,15 @@ function populateLocationDropdowns() {
     appState.taluk = talukSel.value;
   }
 
-  populateVillageSelectForTaluk();
+  populateVillageSelectForTaluk({ preserveDetected });
 
   const otherOptLabel = (t && t.loc_village_other) || 'Other / Search by village name';
   const lastOpt = villageSel.querySelector('option[value="__other__"]');
   if (lastOpt) lastOpt.textContent = otherOptLabel;
 }
 
-function populateVillageSelectForTaluk() {
+function populateVillageSelectForTaluk(options = {}) {
+  const { preserveDetected = isLiveGpsLocationActive() } = options;
   const t = getLangPack();
   const distSel = document.getElementById('loc-district-select');
   const talukSel = document.getElementById('loc-taluk-select');
@@ -1729,6 +2381,12 @@ function populateVillageSelectForTaluk() {
   const villages = talukObj && Array.isArray(talukObj.villages) ? talukObj.villages : [];
 
   villageSel.innerHTML = '';
+  if (preserveDetected && !String(appState.village || '').trim()) {
+    const emptyOpt = document.createElement('option');
+    emptyOpt.value = '';
+    emptyOpt.textContent = '—';
+    villageSel.appendChild(emptyOpt);
+  }
   villages.forEach((v) => {
     const opt = document.createElement('option');
     opt.value = v;
@@ -1736,10 +2394,11 @@ function populateVillageSelectForTaluk() {
     villageSel.appendChild(opt);
   });
 
-  if (appState.village && appState.village !== '__other__' && !villages.includes(appState.village)) {
+  const wantedVillage = String(appState.village || '').trim();
+  if (wantedVillage && wantedVillage !== '__other__' && !villages.includes(wantedVillage)) {
     const customOpt = document.createElement('option');
-    customOpt.value = appState.village;
-    customOpt.textContent = appState.village;
+    customOpt.value = wantedVillage;
+    customOpt.textContent = wantedVillage;
     villageSel.appendChild(customOpt);
   }
 
@@ -1748,8 +2407,10 @@ function populateVillageSelectForTaluk() {
   otherOpt.textContent = (t && t.loc_village_other) || 'Other / Search by village name';
   villageSel.appendChild(otherOpt);
 
-  if (appState.village && Array.from(villageSel.options).some((o) => o.value === appState.village)) {
-    villageSel.value = appState.village;
+  if (wantedVillage && Array.from(villageSel.options).some((o) => o.value === wantedVillage)) {
+    villageSel.value = wantedVillage;
+  } else if (preserveDetected && !wantedVillage) {
+    villageSel.value = '';
   } else if (villages.length > 0) {
     villageSel.value = villages[0];
     appState.village = villages[0];
@@ -1804,7 +2465,9 @@ function resolveActiveLocation() {
     };
   }
 
-  const unverifiedLabel = [appState.village, appState.district, getStateDisplayName(appState.state)]
+  const unverifiedState =
+    (appState.state === 'other' && appState.detectedStateName) || getStateDisplayName(appState.state);
+  const unverifiedLabel = [appState.village, appState.district, unverifiedState]
     .filter((p) => p && p !== 'Other')
     .join(', ');
   return {
@@ -1855,9 +2518,10 @@ function renderWeatherUI() {
   const activeLoc = resolveActiveLocation();
   const locDisplay = document.getElementById('weather-loc-display');
   if (locDisplay) {
+    const coordDigits = String(activeLoc.source || '').startsWith('gps') ? 4 : 2;
     locDisplay.textContent =
       activeLoc.lat !== null && activeLoc.lon !== null
-        ? `${activeLoc.label} (${activeLoc.lat.toFixed(2)}°N, ${activeLoc.lon.toFixed(2)}°E)`
+        ? `${activeLoc.label} (${activeLoc.lat.toFixed(coordDigits)}°N, ${activeLoc.lon.toFixed(coordDigits)}°E)`
         : activeLoc.label;
   }
 
@@ -1877,6 +2541,17 @@ function renderWeatherUI() {
   const synthSupported = canListenForLanguage();
 
   const forecast = appState.weatherForecast;
+  if (appState.weatherLoading) {
+    if (noticeEl) {
+      noticeEl.textContent = t.weather_loading || 'Loading local weather forecast...';
+      noticeEl.hidden = false;
+    }
+    if (metricsEl && !forecast) metricsEl.hidden = true;
+    if (advisoryEl && !forecast) advisoryEl.hidden = true;
+    if (dailyWrap && !forecast) dailyWrap.hidden = true;
+    return;
+  }
+
   if (!forecast || appState.weatherMode === 'unavailable') {
     if (noticeEl) {
       noticeEl.textContent =
@@ -1888,7 +2563,7 @@ function renderWeatherUI() {
     if (metricsEl) metricsEl.hidden = true;
     if (advisoryEl) advisoryEl.hidden = true;
     if (dailyWrap) dailyWrap.hidden = true;
-    if (weatherListenBtn) weatherListenBtn.hidden = true;
+    if (weatherListenBtn) weatherListenBtn.hidden = !synthSupported;
     if (lastUpdatedEl) lastUpdatedEl.textContent = '—';
     updateSourceChips();
     updateDashboardSummary();
@@ -1917,6 +2592,12 @@ function renderWeatherUI() {
     if (el) el.textContent = val;
   };
   setText('w-current-temp', forecast.currentTemp !== null ? `${forecast.currentTemp}°C` : '—');
+  setText(
+    'w-current-rain',
+    forecast.currentPrecipitation !== null && forecast.currentPrecipitation !== undefined
+      ? `${forecast.currentPrecipitation} ${t.unit_mm}`
+      : '—'
+  );
   setText('w-humidity', forecast.humidity !== null && forecast.humidity !== undefined ? `${forecast.humidity}%` : '—');
   setText('w-wind', forecast.windSpeed !== null && forecast.windSpeed !== undefined ? `${forecast.windSpeed} km/h` : '—');
   setText('w-total-rain', `${forecast.totalRain7d} ${t.unit_mm}`);
@@ -1957,9 +2638,11 @@ function renderWeatherUI() {
   renderStage3();
 }
 
-async function fetchWeatherForecast() {
+async function fetchWeatherForecast(options = {}) {
+  const { fetchImpl = globalThis.fetch } = options;
   const loc = resolveActiveLocation();
   if (loc.lat === null || loc.lon === null) {
+    appState.weatherLoading = false;
     appState.weatherForecast = null;
     appState.weatherMode = 'unavailable';
     sourceRegistry.weather = {
@@ -1972,8 +2655,11 @@ async function fetchWeatherForecast() {
       licence: 'CC BY 4.0 (Creative Commons Attribution 4.0)'
     };
     renderWeatherUI();
-    return;
+    return false;
   }
+
+  appState.weatherLoading = true;
+  renderWeatherUI();
 
   const params = new URLSearchParams({
     latitude: String(loc.lat),
@@ -1985,10 +2671,13 @@ async function fetchWeatherForecast() {
   });
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timeoutId = controller ? window.setTimeout(() => controller.abort(), 22000) : null;
+  const timeoutId =
+    controller && typeof window !== 'undefined' && typeof window.setTimeout === 'function'
+      ? window.setTimeout(() => controller.abort(), 22000)
+      : null;
 
   try {
-    const resp = await fetch(`${OPEN_METEO_FORECAST_URL}?${params.toString()}`, {
+    const resp = await fetchImpl(`${OPEN_METEO_FORECAST_URL}?${params.toString()}`, {
       cache: 'no-cache',
       signal: controller ? controller.signal : undefined
     });
@@ -2021,15 +2710,19 @@ async function fetchWeatherForecast() {
     const maxRainProb = validProbs.length ? Math.max(...validProbs) : null;
 
     const currentTemp =
-      data.current && data.current.temperature_2m !== undefined
+      data.current && data.current.temperature_2m !== undefined && data.current.temperature_2m !== null
         ? Math.round(Number(data.current.temperature_2m))
         : null;
+    const currentPrecipitation =
+      data.current && data.current.precipitation !== undefined && data.current.precipitation !== null
+        ? Number(Number(data.current.precipitation).toFixed(1))
+        : null;
     const humidity =
-      data.current && data.current.relative_humidity_2m !== undefined
+      data.current && data.current.relative_humidity_2m !== undefined && data.current.relative_humidity_2m !== null
         ? Math.round(Number(data.current.relative_humidity_2m))
         : null;
     const windSpeed =
-      data.current && data.current.wind_speed_10m !== undefined
+      data.current && data.current.wind_speed_10m !== undefined && data.current.wind_speed_10m !== null
         ? Math.round(Number(data.current.wind_speed_10m))
         : null;
 
@@ -2043,6 +2736,7 @@ async function fetchWeatherForecast() {
       lat: loc.lat,
       lon: loc.lon,
       currentTemp,
+      currentPrecipitation,
       humidity,
       windSpeed,
       totalRain7d,
@@ -2070,6 +2764,9 @@ async function fetchWeatherForecast() {
       retrievedAt,
       licence: 'CC BY 4.0 (Creative Commons Attribution 4.0)'
     };
+    appState.weatherLoading = false;
+    renderWeatherUI();
+    return true;
   } catch (_) {
     if (timeoutId) window.clearTimeout(timeoutId);
     const cached = readStorageJSON(WEATHER_CACHE_KEY, null);
@@ -2078,8 +2775,8 @@ async function fetchWeatherForecast() {
       Array.isArray(cached.days) &&
       cached.days.length > 0 &&
       cached.locationLabel === loc.label &&
-      Math.abs(Number(cached.lat) - loc.lat) < 0.05 &&
-      Math.abs(Number(cached.lon) - loc.lon) < 0.05;
+      Math.abs(Number(cached.lat) - loc.lat) < 0.02 &&
+      Math.abs(Number(cached.lon) - loc.lon) < 0.02;
 
     if (cacheMatchesLocation) {
       appState.weatherForecast = cached;
@@ -2106,9 +2803,10 @@ async function fetchWeatherForecast() {
         licence: 'CC BY 4.0 (Creative Commons Attribution 4.0)'
       };
     }
+    appState.weatherLoading = false;
+    renderWeatherUI();
+    return false;
   }
-
-  renderWeatherUI();
 }
 
 async function resolveCustomVillage(query, options = {}) {
@@ -2192,11 +2890,14 @@ async function resolveCustomVillage(query, options = {}) {
       lon: Number(picked.longitude),
       source: 'village_search'
     };
+    appState.detectedStateName = '';
     appState.weatherForecast = null;
     appState.weatherMode = 'unavailable';
+    setGpsUiStatus('', 'info');
+    renderLiveGpsSummaryBanner();
     saveFarmerProfile();
     syncProfileToServerIfLoggedIn();
-    populateLocationDropdowns();
+    populateLocationDropdowns({ preserveDetected: false });
     if (feedbackEl) feedbackEl.hidden = true;
     await fetchWeatherForecast();
     return true;
@@ -2842,8 +3543,17 @@ function renderPriceChart(canvasEl, intel, t) {
   chartInstances.set(crop.id, chart);
 }
 
-function populateDistrictSelectInto(districtSelect, stateKey, selectedDistrict, updateAppState = true) {
+function populateDistrictSelectInto(districtSelect, stateKey, selectedDistrict, optionsOrUpdate = true) {
   if (!districtSelect) return;
+
+  const opts =
+    typeof optionsOrUpdate === 'boolean'
+      ? { updateAppState: optionsOrUpdate, preserveMissing: false, allowCustomOption: false }
+      : {
+          updateAppState: optionsOrUpdate.updateAppState !== false,
+          preserveMissing: Boolean(optionsOrUpdate.preserveMissing),
+          allowCustomOption: optionsOrUpdate.allowCustomOption !== false
+        };
 
   const hierarchyState =
     LOCATION_HIERARCHY && Array.isArray(LOCATION_HIERARCHY.states)
@@ -2865,7 +3575,16 @@ function populateDistrictSelectInto(districtSelect, stateKey, selectedDistrict, 
   );
   if (stateKey !== 'other') merged.push('Other');
 
+  const wantedDistrict = String(selectedDistrict || '').trim();
+  const matchedDistrict = merged.find((d) => d.toLowerCase() === wantedDistrict.toLowerCase()) || '';
+
   districtSelect.innerHTML = '';
+  if (opts.preserveMissing && !wantedDistrict) {
+    const emptyOpt = document.createElement('option');
+    emptyOpt.value = '';
+    emptyOpt.textContent = '—';
+    districtSelect.appendChild(emptyOpt);
+  }
   merged.forEach((dist) => {
     const opt = document.createElement('option');
     opt.value = dist;
@@ -2873,17 +3592,29 @@ function populateDistrictSelectInto(districtSelect, stateKey, selectedDistrict, 
     districtSelect.appendChild(opt);
   });
 
-  if (merged.includes(selectedDistrict)) {
-    districtSelect.value = selectedDistrict;
+  if (matchedDistrict) {
+    districtSelect.value = matchedDistrict;
+  } else if (wantedDistrict && opts.allowCustomOption) {
+    const customOpt = document.createElement('option');
+    customOpt.value = wantedDistrict;
+    customOpt.textContent = wantedDistrict;
+    districtSelect.appendChild(customOpt);
+    districtSelect.value = wantedDistrict;
+  } else if (opts.preserveMissing && !wantedDistrict) {
+    districtSelect.value = '';
   } else {
     districtSelect.value = merged[0];
-    if (updateAppState) appState.district = merged[0];
+    if (opts.updateAppState) appState.district = merged[0];
   }
 }
 
-function populateDistrictSelect(stateKey, selectedDistrict) {
+function populateDistrictSelect(stateKey, selectedDistrict, options = {}) {
   const districtSelect = document.getElementById('profile-district');
-  populateDistrictSelectInto(districtSelect, stateKey, selectedDistrict, true);
+  populateDistrictSelectInto(districtSelect, stateKey, selectedDistrict, {
+    updateAppState: options.updateAppState !== false,
+    preserveMissing: Boolean(options.preserveMissing),
+    allowCustomOption: options.allowCustomOption !== false
+  });
 }
 
 function syncLandSizeUI() {
@@ -3127,6 +3858,7 @@ function renderResults(recommendations) {
 
   if (profileListenBtn) profileListenBtn.hidden = !showListenBtn;
   if (dashListenBtn) dashListenBtn.hidden = !showListenBtn;
+  syncAllSectionListenVisibility();
 
   if (voiceNote) {
     if ((!synthSupported && shortLang !== 'kn') || (shortLang === 'hi' && voicesLoaded && !matchedVoice)) {
@@ -3171,7 +3903,7 @@ function renderResults(recommendations) {
         duration: crop.duration,
         tip: ''
       };
-      const isSpeaking = appState.speakingCropId === crop.id;
+      const isSpeaking = appState.activeSpeechKey === `crop:${crop.id}` || appState.speakingCropId === crop.id;
       const matchText = formatTemplate(t.match_suffix, { score });
       const harvestMonthLabel = harvestInfo
         ? formatHarvestMonthLabel(harvestInfo.harvestYear, harvestInfo.harvestMonth, appState.lang)
@@ -3180,6 +3912,7 @@ function renderResults(recommendations) {
 
       const card = document.createElement('article');
       card.setAttribute('role', 'listitem');
+      card.setAttribute('data-crop-id', crop.id);
 
       if (index === 0) {
         const reasons = buildConciseBestReasons(item, t);
@@ -3247,9 +3980,12 @@ function renderResults(recommendations) {
             </button>
             ${
               showListenBtn
-                ? `<button type="button" class="listen-btn${isSpeaking ? ' is-speaking' : ''}" aria-label="${escapeHtml(t.btn_listen)}: ${escapeHtml(cropInfo.name)}">
+                ? `<button type="button" class="listen-btn${isSpeaking ? ' is-speaking' : ''}" data-speech-key="crop:${crop.id}" data-crop-listen="${crop.id}" aria-pressed="${String(isSpeaking)}" aria-label="${escapeHtml(t.btn_listen)}: ${escapeHtml(cropInfo.name)}">
                      <span aria-hidden="true">🔊</span>
-                     <span>${escapeHtml(isSpeaking ? t.btn_listening : t.btn_listen)}</span>
+                     <span class="listen-btn-label">${escapeHtml(isSpeaking ? t.btn_listening : t.btn_listen)}</span>
+                   </button>
+                   <button type="button" class="btn btn-outline-dark btn-compact voice-stop-btn" data-stop-for="crop:${crop.id}"${isSpeaking ? '' : ' hidden'}>
+                     ${escapeHtml(t.btn_stop_audio || 'Stop Audio')}
                    </button>`
                 : ''
             }
@@ -3293,9 +4029,12 @@ function renderResults(recommendations) {
             </button>
             ${
               showListenBtn
-                ? `<button type="button" class="listen-btn${isSpeaking ? ' is-speaking' : ''}" aria-label="${escapeHtml(t.btn_listen)}: ${escapeHtml(cropInfo.name)}">
+                ? `<button type="button" class="listen-btn${isSpeaking ? ' is-speaking' : ''}" data-speech-key="crop:${crop.id}" data-crop-listen="${crop.id}" aria-pressed="${String(isSpeaking)}" aria-label="${escapeHtml(t.btn_listen)}: ${escapeHtml(cropInfo.name)}">
                      <span aria-hidden="true">🔊</span>
-                     <span>${escapeHtml(isSpeaking ? t.btn_listening : t.btn_listen)}</span>
+                     <span class="listen-btn-label">${escapeHtml(isSpeaking ? t.btn_listening : t.btn_listen)}</span>
+                   </button>
+                   <button type="button" class="btn btn-outline-dark btn-compact voice-stop-btn" data-stop-for="crop:${crop.id}"${isSpeaking ? '' : ' hidden'}>
+                     ${escapeHtml(t.btn_stop_audio || 'Stop Audio')}
                    </button>`
                 : ''
             }
@@ -3313,7 +4052,14 @@ function renderResults(recommendations) {
       const listenBtn = card.querySelector('.listen-btn');
       if (listenBtn) {
         listenBtn.addEventListener('click', () => {
-          speakText(buildCropSpeechPayload(item, t), crop.id);
+          speakSection(`crop:${crop.id}`, card);
+        });
+      }
+
+      const stopBtn = card.querySelector('.voice-stop-btn');
+      if (stopBtn) {
+        stopBtn.addEventListener('click', () => {
+          stopSpeech();
         });
       }
 
@@ -3825,16 +4571,11 @@ function renderCropDetailContent({
 
   if (listenBtn) {
     listenBtn.hidden = !canListenForLanguage();
+    const speechKey =
+      (listenBtn.getAttribute && listenBtn.getAttribute('data-speech-key')) ||
+      (listenBtn.id === 'crop-detail-listen-btn' ? 'section:crop-detail' : 'section:guide');
     listenBtn.onclick = () => {
-      const speechText = formatTemplate(t.detail_speech_tpl, {
-        crop: cropInfo.name,
-        duration: cropInfo.duration,
-        water: waterLabel,
-        tip: cropInfo.tip,
-        phRange: soilCompat.preferredPhRange,
-        msp: mspText
-      });
-      speakText(speechText, null);
+      speakSection(speechKey, listenBtn);
     };
   }
 }
@@ -3903,6 +4644,7 @@ function applyLanguage(lang) {
   syncLandSizeUI();
   updateSourceChips();
   renderWeatherUI();
+  renderLiveGpsSummaryBanner();
   renderSoilHealthInterpreter();
 
   if (appState.recommendations.length > 0) {
@@ -3932,6 +4674,8 @@ function applyLanguage(lang) {
     const dlg = document.getElementById('crop-detail-dialog');
     if (dlg && dlg.open) openCropDetailDialog(activeCropDetailId);
   }
+  syncAllSectionListenVisibility();
+  syncStopAudioButtons(false);
 }
 
 function runRecommendation(scrollToResults = false, skipMarketFetch = false, forceRefreshMarket = false) {
@@ -4381,6 +5125,7 @@ async function syncProfileToServerIfLoggedIn() {
   if (!appState.backendAvailable || !appState.authFarmer) return false;
   try {
     const activeLoc = resolveActiveLocation();
+    const isGpsLoc = String(activeLoc.source || '').startsWith('gps');
     const resp = await apiFetch('/api/farmer/profile', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -4390,9 +5135,9 @@ async function syncProfileToServerIfLoggedIn() {
         district: appState.district,
         taluk: appState.taluk,
         village: appState.village,
-        lat: activeLoc.lat,
-        lon: activeLoc.lon,
-        locationSource: activeLoc.source || '',
+        lat: isGpsLoc ? null : activeLoc.lat,
+        lon: isGpsLoc ? null : activeLoc.lon,
+        locationSource: isGpsLoc ? '' : activeLoc.source || '',
         landSizeAcres: appState.landSize,
         preferredLang: appState.lang
       })
@@ -4852,6 +5597,389 @@ function initAuthHandlers() {
 /* ==========================================================================
    9B-3. DEPENDENT LOCATION DROPDOWNS & GPS REVERSE GEOCODE CONTROLS
    ========================================================================== */
+const gpsReverseSessionCache = new Map();
+let gpsDetectInFlight = false;
+
+function extractNominatimAddressClient(addr = {}, displayName = '') {
+  const safeAddr = addr && typeof addr === 'object' ? addr : {};
+  const pickFirst = (...vals) => {
+    for (const v of vals) {
+      const s = String(v || '').trim();
+      if (s) return s;
+    }
+    return '';
+  };
+
+  const state = pickFirst(safeAddr.state, safeAddr.region);
+  const rawDistrict = pickFirst(safeAddr.state_district, safeAddr.district, safeAddr.city_district);
+  const district = rawDistrict.replace(/\s+District$/i, '').trim();
+
+  const localFine = pickFirst(
+    safeAddr.village,
+    safeAddr.hamlet,
+    safeAddr.town,
+    safeAddr.suburb,
+    safeAddr.neighbourhood,
+    safeAddr.quarter,
+    safeAddr.locality
+  );
+  const rawTaluk = pickFirst(
+    safeAddr.subdistrict,
+    safeAddr.county,
+    safeAddr.tehsil,
+    safeAddr.taluk,
+    localFine && safeAddr.municipality ? safeAddr.municipality : ''
+  );
+  const taluk = rawTaluk.trim();
+  const village = pickFirst(localFine, safeAddr.municipality, safeAddr.city);
+
+  return {
+    state,
+    district,
+    taluk,
+    village,
+    displayName: String(displayName || '').trim()
+  };
+}
+
+function mapReverseStateKey(stateName) {
+  const stateLower = String(stateName || '').toLowerCase();
+  if (!stateLower) return appState.state || 'karnataka';
+  if (stateLower.includes('karnataka')) return 'karnataka';
+  if (stateLower.includes('maharashtra')) return 'maharashtra';
+  if (stateLower.includes('andhra')) return 'andhra_pradesh';
+  if (stateLower.includes('telangana')) return 'telangana';
+  if (stateLower.includes('tamil')) return 'tamil_nadu';
+  return 'other';
+}
+
+function buildDeduplicatedLocationParts(parts) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of parts) {
+    const clean = String(raw || '').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+}
+
+function renderLiveGpsSummaryBanner() {
+  const t = getLangPack();
+  const gpsBtn = typeof document !== 'undefined' ? document.getElementById('gps-detect-btn') : null;
+  const gpsConfirmBox = typeof document !== 'undefined' ? document.getElementById('gps-confirm-box') : null;
+  const gpsLabelEl = typeof document !== 'undefined' ? document.getElementById('gps-detected-label') : null;
+  const gpsDetailsEl = typeof document !== 'undefined' ? document.getElementById('gps-detected-details') : null;
+  const gpsRefreshBtn = typeof document !== 'undefined' ? document.getElementById('gps-refresh-btn') : null;
+
+  const activeGps = isLiveGpsLocationActive();
+  if (gpsBtn && !gpsDetectInFlight && t) {
+    gpsBtn.textContent = activeGps
+      ? t.weather_refresh_gps_btn || 'Refresh Live Location'
+      : t.weather_detect_gps_btn || 'Use Live Location';
+  }
+  if (gpsRefreshBtn && !gpsDetectInFlight && t) {
+    gpsRefreshBtn.textContent = t.weather_refresh_gps_btn || 'Refresh Live Location';
+  }
+
+  if (!gpsConfirmBox) return;
+  if (!activeGps) {
+    gpsConfirmBox.hidden = true;
+    return;
+  }
+
+  const loc = appState.customLocation;
+  const coordsLabel = `${loc.lat.toFixed(4)}°N, ${loc.lon.toFixed(4)}°E`;
+  if (gpsLabelEl) {
+    gpsLabelEl.textContent =
+      loc.source === 'gps_coords'
+        ? coordsLabel
+        : `${loc.label} (${coordsLabel})`;
+  }
+  if (gpsDetailsEl) {
+    const stateText =
+      (appState.state === 'other' && appState.detectedStateName) ||
+      (appState.state && t && t.states && t.states[appState.state]) ||
+      appState.detectedStateName ||
+      '';
+    const detailSegments = [];
+    if (appState.village) detailSegments.push(`${(t && t.label_village) || 'Village / Town'}: ${appState.village}`);
+    if (appState.taluk) detailSegments.push(`${(t && t.label_taluk) || 'Taluk / Sub-district'}: ${appState.taluk}`);
+    if (appState.district) detailSegments.push(`${(t && t.label_district) || 'District'}: ${appState.district}`);
+    if (stateText) detailSegments.push(`${(t && t.label_state) || 'State'}: ${stateText}`);
+
+    if (detailSegments.length > 0) {
+      gpsDetailsEl.textContent = detailSegments.join(' · ');
+      gpsDetailsEl.hidden = false;
+    } else if (t && t.weather_gps_unverified) {
+      gpsDetailsEl.textContent = formatTemplate(t.weather_gps_unverified, { coords: coordsLabel });
+      gpsDetailsEl.hidden = false;
+    } else {
+      gpsDetailsEl.hidden = true;
+    }
+  }
+  gpsConfirmBox.hidden = false;
+}
+
+function setGpsUiStatus(message, tone = 'info') {
+  const gpsStatusEl = typeof document !== 'undefined' ? document.getElementById('gps-status-msg') : null;
+  if (!gpsStatusEl) return;
+  gpsStatusEl.classList.remove('is-loading', 'is-error', 'is-success');
+  if (!message) {
+    gpsStatusEl.textContent = '';
+    gpsStatusEl.hidden = true;
+    return;
+  }
+  if (tone === 'loading') gpsStatusEl.classList.add('is-loading');
+  else if (tone === 'error') gpsStatusEl.classList.add('is-error');
+  else if (tone === 'success') gpsStatusEl.classList.add('is-success');
+  gpsStatusEl.textContent = message;
+  gpsStatusEl.hidden = false;
+}
+
+function requestCurrentPositionWithFallback(geolocationApi) {
+  const callPosition = (opts) =>
+    new Promise((resolve, reject) => {
+      geolocationApi.getCurrentPosition(resolve, reject, opts);
+    });
+
+  return callPosition({ enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }).catch((err) => {
+    const code = err && typeof err.code === 'number' ? err.code : 0;
+    if (code === 1) throw err;
+    return callPosition({ enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
+  });
+}
+
+async function detectAndApplyLiveLocation(options = {}) {
+  const {
+    geolocation = typeof navigator !== 'undefined' ? navigator.geolocation : null,
+    fetchImpl = globalThis.fetch,
+    isSecure = typeof window !== 'undefined' ? window.isSecureContext : true,
+    hostname = typeof window !== 'undefined' && window.location ? window.location.hostname : 'localhost'
+  } = options;
+
+  if (gpsDetectInFlight) return { ok: false, errorCode: 'IN_FLIGHT' };
+  const t = getLangPack() || {};
+
+  const isLocalHost = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(String(hostname || '').toLowerCase());
+  if (isSecure === false && !isLocalHost) {
+    setGpsUiStatus(
+      t.weather_gps_https_required ||
+        'Live GPS requires a secure HTTPS connection. Open AgroGuide over HTTPS or select your location manually below.',
+      'error'
+    );
+    return { ok: false, errorCode: 'INSECURE_ORIGIN' };
+  }
+
+  if (!geolocation || typeof geolocation.getCurrentPosition !== 'function') {
+    setGpsUiStatus(
+      t.weather_gps_unsupported ||
+        'This browser does not support live GPS location. Please choose your location manually below.',
+      'error'
+    );
+    return { ok: false, errorCode: 'UNSUPPORTED' };
+  }
+
+  const gpsBtn = typeof document !== 'undefined' ? document.getElementById('gps-detect-btn') : null;
+  const gpsRefreshBtn = typeof document !== 'undefined' ? document.getElementById('gps-refresh-btn') : null;
+  const locFeedbackEl = typeof document !== 'undefined' ? document.getElementById('weather-loc-feedback') : null;
+
+  gpsDetectInFlight = true;
+  if (gpsBtn) {
+    gpsBtn.disabled = true;
+    gpsBtn.setAttribute('aria-busy', 'true');
+  }
+  if (gpsRefreshBtn) {
+    gpsRefreshBtn.disabled = true;
+    gpsRefreshBtn.setAttribute('aria-busy', 'true');
+  }
+  setGpsUiStatus(t.weather_gps_detecting || 'Detecting live GPS location and identifying your area...', 'loading');
+
+  try {
+    const pos = await requestCurrentPositionWithFallback(geolocation);
+    const lat = Number(pos?.coords?.latitude);
+    const lon = Number(pos?.coords?.longitude);
+    const accuracyMeters = Number.isFinite(Number(pos?.coords?.accuracy)) ? Math.round(Number(pos.coords.accuracy)) : null;
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      const err = new Error('Position unavailable');
+      err.code = 2;
+      throw err;
+    }
+
+    const cacheKey = `${lat.toFixed(4)},${lon.toFixed(4)}`;
+    let loc = gpsReverseSessionCache.get(cacheKey) || null;
+    if (!loc) {
+      try {
+        if (appState.backendAvailable) {
+          const resp = await fetchImpl(
+            resolveApiUrl(`/api/locations/reverse?lat=${encodeURIComponent(lat.toFixed(4))}&lon=${encodeURIComponent(lon.toFixed(4))}`),
+            { cache: 'no-cache' }
+          );
+          const data = await resp.json().catch(() => null);
+          if (resp.ok && data && data.ok && data.location) {
+            loc = {
+              state: String(data.location.state || '').trim(),
+              district: String(data.location.district || '').trim(),
+              taluk: String(data.location.taluk || '').trim(),
+              village: String(data.location.village || '').trim(),
+              displayName: String(data.location.displayName || '').trim()
+            };
+          }
+        } else {
+          const nomResp = await fetchImpl(
+            `${NOMINATIM_REVERSE_URL}?format=jsonv2&lat=${encodeURIComponent(lat.toFixed(4))}&lon=${encodeURIComponent(lon.toFixed(4))}&zoom=14&addressdetails=1`,
+            {
+              cache: 'no-cache',
+              headers: { Accept: 'application/json', 'Accept-Language': 'en' }
+            }
+          );
+          const nomData = nomResp.ok ? await nomResp.json().catch(() => null) : null;
+          if (nomData && nomData.address) {
+            loc = extractNominatimAddressClient(nomData.address, nomData.display_name || '');
+          }
+        }
+      } catch (_) {
+        loc = null;
+      }
+
+      if (loc && (loc.village || loc.taluk || loc.district || loc.state)) {
+        if (gpsReverseSessionCache.size >= 50) {
+          const firstKey = gpsReverseSessionCache.keys().next().value;
+          if (firstKey) gpsReverseSessionCache.delete(firstKey);
+        }
+        gpsReverseSessionCache.set(cacheKey, loc);
+      }
+    }
+
+    const hasAddressDetails = Boolean(loc && (loc.village || loc.taluk || loc.district || loc.state));
+    const coordsLabel = `${lat.toFixed(4)}°N, ${lon.toFixed(4)}°E`;
+
+    if (hasAddressDetails) {
+      appState.detectedStateName = loc.state || '';
+      appState.state = mapReverseStateKey(loc.state);
+      appState.district = loc.district || '';
+      appState.taluk = loc.taluk || '';
+      appState.village = loc.village || '';
+
+      const labelParts = buildDeduplicatedLocationParts([
+        loc.village,
+        loc.taluk,
+        loc.district,
+        loc.state
+      ]);
+      const label = labelParts.slice(0, 3).join(', ') || coordsLabel;
+      appState.customLocation = {
+        label,
+        lat,
+        lon,
+        accuracyMeters,
+        source: 'gps_reverse_geocode'
+      };
+    } else {
+      appState.detectedStateName = '';
+      appState.customLocation = {
+        label: coordsLabel,
+        lat,
+        lon,
+        accuracyMeters,
+        source: 'gps_coords'
+      };
+    }
+
+    appState.pendingGpsLocation = null;
+    appState.weatherForecast = null;
+    appState.weatherMode = 'unavailable';
+
+    if (locFeedbackEl) locFeedbackEl.hidden = true;
+    const profileState = typeof document !== 'undefined' ? document.getElementById('profile-state') : null;
+    if (profileState) profileState.value = appState.state;
+
+    populateDistrictSelect(appState.state, appState.district, {
+      updateAppState: false,
+      preserveMissing: true,
+      allowCustomOption: true
+    });
+    populateLocationDropdowns({ preserveDetected: true });
+    renderLiveGpsSummaryBanner();
+    saveFarmerProfile();
+    syncProfileToServerIfLoggedIn();
+    updateDashboardSummary();
+
+    if (
+      appState.state === 'karnataka' &&
+      appState.district &&
+      getKarnatakaMandiDistricts().includes(appState.district)
+    ) {
+      appState.mandiBoard.district = appState.district;
+      appState.mandiBoard.market = '';
+      populateMandiDistrictSelect();
+    }
+
+    setGpsUiStatus(
+      t.weather_gps_fetching_weather || 'Location found. Loading local Open-Meteo weather...',
+      'loading'
+    );
+    const weatherOk = await fetchWeatherForecast({ fetchImpl });
+    if (weatherOk) {
+      setGpsUiStatus('', 'info');
+    } else {
+      setGpsUiStatus(
+        t.weather_fetch_error || 'Unable to reach Open-Meteo for this location right now.',
+        'error'
+      );
+    }
+
+    return {
+      ok: true,
+      weatherOk,
+      location: {
+        lat,
+        lon,
+        state: appState.state,
+        stateName: appState.detectedStateName,
+        district: appState.district,
+        taluk: appState.taluk,
+        village: appState.village,
+        source: appState.customLocation.source
+      }
+    };
+  } catch (err) {
+    const code = err && typeof err.code === 'number' ? err.code : 2;
+    let errorCode = 'POSITION_UNAVAILABLE';
+    let msg =
+      t.weather_gps_unavailable ||
+      'Device location is currently unavailable. Try Refresh Live Location or choose your location manually below.';
+    if (code === 1) {
+      errorCode = 'PERMISSION_DENIED';
+      msg =
+        t.weather_gps_denied ||
+        'Location permission was denied. AgroGuide cannot detect GPS without permission. Select your State, District, Taluk, and Village manually below.';
+    } else if (code === 3) {
+      errorCode = 'TIMEOUT';
+      msg =
+        t.weather_gps_timeout ||
+        'Live location request timed out. Move to an open area, tap Refresh Live Location, or select your location manually below.';
+    }
+    setGpsUiStatus(msg, 'error');
+    return { ok: false, errorCode };
+  } finally {
+    gpsDetectInFlight = false;
+    if (gpsBtn) {
+      gpsBtn.disabled = false;
+      gpsBtn.removeAttribute('aria-busy');
+    }
+    if (gpsRefreshBtn) {
+      gpsRefreshBtn.disabled = false;
+      gpsRefreshBtn.removeAttribute('aria-busy');
+    }
+    renderLiveGpsSummaryBanner();
+  }
+}
+
 function initLocationControls() {
   const stateSel = document.getElementById('loc-state-select');
   const distSel = document.getElementById('loc-district-select');
@@ -4860,22 +5988,22 @@ function initLocationControls() {
   const villageSearchInput = document.getElementById('weather-village-input');
   const saveLocBtn = document.getElementById('loc-save-btn');
   const gpsBtn = document.getElementById('gps-detect-btn');
-  const gpsStatusEl = document.getElementById('gps-status-msg');
-  const gpsConfirmBox = document.getElementById('gps-confirm-box');
-  const gpsLabelEl = document.getElementById('gps-detected-label');
-  const gpsConfirmBtn = document.getElementById('gps-confirm-btn');
+  const gpsRefreshBtn = document.getElementById('gps-refresh-btn');
   const locFeedbackEl = document.getElementById('weather-loc-feedback');
 
   if (stateSel) {
     stateSel.addEventListener('change', (e) => {
       appState.state = e.target.value;
+      appState.detectedStateName = '';
       appState.customLocation = null;
       appState.taluk = '';
       appState.village = '';
       appState.weatherForecast = null;
       appState.weatherMode = 'unavailable';
       if (locFeedbackEl) locFeedbackEl.hidden = true;
-      populateLocationDropdowns();
+      setGpsUiStatus('', 'info');
+      renderLiveGpsSummaryBanner();
+      populateLocationDropdowns({ preserveDetected: false });
       populateDistrictSelect(appState.state, appState.district);
       const profileState = document.getElementById('profile-state');
       if (profileState) profileState.value = appState.state;
@@ -4894,7 +6022,9 @@ function initLocationControls() {
       appState.weatherForecast = null;
       appState.weatherMode = 'unavailable';
       if (locFeedbackEl) locFeedbackEl.hidden = true;
-      populateLocationDropdowns();
+      setGpsUiStatus('', 'info');
+      renderLiveGpsSummaryBanner();
+      populateLocationDropdowns({ preserveDetected: false });
       populateDistrictSelect(appState.state, appState.district);
       saveFarmerProfile();
       syncProfileToServerIfLoggedIn();
@@ -4908,7 +6038,9 @@ function initLocationControls() {
       appState.village = '';
       appState.customLocation = null;
       if (locFeedbackEl) locFeedbackEl.hidden = true;
-      populateVillageSelectForTaluk();
+      setGpsUiStatus('', 'info');
+      renderLiveGpsSummaryBanner();
+      populateVillageSelectForTaluk({ preserveDetected: false });
       saveFarmerProfile();
     });
   }
@@ -4921,6 +6053,8 @@ function initLocationControls() {
         appState.village = e.target.value;
         appState.customLocation = null;
         if (locFeedbackEl) locFeedbackEl.hidden = true;
+        setGpsUiStatus('', 'info');
+        renderLiveGpsSummaryBanner();
         saveFarmerProfile();
       }
     });
@@ -4936,6 +6070,8 @@ function initLocationControls() {
 
       appState.weatherForecast = null;
       appState.weatherMode = 'unavailable';
+      setGpsUiStatus('', 'info');
+      renderLiveGpsSummaryBanner();
 
       if (selectedVillage && selectedVillage !== appState.district) {
         const resolved = await resolveCustomVillage(`${selectedVillage}, ${appState.district}`, {
@@ -4969,144 +6105,13 @@ function initLocationControls() {
 
   if (gpsBtn) {
     gpsBtn.addEventListener('click', () => {
-      const t = getLangPack();
-      if (!navigator.geolocation) {
-        if (gpsStatusEl && t) {
-          gpsStatusEl.textContent = t.weather_gps_denied;
-          gpsStatusEl.hidden = false;
-        }
-        return;
-      }
-
-      if (gpsConfirmBox) gpsConfirmBox.hidden = true;
-      if (gpsStatusEl && t) {
-        gpsStatusEl.textContent = t.weather_gps_detecting;
-        gpsStatusEl.hidden = false;
-      }
-
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const lat = pos.coords.latitude;
-          const lon = pos.coords.longitude;
-          const coordsLabel = `${lat.toFixed(3)}°N, ${lon.toFixed(3)}°E`;
-          try {
-            let loc = null;
-            if (appState.backendAvailable) {
-              const resp = await fetch(
-                resolveApiUrl(`/api/locations/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`),
-                { cache: 'no-cache' }
-              );
-              const data = await resp.json().catch(() => null);
-              loc = resp.ok && data && data.ok ? data.location : null;
-            } else {
-              const nomResp = await fetch(
-                `${NOMINATIM_REVERSE_URL}?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&zoom=14&addressdetails=1`,
-                { cache: 'no-cache', headers: { Accept: 'application/json' } }
-              );
-              const nomData = nomResp.ok ? await nomResp.json().catch(() => null) : null;
-              const addr = (nomData && nomData.address) || {};
-              loc = {
-                state: addr.state || '',
-                district: String(addr.state_district || addr.district || '').replace(/\s+District$/i, '').trim(),
-                taluk: addr.county || addr.subdistrict || addr.taluk || '',
-                village: addr.village || addr.town || addr.hamlet || addr.suburb || addr.city || ''
-              };
-            }
-            const hasAddressDetails = Boolean(loc && (loc.village || loc.taluk || loc.district || loc.state));
-            if (!hasAddressDetails) {
-              throw new Error('Reverse geocode unverified');
-            }
-            const pending = {
-              lat,
-              lon,
-              unverified: false,
-              stateName: loc.state || '',
-              district: loc.district || '',
-              taluk: loc.taluk || '',
-              village: loc.village || loc.taluk || loc.district || ''
-            };
-            appState.pendingGpsLocation = pending;
-            const summaryLabel = [pending.village, pending.taluk, pending.district, pending.stateName]
-              .filter(Boolean)
-              .join(', ');
-            if (gpsLabelEl) {
-              gpsLabelEl.textContent = `${summaryLabel} (${coordsLabel})`;
-            }
-            if (gpsConfirmBtn && t) {
-              gpsConfirmBtn.textContent = t.weather_gps_confirm_btn || 'Confirm & Save Location';
-            }
-            if (gpsConfirmBox) gpsConfirmBox.hidden = false;
-            if (gpsStatusEl) gpsStatusEl.hidden = true;
-          } catch (_) {
-            appState.pendingGpsLocation = {
-              lat,
-              lon,
-              unverified: true,
-              stateName: '',
-              district: '',
-              taluk: '',
-              village: ''
-            };
-            if (gpsLabelEl) {
-              gpsLabelEl.textContent = t && t.weather_gps_unverified
-                ? formatTemplate(t.weather_gps_unverified, { coords: coordsLabel })
-                : coordsLabel;
-            }
-            if (gpsConfirmBtn && t && t.weather_gps_use_coords) {
-              gpsConfirmBtn.textContent = formatTemplate(t.weather_gps_use_coords, { coords: coordsLabel });
-            }
-            if (gpsConfirmBox) gpsConfirmBox.hidden = false;
-            if (gpsStatusEl) gpsStatusEl.hidden = true;
-          }
-        },
-        () => {
-          const pack = getLangPack();
-          if (gpsStatusEl && pack) {
-            gpsStatusEl.textContent = pack.weather_gps_denied;
-            gpsStatusEl.hidden = false;
-          }
-        },
-        { enableHighAccuracy: true, timeout: 12000 }
-      );
+      detectAndApplyLiveLocation();
     });
   }
 
-  if (gpsConfirmBtn) {
-    gpsConfirmBtn.addEventListener('click', () => {
-      const p = appState.pendingGpsLocation;
-      if (!p) return;
-
-      if (p.unverified) {
-        const coordsLabel = `${p.lat.toFixed(3)}°N, ${p.lon.toFixed(3)}°E`;
-        appState.customLocation = { label: coordsLabel, lat: p.lat, lon: p.lon, source: 'gps_coords' };
-      } else {
-        const stateLower = String(p.stateName || '').toLowerCase();
-        if (stateLower.includes('karnataka')) appState.state = 'karnataka';
-        else if (stateLower.includes('maharashtra')) appState.state = 'maharashtra';
-        else if (stateLower.includes('andhra')) appState.state = 'andhra_pradesh';
-        else if (stateLower.includes('telangana')) appState.state = 'telangana';
-        else if (stateLower.includes('tamil')) appState.state = 'tamil_nadu';
-
-        if (p.district) appState.district = p.district;
-        if (p.taluk) appState.taluk = p.taluk;
-        if (p.village) appState.village = p.village;
-        const label =
-          [p.village, p.district].filter(Boolean).join(', ') || `${p.lat.toFixed(3)}°N, ${p.lon.toFixed(3)}°E`;
-        appState.customLocation = { label, lat: p.lat, lon: p.lon, source: 'gps_reverse_geocode' };
-      }
-
-      appState.pendingGpsLocation = null;
-      appState.weatherForecast = null;
-      appState.weatherMode = 'unavailable';
-
-      if (gpsConfirmBox) gpsConfirmBox.hidden = true;
-      if (locFeedbackEl) locFeedbackEl.hidden = true;
-      populateDistrictSelect(appState.state, appState.district);
-      populateLocationDropdowns();
-      saveFarmerProfile();
-      syncProfileToServerIfLoggedIn();
-      updateDashboardSummary();
-      fetchWeatherForecast();
+  if (gpsRefreshBtn) {
+    gpsRefreshBtn.addEventListener('click', () => {
+      detectAndApplyLiveLocation();
     });
   }
 }
@@ -5336,7 +6341,9 @@ function renderChatMessages() {
     const bodyHtml = isUser
       ? `<div class="chat-msg-user-text">${escapeHtml(m.content)}</div>`
       : formatAssistantMessageHtml(m.content);
-    const isSpeakingThis = Boolean(appState.speakingCropId === `chat-${idx}`);
+    const isSpeakingThis = Boolean(
+      appState.activeSpeechKey === `chat-${idx}` || appState.speakingCropId === `chat-${idx}`
+    );
     const footerHtml = `
       <div class="chat-msg-footer">
         ${ts ? `<span>${escapeHtml(ts)}</span>` : ''}
@@ -5349,7 +6356,7 @@ function renderChatMessages() {
     `;
 
     return `
-      <article class="chat-msg ${roleClass}">
+      <article class="chat-msg ${roleClass}" data-msg-idx="${idx}">
         <div class="chat-msg-author">${authorHtml}</div>
         <div class="chat-bubble">${bodyHtml}</div>
         ${footerHtml}
@@ -5377,8 +6384,8 @@ function renderChatMessages() {
   listEl.querySelectorAll('.chat-speak-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const idx = Number(btn.dataset.msgIdx);
-      const m = appState.chat.messages[idx];
-      if (m && m.content) speakText(m.content, `chat-${idx}`);
+      const msgEl = btn.closest ? btn.closest('.chat-msg') : null;
+      speakSection(`chat-${idx}`, msgEl);
     });
   });
 
@@ -5473,6 +6480,7 @@ function syncChatbotUI() {
   renderChatSidebar();
   renderChatMessages();
   resizeChatInput();
+  syncAllSectionListenVisibility();
 }
 
 async function loadChatStatus() {
@@ -5729,7 +6737,7 @@ async function sendChatMessage(rawText, speakReply = false) {
     }
 
     if (speakReply && data.assistantMessage && data.assistantMessage.content) {
-      speakText(data.assistantMessage.content, null);
+      speakText(data.assistantMessage.content, 'section:chat-latest');
     }
     return true;
   } catch (_) {
@@ -6729,7 +7737,11 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
         : null;
     const diskCached = prevSame || readMandiBoardCache(commodity, state);
     if (diskCached && Array.isArray(diskCached.records) && diskCached.records.length > 0) {
-      appState.mandiBoard.records = diskCached.records;
+      appState.mandiBoard.records = diskCached.records.map((r) => ({
+        ...r,
+        data_status: 'cached',
+        is_delayed: true
+      }));
       if (Array.isArray(diskCached.historyRecords) && diskCached.historyRecords.length > 0) {
         appState.mandiBoard.historyRecords = diskCached.historyRecords;
         appState.mandiBoard.historyStatus = 'cached';
@@ -6841,15 +7853,24 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
 
   if (hasValidLiveRows) {
     mandiAutoRetryCount = 0;
-    appState.mandiBoard.records = dailyRes.body.records;
-    appState.mandiBoard.dailyStatus = dailyRes.body.data_status || 'live';
+    const responseStatus = dailyRes.body.data_status || 'live';
+    const forceNonLiveRecStatus =
+      responseStatus === 'cached' || responseStatus === 'stored' || responseStatus === 'reference'
+        ? responseStatus
+        : null;
+    appState.mandiBoard.records = forceNonLiveRecStatus
+      ? dailyRes.body.records.map((r) => ({ ...r, data_status: forceNonLiveRecStatus, is_delayed: true }))
+      : dailyRes.body.records;
+    appState.mandiBoard.dailyStatus = responseStatus;
     appState.mandiBoard.isDelayed = Boolean(
       dailyRes.body.is_delayed ||
-        dailyRes.body.data_status === 'delayed' ||
-        dailyRes.body.data_status === 'stored'
+        responseStatus === 'cached' ||
+        responseStatus === 'delayed' ||
+        responseStatus === 'stored' ||
+        responseStatus === 'reference'
     );
     appState.mandiBoard.isPrevRetrieved = Boolean(dailyRes.body.is_stored_fallback);
-    appState.mandiBoard.isReferenceDataset = false;
+    appState.mandiBoard.isReferenceDataset = responseStatus === 'reference';
     appState.mandiBoard.reportingDate =
       dailyRes.body.reporting_date || dailyRes.body.records[0]?.reporting_date || '';
     appState.mandiBoard.source =
@@ -7380,7 +8401,14 @@ function renderStage2() {
   if (listenBtn) {
     listenBtn.hidden = !canListenForLanguage();
     listenBtn.onclick = () => {
-      speakText(getLocalizedStage2Speech(cropName, cal, irrig, t), null);
+      speakSection('section:stage2', listenBtn);
+    };
+  }
+  const calListenBtn = document.getElementById('cal-listen-btn');
+  if (calListenBtn) {
+    calListenBtn.hidden = !canListenForLanguage();
+    calListenBtn.onclick = () => {
+      speakSection('section:calendar', calListenBtn);
     };
   }
 }
@@ -7683,19 +8711,7 @@ function renderStage3() {
   if (listenBtn) {
     listenBtn.hidden = !canListenForLanguage();
     listenBtn.onclick = () => {
-      const mktSpeech = marketSummary.hasMarketRecords
-        ? formatTemplate(t.stage3_best_market_tpl, {
-            market: marketSummary.bestMarket.market,
-            price: formatINR(marketSummary.bestMarket.modal_price)
-          })
-        : formatTemplate(t.stage3_market_unavailable, { crop: cropName });
-      const text = formatTemplate(t.stage3_speech_tpl, {
-        crop: cropName,
-        window: badgeEl ? badgeEl.textContent : '',
-        weather: weatherSpeechText,
-        market: mktSpeech
-      });
-      speakText(text, null);
+      speakSection('section:stage3', listenBtn);
     };
   }
 }
@@ -7862,19 +8878,7 @@ function renderStage4() {
   if (listenBtn) {
     listenBtn.hidden = !canListenForLanguage();
     listenBtn.onclick = () => {
-      const calcText = netCalc.hasValidInputs
-        ? formatTemplate(t.stage4_speech_net_tpl, {
-            qty: netCalc.quantityQtl,
-            gross: formatINR(netCalc.grossRevenueINR),
-            costs: formatINR(netCalc.totalPostHarvestCostINR),
-            net: formatINR(netCalc.netProceedsINR)
-          })
-        : t.stage4_enter_rate_prompt;
-      const text = formatTemplate(t.stage4_speech_tpl, {
-        crop: cropName,
-        calc: calcText
-      });
-      speakText(text, null);
+      speakSection('section:stage4', listenBtn);
     };
   }
 }
@@ -7926,13 +8930,16 @@ async function initApp() {
     populateDistrictSelect(appState.state, appState.district);
     stateSelect.addEventListener('change', (e) => {
       appState.state = e.target.value;
+      appState.detectedStateName = '';
       appState.customLocation = null;
       appState.taluk = '';
       appState.village = '';
       appState.weatherForecast = null;
       appState.weatherMode = 'unavailable';
+      setGpsUiStatus('', 'info');
+      renderLiveGpsSummaryBanner();
       populateDistrictSelect(appState.state, appState.district);
-      populateLocationDropdowns();
+      populateLocationDropdowns({ preserveDetected: false });
       saveFarmerProfile();
       syncProfileToServerIfLoggedIn();
       updateDashboardSummary();
@@ -7949,7 +8956,9 @@ async function initApp() {
       appState.village = '';
       appState.weatherForecast = null;
       appState.weatherMode = 'unavailable';
-      populateLocationDropdowns();
+      setGpsUiStatus('', 'info');
+      renderLiveGpsSummaryBanner();
+      populateLocationDropdowns({ preserveDetected: false });
       saveFarmerProfile();
       syncProfileToServerIfLoggedIn();
       updateDashboardSummary();
@@ -7985,48 +8994,21 @@ async function initApp() {
     });
   });
 
-  const profileListenBtn = document.getElementById('profile-listen-btn');
-  if (profileListenBtn) {
-    profileListenBtn.addEventListener('click', () => {
-      const t = getLangPack();
-      if (!t) return;
-      const text = formatTemplate(t.profile_speech_tpl, {
-        district: appState.district,
-        state: (t.states && t.states[appState.state]) || appState.state,
-        acres: appState.landSize
-      });
-      speakText(text, null);
+  if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+    document.querySelectorAll('.listen-btn[data-speech-key]').forEach((btn) => {
+      const key = btn.getAttribute('data-speech-key');
+      if (!key) return;
+      btn.onclick = () => {
+        speakSection(key, btn);
+      };
+    });
+    document.querySelectorAll('.voice-stop-btn[data-stop-for]').forEach((btn) => {
+      btn.onclick = () => {
+        stopSpeech();
+      };
     });
   }
-
-  const dashListenBtn = document.getElementById('dash-listen-btn');
-  if (dashListenBtn) {
-    dashListenBtn.addEventListener('click', () => {
-      const t = getLangPack();
-      if (!t) return;
-      const forecast = appState.weatherForecast;
-      const weatherText =
-        forecast && appState.weatherMode !== 'unavailable'
-          ? formatTemplate(t.dash_weather_live_tpl, {
-              temp: forecast.currentTemp !== null ? forecast.currentTemp : forecast.maxTemp7d,
-              rain: forecast.totalRain7d,
-              loc: forecast.locationLabel
-            })
-          : t.dash_weather_unavailable;
-      const dashMarketEl = document.getElementById('dash-market-summary');
-      const marketSummaryText =
-        (dashMarketEl && dashMarketEl.textContent && dashMarketEl.textContent.trim()) ||
-        t.dash_market_unavailable;
-      const text = formatTemplate(t.dash_speech_tpl, {
-        district: appState.district,
-        state: (t.states && t.states[appState.state]) || appState.state,
-        acres: appState.landSize,
-        weather: weatherText,
-        market: marketSummaryText
-      });
-      speakText(text, null);
-    });
-  }
+  syncAllSectionListenVisibility();
 
   // Part 3 Weather Location Correction & Refresh Controls
   const weatherLocForm = document.getElementById('weather-loc-form');
@@ -8042,9 +9024,12 @@ async function initApp() {
   if (weatherResetBtn) {
     weatherResetBtn.addEventListener('click', () => {
       appState.customLocation = null;
+      appState.detectedStateName = '';
       if (weatherVillageInput) weatherVillageInput.value = '';
       const fb = document.getElementById('weather-loc-feedback');
       if (fb) fb.hidden = true;
+      setGpsUiStatus('', 'info');
+      renderLiveGpsSummaryBanner();
       saveFarmerProfile();
       fetchWeatherForecast();
     });
@@ -8053,25 +9038,11 @@ async function initApp() {
   const weatherRefreshBtn = document.getElementById('weather-refresh-btn');
   if (weatherRefreshBtn) {
     weatherRefreshBtn.addEventListener('click', () => {
-      fetchWeatherForecast();
-    });
-  }
-
-  const weatherListenBtn = document.getElementById('weather-listen-btn');
-  if (weatherListenBtn) {
-    weatherListenBtn.addEventListener('click', () => {
-      const t = getLangPack();
-      const forecast = appState.weatherForecast;
-      if (!t || !forecast) return;
-      const adv = evaluateSowingAdvisory(forecast);
-      const text = formatTemplate(t.weather_speech_tpl, {
-        loc: forecast.locationLabel,
-        temp: forecast.currentTemp !== null ? forecast.currentTemp : forecast.maxTemp7d,
-        rain: forecast.totalRain7d,
-        advisory: adv.advisoryText,
-        reason: adv.reasonText
-      });
-      speakText(text, null);
+      if (isLiveGpsLocationActive()) {
+        detectAndApplyLiveLocation();
+      } else {
+        fetchWeatherForecast();
+      }
     });
   }
 
@@ -8529,9 +9500,23 @@ export {
   parseLocationRoute,
   detectSpeechLangFromText,
   cleanTextForSpeech,
+  extractVisibleSectionText,
+  buildSectionSpeechText,
+  speakSection,
   getVoiceForSpeechLang,
   waitForSpeechVoices,
   speakText,
   stopSpeech,
-  getConfiguredApiOrigin
+  getConfiguredApiOrigin,
+  loadMandiDashboard,
+  renderMandiDashboard,
+  extractNominatimAddressClient,
+  detectAndApplyLiveLocation,
+  fetchWeatherForecast,
+  loadLocationHierarchy,
+  resolveActiveLocation,
+  populateLocationDropdowns,
+  renderLiveGpsSummaryBanner,
+  appState,
+  sourceRegistry
 };
