@@ -5178,6 +5178,263 @@ test('Mandi Board strict district & APMC filtering: Hassan selection, Hassan APM
   }
 });
 
+test('data.gov.in offset pagination, state-level exact-district recovery, variant raw field names, and dev diagnostic logging for Hassan Groundnut', async () => {
+  const todayIst = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  const { tmpDir, config } = makeTempStoreConfig({
+    dataGovInApiKey: 'test_dgov_paginate_secret',
+    cedaApiKey: ''
+  });
+
+  const seenRequests = [];
+  const prevDiag = process.env.AGROGUIDE_MANDI_DIAG;
+  process.env.AGROGUIDE_MANDI_DIAG = '1';
+  const infoLogs = [];
+  const origInfo = console.info;
+  console.info = (...args) => {
+    infoLogs.push(args.map(String).join(' '));
+  };
+
+  try {
+    const mockFetch = async (url) => {
+      const parsed = new URL(String(url));
+      const qDist = parsed.searchParams.get('filters[district]') || '';
+      const qState = parsed.searchParams.get('filters[state]') || '';
+      const qOffset = Number(parsed.searchParams.get('offset') || '0');
+      const qLimit = Number(parsed.searchParams.get('limit') || '100');
+      seenRequests.push({ qState, qDist, qOffset, qLimit });
+
+      // Simulate server-side filters[district]=Hassan returning 0 rows due to dirty upstream district text "  HASSAN District  "
+      if (qDist) {
+        return jsonResponse({ total: 0, records: [] });
+      }
+
+      // Page 1 (offset 0): 100 Bengaluru/Belagavi rows (no Hassan on page 1!)
+      // Page 2 (offset 100): 2 Hassan Groundnut rows using variant field names!
+      if (qOffset === 0) {
+        const page1 = Array.from({ length: qLimit }, (_, idx) => ({
+          state: 'Karnataka',
+          district: idx % 2 === 0 ? 'Bengaluru' : 'Belagavi',
+          market: idx % 2 === 0 ? `Bengaluru APMC ${idx}` : `Belagavi APMC ${idx}`,
+          commodity: 'Groundnut',
+          arrival_date: todayIst,
+          min_price: '5100',
+          max_price: '5600',
+          modal_price: '5350'
+        }));
+        return jsonResponse({ total: qLimit + 2, records: page1 });
+      }
+
+      return jsonResponse({
+        total: qLimit + 2,
+        records: [
+          {
+            state_name: 'Karnataka',
+            district_name: '  HASSAN District  ',
+            market_name: 'Hassan APMC',
+            commodity_name: 'Groundnut',
+            date: todayIst,
+            min_price_rs: '5450',
+            max_price_rs: '6250',
+            modal_price_rs: '5850'
+          },
+          {
+            state_name: 'Karnataka',
+            district_name: 'HASSAN',
+            market_name: 'Arsikere APMC',
+            commodity_name: 'Groundnut',
+            date: todayIst,
+            min_price_rs: '5300',
+            max_price_rs: '6050',
+            modal_price_rs: '5700'
+          }
+        ]
+      });
+    };
+
+    const { app } = createApp({ config, fetchImpl: mockFetch });
+    await withServer(app, async (base) => {
+      // 1. Dynamic APMC discovery for Karnataka -> Hassan -> Groundnut MUST find both Hassan markets from page 2
+      const apmcRes = await (
+        await fetch(`${base}/api/markets/apmc?state=Karnataka&district=Hassan&commodity=Groundnut&actual_only=1`)
+      ).json();
+      assert.equal(apmcRes.ok, true);
+      assert.deepEqual([...apmcRes.markets].sort(), ['Arsikere APMC', 'Hassan APMC']);
+      assert.ok(seenRequests.some((r) => r.qDist === 'Hassan'), 'Should attempt district filter first');
+      assert.ok(seenRequests.some((r) => !r.qDist && r.qOffset === 0), 'Should fall back to state recovery page 1');
+      assert.ok(seenRequests.some((r) => !r.qDist && r.qOffset > 0), 'Should paginate to offset > 0 page 2');
+
+      // 2. Price query for Karnataka -> Hassan -> Hassan APMC -> Groundnut MUST return ONLY Hassan APMC (never Bengaluru/Belagavi)
+      const priceRes = await (
+        await fetch(`${base}/api/markets/prices?state=Karnataka&district=Hassan&market=Hassan%20APMC&commodity=Groundnut&refresh=1`)
+      ).json();
+      assert.equal(priceRes.ok, true);
+      assert.equal(priceRes.data_status, 'live');
+      assert.equal(priceRes.records.length, 1);
+      assert.equal(priceRes.records[0].market, 'Hassan APMC');
+      assert.equal(priceRes.records[0].modal_price, 5850);
+      assert.equal(priceRes.provider_diagnostics.agmarknet_pagination.pages_fetched >= 2, true);
+      assert.equal(priceRes.provider_diagnostics.agmarknet_pagination.used_state_recovery, true);
+      assert.equal(priceRes.records.some((r) => /bengaluru|belagavi/i.test(r.market)), false);
+
+      // 3. Diagnostic logs emitted without leaking secret API key
+      const diagLines = infoLogs.filter((l) => l.includes('[MandiDiag]'));
+      assert.ok(diagLines.length >= 1, 'Expected [MandiDiag] diagnostic log');
+      assert.equal(diagLines.some((l) => l.includes('test_dgov_paginate_secret')), false, 'Must never log API key');
+      const parsedDiag = JSON.parse(diagLines[0].replace(/^\[MandiDiag\]\s*/, ''));
+      assert.equal(parsedDiag.pagination.pages_fetched, 2);
+      assert.equal(parsedDiag.pagination.used_state_recovery, true);
+      assert.equal(parsedDiag.target_district_before_filter, 2);
+      assert.equal(parsedDiag.after_filters.after_district, 2);
+    }, tmpDir);
+  } finally {
+    console.info = origInfo;
+    if (prevDiag === undefined) delete process.env.AGROGUIDE_MANDI_DIAG;
+    else process.env.AGROGUIDE_MANDI_DIAG = prevDiag;
+  }
+});
+
+test('Deployed backup-key failover (primary 403, backup 1/2/3 200): fetchDailyPrices retrieves Hassan Groundnut via alias, emits fetch_summary, and discovers Hassan APMCs across commodities without leaking Bengaluru/Belagavi', async () => {
+  const todayIst = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  const { tmpDir, config } = makeTempStoreConfig({
+    dataGovInApiKey: 'primary_403_secret',
+    dataGovInApiKey2: 'backup1_200_secret',
+    dataGovInApiKey3: 'backup2_200_secret',
+    dataGovInApiKey4: 'backup3_200_secret',
+    cedaApiKey: ''
+  });
+
+  const calls = [];
+  let hassanHasGroundnut = true;
+  const mockFetch = async (url) => {
+    const parsed = new URL(String(url));
+    const key = parsed.searchParams.get('api-key');
+    const qDist = parsed.searchParams.get('filters[district]') || '';
+    const qComm = parsed.searchParams.get('filters[commodity]') || '';
+    calls.push({ key, qDist, qComm });
+
+    if (key === 'primary_403_secret') {
+      return jsonResponse({ error: 'Key not authorised' }, 403);
+    }
+    if (qComm === 'Groundnut (With Shell)' && hassanHasGroundnut && qDist === 'Hassan') {
+      return jsonResponse({
+        total: 15554,
+        records: [
+          {
+            state: 'Karnataka',
+            district: 'Hassan',
+            market: 'Hassan',
+            commodity: 'Groundnut (With Shell)',
+            variety: 'Local',
+            arrival_date: todayIst,
+            min_price: '5400',
+            max_price: '6200',
+            modal_price: '5800'
+          },
+          {
+            state: 'Karnataka',
+            district: 'Hassan',
+            market: 'Arsikere',
+            commodity: 'Groundnut (With Shell)',
+            variety: 'Bold',
+            arrival_date: todayIst,
+            min_price: '5300',
+            max_price: '6000',
+            modal_price: '5650'
+          },
+          {
+            state: 'Karnataka',
+            district: 'Bengaluru',
+            market: 'Bengaluru APMC',
+            commodity: 'Groundnut (With Shell)',
+            arrival_date: todayIst,
+            min_price: '5000',
+            max_price: '5500',
+            modal_price: '5250'
+          }
+        ]
+      });
+    }
+    if (!qComm && qDist === 'Hassan') {
+      return jsonResponse({
+        total: 15554,
+        records: [
+          {
+            state: 'Karnataka',
+            district: 'Hassan',
+            market: 'Belur APMC',
+            commodity: 'Ragi (Finger Millet)',
+            arrival_date: todayIst,
+            min_price: '3200',
+            max_price: '3600',
+            modal_price: '3400'
+          },
+          {
+            state: 'Karnataka',
+            district: 'Belagavi',
+            market: 'Belagavi APMC',
+            commodity: 'Maize',
+            arrival_date: todayIst,
+            min_price: '2100',
+            max_price: '2400',
+            modal_price: '2250'
+          }
+        ]
+      });
+    }
+    return jsonResponse({ total: 15554, records: [] });
+  };
+
+  const { app } = createApp({ config, fetchImpl: mockFetch });
+  await withServer(app, async (base) => {
+    // 1. Price endpoint uses backup 1 (only tries primary once!), fetches real Hassan Groundnut records via alias,
+    //    excludes Bengaluru, exposes secret-free fetch_summary
+    const resp = await fetch(
+      `${base}/api/markets/prices?state=Karnataka&district=Hassan&commodity=Groundnut&refresh=1`
+    );
+    const raw = await resp.text();
+    assert.equal(raw.includes('primary_403_secret'), false);
+    assert.equal(raw.includes('backup1_200_secret'), false);
+    assert.equal(resp.status, 200);
+    const data = JSON.parse(raw);
+    assert.equal(data.ok, true);
+    assert.equal(data.data_status, 'live');
+    assert.equal(data.provider_diagnostics.agmarknet_active_slot, 'backup 1');
+    assert.equal(data.count, 2);
+    assert.deepEqual(data.records.map((r) => r.market).sort(), ['Arsikere', 'Hassan']);
+    assert.equal(data.provider_diagnostics.fetch_summary.raw_records_received, 3);
+    assert.equal(data.provider_diagnostics.fetch_summary.target_district_before_filter, 2);
+    assert.equal(data.provider_diagnostics.fetch_summary.after_filters.final_returned, 2);
+    assert.deepEqual(
+      [...data.provider_diagnostics.fetch_summary.available_target_markets].sort(),
+      ['Arsikere', 'Hassan']
+    );
+    const primaryHits = calls.filter((c) => c.key === 'primary_403_secret').length;
+    assert.equal(primaryHits, 1, 'Should skip primary slot after initial 403 and keep using backup 1');
+
+    // 2. On a fresh store when Groundnut has 0 trades in Hassan today, APMC dropdown (actual_only=1)
+    //    still discovers real Hassan APMCs across other commodities strictly inside Hassan (never Belagavi/Bengaluru)
+    hassanHasGroundnut = false;
+    const { tmpDir: tmpDir2, config: config2 } = makeTempStoreConfig({
+      dataGovInApiKey: 'primary_403_secret',
+      dataGovInApiKey2: 'backup1_200_secret',
+      dataGovInApiKey3: 'backup2_200_secret',
+      dataGovInApiKey4: 'backup3_200_secret',
+      cedaApiKey: ''
+    });
+    const { app: app2 } = createApp({ config: config2, fetchImpl: mockFetch });
+    await withServer(app2, async (base2) => {
+      const apmc = await (
+        await fetch(`${base2}/api/markets/apmc?state=Karnataka&district=Hassan&commodity=Groundnut&actual_only=1`)
+      ).json();
+      assert.equal(apmc.ok, true);
+      assert.deepEqual(apmc.markets, ['Belur APMC']);
+      assert.equal(apmc.markets.some((m) => /belagavi|bengaluru/i.test(m)), false);
+    }, tmpDir2);
+  }, tmpDir);
+});
+
+
+
 
 
 
