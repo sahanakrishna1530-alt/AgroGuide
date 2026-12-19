@@ -7334,9 +7334,6 @@ function populateMandiDistrictSelect() {
   } else if (matchedDist) {
     sel.value = matchedDist;
     appState.mandiBoard.district = matchedDist;
-  } else if (activeState === 'Karnataka' && districts.includes('Mandya')) {
-    sel.value = 'Mandya';
-    appState.mandiBoard.district = 'Mandya';
   } else {
     sel.value = '';
     appState.mandiBoard.district = '';
@@ -7360,17 +7357,47 @@ async function hydrateMandiCedaMetadata() {
   } catch (_) {}
 }
 
+let mandiMarketRequestSeq = 0;
+
+function clearMandiMarketDropdownPending(sel, noteEl, t) {
+  if (sel) {
+    sel.innerHTML = '';
+    const allOpt = document.createElement('option');
+    allOpt.value = '';
+    allOpt.textContent = (t && t.mandi_all_markets) || 'All Markets';
+    sel.appendChild(allOpt);
+    sel.value = '';
+  }
+  if (noteEl) {
+    noteEl.textContent = '';
+    noteEl.hidden = true;
+  }
+}
+
 async function refreshMandiMarketOptions(records = []) {
   const sel = document.getElementById('mandi-market-select');
   const noteEl = document.getElementById('mandi-market-note');
+  const stateEl = document.getElementById('mandi-state-select');
+  const distEl = document.getElementById('mandi-district-select');
   const t = getLangPack();
   if (!sel) return;
 
+  const requestSeq = ++mandiMarketRequestSeq;
   const apiBase = getMarketApiBase();
-  const activeState = appState.mandiBoard.state || 'Karnataka';
-  const district = appState.mandiBoard.district || '';
-  const commodity = appState.mandiBoard.commodity || '';
+  const activeState =
+    (stateEl && stateEl.value ? String(stateEl.value).trim() : '') ||
+    appState.mandiBoard.state ||
+    'Karnataka';
+  const district =
+    distEl && distEl.value !== undefined && distEl.value !== null
+      ? String(distEl.value).trim()
+      : String(appState.mandiBoard.district || '').trim();
+  const commodity = String(appState.mandiBoard.commodity || '').trim();
   const marketSet = new Set();
+
+  // Immediately clear any stale options from a previously selected district (e.g. Mandya) before fetching
+  const prev = String(appState.mandiBoard.market || '').trim();
+  clearMandiMarketDropdownPending(sel, noteEl, t);
 
   // Only add markets from verified/actual non-reference records strictly belonging to the active state and district
   const validScopedRecords = (records || []).filter((rec) => {
@@ -7392,7 +7419,12 @@ async function refreshMandiMarketOptions(records = []) {
       const r = await fetch(`${apiBase}/api/markets/apmc?${qp.toString()}`, { cache: 'no-cache' });
       if (r.ok) {
         const j = await r.json().catch(() => null);
-        if (j && Array.isArray(j.markets)) {
+        const respDistrictOk =
+          !district ||
+          !j ||
+          !j.district ||
+          matchesMandiDistrictClient(j.district, district);
+        if (j && respDistrictOk && Array.isArray(j.markets)) {
           j.markets.forEach((m) => {
             if (m && !String(m).includes('AgroGuide Reference')) {
               marketSet.add(String(m).trim());
@@ -7403,7 +7435,23 @@ async function refreshMandiMarketOptions(records = []) {
     } catch (_) {}
   }
 
-  const prev = String(appState.mandiBoard.market || '').trim();
+  // Drop stale responses if the user switched state or district while this request was in flight
+  const latestState =
+    (stateEl && stateEl.value ? String(stateEl.value).trim() : '') ||
+    appState.mandiBoard.state ||
+    'Karnataka';
+  const latestDistrict =
+    distEl && distEl.value !== undefined && distEl.value !== null
+      ? String(distEl.value).trim()
+      : String(appState.mandiBoard.district || '').trim();
+  if (
+    requestSeq !== mandiMarketRequestSeq ||
+    !matchesMandiStateClient(latestState, activeState) ||
+    normalizeMandiDistrictName(latestDistrict) !== normalizeMandiDistrictName(district)
+  ) {
+    return;
+  }
+
   const sortedMarkets = Array.from(marketSet).sort((a, b) => a.localeCompare(b));
   sel.innerHTML = '';
 
@@ -7435,7 +7483,7 @@ async function refreshMandiMarketOptions(records = []) {
 
   if (noteEl) {
     if (sortedMarkets.length === 0 && !appState.mandiBoard.loading) {
-      const locLabel = [district, activeState].filter(Boolean).join(', ') || 'Karnataka';
+      const locLabel = [latestDistrict, latestState].filter(Boolean).join(', ') || 'Karnataka';
       noteEl.textContent = formatTemplate(
         (t && t.mandi_market_unavailable) || 'No APMC market data is available for {loc} right now.',
         { loc: locLabel }
@@ -9665,24 +9713,33 @@ async function initApp() {
   }
   if (mandiStateSel) {
     mandiStateSel.addEventListener('change', () => {
+      mandiMarketRequestSeq += 1;
       appState.mandiBoard.state = mandiStateSel.value || 'Karnataka';
       appState.mandiBoard.district = '';
       appState.mandiBoard.market = '';
       appState.mandiBoard.records = [];
       appState.mandiBoard.lastQueryKey = '';
       populateMandiDistrictSelect();
-      refreshMandiMarketOptions([]);
+      clearMandiMarketDropdownPending(
+        mandiMarketSel,
+        document.getElementById('mandi-market-note'),
+        getLangPack()
+      );
       loadMandiDashboard({ compareNearby: false });
     });
   }
   if (mandiDistrictSel) {
     mandiDistrictSel.addEventListener('change', () => {
+      mandiMarketRequestSeq += 1;
       appState.mandiBoard.district = mandiDistrictSel.value || '';
-      if (mandiMarketSel) mandiMarketSel.value = '';
       appState.mandiBoard.market = '';
       appState.mandiBoard.records = [];
       appState.mandiBoard.lastQueryKey = '';
-      refreshMandiMarketOptions([]);
+      clearMandiMarketDropdownPending(
+        mandiMarketSel,
+        document.getElementById('mandi-market-note'),
+        getLangPack()
+      );
       loadMandiDashboard({ compareNearby: false });
     });
   }

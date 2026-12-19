@@ -3100,10 +3100,7 @@ export function createApp({
     };
 
     const emitMandiDevDiag = (payload) => {
-      const shouldLog =
-        process.env.AGROGUIDE_MANDI_DIAG === '1' ||
-        (process.env.NODE_ENV !== 'production' && !process.env.NODE_TEST_CONTEXT);
-      if (!shouldLog) return;
+      if (process.env.AGROGUIDE_MANDI_DIAG !== '1') return;
       try {
         console.info('[MandiDiag]', JSON.stringify(payload));
       } catch {}
@@ -5681,9 +5678,14 @@ export function createApp({
       } catch {}
     }
 
-    // 2. Stored verified APMC records strictly matching (state, district, commodity)
+    // 2. Stored verified APMC records strictly matching (state, district), preferring selected commodity first
     for (const r of storedStore.query({ state: effectiveState, district, commodity, limit: 200 })) {
       if (r && r.market) actualMarkets.add(String(r.market).trim());
+    }
+    if (actualMarkets.size === 0 && commodity && district) {
+      for (const r of storedStore.query({ state: effectiveState, district, commodity: '', limit: 200 })) {
+        if (r && r.market) actualMarkets.add(String(r.market).trim());
+      }
     }
     if (actualMarkets.size > 0 && !activeSource) {
       activeSource = 'Verified Stored Official AGMARKNET Records';
@@ -5715,6 +5717,9 @@ export function createApp({
             activeStatus = distRes.data_status || 'live';
             break;
           }
+        } else if (!distRes || !distRes.ok || distRes.data_status === 'unavailable') {
+          // Stop immediately on upstream auth/outage failures instead of repeating the same failing call
+          break;
         }
       }
     }
