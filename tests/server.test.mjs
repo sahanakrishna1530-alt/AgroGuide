@@ -2755,8 +2755,8 @@ test('CEDA takes priority over older stored records when data.gov.in returns 403
     'utf-8'
   );
 
-  const todayIst = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
-  const yesterdayIst = new Date(Date.now() + 5.5 * 3600 * 1000 - 24 * 3600 * 1000).toISOString().slice(0, 10);
+  const todayIst = new Date().toISOString().slice(0, 10);
+  const yesterdayIst = new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 10);
   let authReject = false;
   const seenCedaPayloads = [];
   const mockFetch = async (url, init = {}) => {
@@ -3726,7 +3726,7 @@ test('Voice assistance: section HTML wiring, distinct per-section extraction, dy
 });
 
 test('data.gov.in 4-key sequential failover (DATA_GOV_API_KEY -> _2 -> _3 -> _4), Retry-After 429 cooldown, 401/403/5xx/404/400 handling, CEDA fallback, and zero key exposure', async () => {
-  const todayIst = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  const todayIst = new Date().toISOString().slice(0, 10);
   const [yy, mm, dd] = todayIst.split('-');
   const todayDdMmYyyy = `${dd}/${mm}/${yy}`;
 
@@ -6002,6 +6002,104 @@ test('Commodity-independent APMC discovery: Hassan + Cotton retains all Hassan m
     globalThis.fetch = prevFetch;
     if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
   }
+});
+
+test('Production Ragi/Hassan backup-1 discrepancy: state-recovery 21 records accurately populate fetch_summary without leaking Mandya/Bengaluru/Tumakuru, and extract genuine Hassan rows when present', async () => {
+  const todayIst = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  const { tmpDir, config } = makeTempStoreConfig({
+    dataGovInApiKey: 'render_primary_403',
+    dataGovInApiKey2: 'render_backup1_200',
+    cedaApiKey: ''
+  });
+
+  let includeHassan = false;
+  let primaryAttempts = 0;
+
+  const mockFetch = async (url) => {
+    const parsed = new URL(String(url));
+    const apiKey = parsed.searchParams.get('api-key');
+    const qDist = parsed.searchParams.get('filters[district]') || '';
+    const qComm = parsed.searchParams.get('filters[commodity]') || '';
+
+    if (apiKey === 'render_primary_403') {
+      primaryAttempts += 1;
+      return jsonResponse({ error: 'Key not authorised' }, 403);
+    }
+
+    // District-filtered request returns 0 rows (triggers state-level recovery)
+    if (qDist) {
+      return jsonResponse({ total: 0, records: [] });
+    }
+
+    // Last alias "Ragi(Finger Millet)" returns 21 genuine Karnataka records
+    if (qComm === 'Ragi(Finger Millet)') {
+      const districts = ['Mandya', 'Bengaluru', 'Tumakuru'];
+      const records = Array.from({ length: 21 }, (_, idx) => {
+        const isHassanRow = includeHassan && idx < 2;
+        const dist = isHassanRow ? 'Hassan' : districts[idx % districts.length];
+        return {
+          state: 'Karnataka',
+          district: dist,
+          market: isHassanRow ? (idx === 0 ? 'Hassan' : 'Arsikere') : `${dist} APMC`,
+          commodity: 'Ragi(Finger Millet)',
+          variety: 'Local',
+          grade: 'FAQ',
+          arrival_date: todayIst,
+          min_price: '3100',
+          max_price: '3600',
+          modal_price: isHassanRow ? '3400' : '3250'
+        };
+      });
+      return jsonResponse({ total: 21, count: 21, records });
+    }
+
+    return jsonResponse({ total: 0, records: [] });
+  };
+
+  const { app } = createApp({ config, fetchImpl: mockFetch });
+  await withServer(app, async (base) => {
+    // Case A: 21 Karnataka Ragi records exist, 0 belong to Hassan
+    const emptyText = await (
+      await fetch(`${base}/api/markets/prices?commodity=Ragi&state=Karnataka&district=Hassan&refresh=1`)
+    ).text();
+    assert.equal(emptyText.includes('render_primary_403'), false);
+    assert.equal(emptyText.includes('render_backup1_200'), false);
+    const emptyRes = JSON.parse(emptyText);
+    assert.equal(emptyRes.ok, true);
+    assert.equal(emptyRes.data_status, 'empty');
+    assert.equal(emptyRes.is_live, false);
+    assert.equal(emptyRes.count, 0);
+    assert.deepEqual(emptyRes.records, []);
+    assert.equal(emptyRes.provider_diagnostics.agmarknet_active_slot, 'backup 1');
+    assert.equal(emptyRes.provider_diagnostics.agmarknet_detail.record_count, 21);
+    assert.equal(emptyRes.provider_diagnostics.agmarknet_detail.total, 21);
+    assert.equal(emptyRes.provider_diagnostics.agmarknet_pagination.pages_fetched, 1);
+    assert.equal(emptyRes.provider_diagnostics.fetch_summary.raw_records_received, 21);
+    assert.equal(emptyRes.provider_diagnostics.fetch_summary.used_state_recovery_for_summary, true);
+    assert.equal(emptyRes.provider_diagnostics.fetch_summary.karnataka_records, 21);
+    assert.equal(emptyRes.provider_diagnostics.fetch_summary.target_district_before_filter, 0);
+    assert.equal(emptyRes.provider_diagnostics.fetch_summary.after_filters.final_returned, 0);
+    assert.deepEqual(
+      [...emptyRes.provider_diagnostics.fetch_summary.distinct_districts].sort(),
+      ['Bengaluru', 'Mandya', 'Tumakuru']
+    );
+    assert.ok(emptyRes.provider_diagnostics.fetch_summary.raw_field_names.includes('district'));
+    assert.equal(primaryAttempts, 1, 'Primary 403 slot should only be attempted once per request');
+
+    // Case B: When Hassan rows ARE present among the 21 records, extract ONLY Hassan Ragi records as live
+    includeHassan = true;
+    const liveRes = await (
+      await fetch(`${base}/api/markets/prices?commodity=Ragi&state=Karnataka&district=Hassan&refresh=1`)
+    ).json();
+    assert.equal(liveRes.ok, true);
+    assert.equal(liveRes.data_status, 'live');
+    assert.equal(liveRes.is_live, true);
+    assert.equal(liveRes.count, 2);
+    assert.deepEqual(liveRes.records.map((r) => r.market).sort(), ['Arsikere', 'Hassan']);
+    assert.equal(liveRes.records.every((r) => r.district === 'Hassan'), true);
+    assert.equal(liveRes.provider_diagnostics.fetch_summary.used_state_recovery_for_summary, false);
+    assert.equal(liveRes.provider_diagnostics.fetch_summary.after_filters.final_returned, 2);
+  }, tmpDir);
 });
 
 

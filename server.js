@@ -3195,6 +3195,7 @@ export function createApp({
       const maxPages = 10;
 
       let chosenRecords = null;
+      let lastStateRecoveryRecords = [];
       let activeSlot = configuredSlots[0].slot;
       const failedSlotsThisRequest = new Set();
 
@@ -3317,6 +3318,7 @@ export function createApp({
           });
           if (stateRecoveryRes.stop) break outerLoop;
           if (Array.isArray(stateRecoveryRes.records) && stateRecoveryRes.records.length > 0) {
+            lastStateRecoveryRecords = stateRecoveryRes.records;
             const matchedInState = stateRecoveryRes.records.filter((item) => {
               if (!item || typeof item !== 'object') return false;
               const rawDist = String(
@@ -3339,7 +3341,12 @@ export function createApp({
         let skippedDate = 0;
         let skippedZeroPrice = 0;
 
-        // Raw diagnostic counts before filtering
+        // Raw diagnostic counts before filtering (use state-recovery rows when strict district filter matched 0 rows,
+        // strictly for diagnostics — never returned as prices for another district).
+        const diagSourceRecords =
+          chosenRecords.length > 0 ? chosenRecords : lastStateRecoveryRecords;
+        const usedStateRecoveryForSummary =
+          chosenRecords.length === 0 && lastStateRecoveryRecords.length > 0;
         let rawKarnatakaCount = 0;
         let rawTargetDistrictCount = 0;
         const rawDistrictSet = new Set();
@@ -3347,9 +3354,9 @@ export function createApp({
         const rawTargetCommoditySet = new Set();
         const targetDistKey = normalizeDistrictKey(district);
         const rawFieldNames =
-          chosenRecords[0] && typeof chosenRecords[0] === 'object' ? Object.keys(chosenRecords[0]) : [];
+          diagSourceRecords[0] && typeof diagSourceRecords[0] === 'object' ? Object.keys(diagSourceRecords[0]) : [];
 
-        for (const item of chosenRecords) {
+        for (const item of diagSourceRecords) {
           if (!item || typeof item !== 'object') continue;
           const rawState = String(readRawField(item, ['state', 'State', 'state_name', 'State_Name'])).trim();
           const rawDist = String(
@@ -3369,6 +3376,17 @@ export function createApp({
             if (rawMkt) rawTargetMarketSet.add(rawMkt);
             if (rawComm) rawTargetCommoditySet.add(rawComm);
           }
+        }
+
+        for (const item of chosenRecords) {
+          if (!item || typeof item !== 'object') continue;
+          const rawState = String(readRawField(item, ['state', 'State', 'state_name', 'State_Name'])).trim();
+          const rawDist = String(
+            readRawField(item, ['district', 'District', 'district_name', 'District_Name', 'state_district'])
+          ).trim();
+          const rawMkt = String(
+            readRawField(item, ['market', 'Market', 'market_name', 'Market_Name', 'apmc', 'APMC'])
+          ).trim();
 
           const rawUnit = String(readRawField(item, ['unit', 'Unit', 'price_unit'], 'Rs/Quintal')).trim();
           const unitLow = rawUnit.toLowerCase();
@@ -3427,7 +3445,8 @@ export function createApp({
         const sorted = sortMarketRecords(strictlyFiltered).slice(0, limit);
 
         diagnostics.fetch_summary = {
-          raw_records_received: chosenRecords.length,
+          raw_records_received: diagSourceRecords.length,
+          used_state_recovery_for_summary: usedStateRecoveryForSummary,
           karnataka_records: rawKarnatakaCount,
           target_district_before_filter: rawTargetDistrictCount,
           skipped: { non_quintal: skippedNonQuintal, date: skippedDate, zero_price: skippedZeroPrice },
