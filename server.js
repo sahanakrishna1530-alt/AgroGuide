@@ -5648,9 +5648,50 @@ export function createApp({
     const actualMarkets = new Set();
     let activeSource = '';
     let activeStatus = 'unavailable';
+    let discoverySucceeded = false;
+    let discoveryFailed = false;
 
-    // 1. Live/cached CEDA markets for the exact (state, district, commodity)
-    if (config.cedaApiKey && district && commodity && effectiveState) {
+    const locLabel = [district, effectiveState].filter(Boolean).join(', ') || 'the selected query';
+
+    // 1. Primary (actual_only): discover actual markets from existing data.gov.in API across ALL commodities for this state/district
+    if (actualOnly && (district || effectiveState) && getConfiguredDataGovKeySlots().length > 0) {
+      const distRes = await fetchDailyPrices({
+        state: effectiveState || 'Karnataka',
+        district: district || '',
+        commodity: '',
+        limit: 100,
+        forceRefresh: false
+      });
+      if (distRes && distRes.ok && Array.isArray(distRes.records)) {
+        discoverySucceeded = true;
+        const filtered = filterMarketRecordsByQuery(distRes.records, {
+          state: effectiveState,
+          district
+        });
+        for (const r of filtered) {
+          if (r && r.market) actualMarkets.add(String(r.market).trim());
+        }
+        if (actualMarkets.size > 0) {
+          activeSource = distRes.source || AGMARKNET_SOURCE;
+          activeStatus = distRes.data_status || 'live';
+        }
+      } else {
+        discoveryFailed = true;
+      }
+    }
+
+    // 2. Stored verified APMC records strictly matching (state, district) across ALL commodities
+    for (const r of storedStore.query({ state: effectiveState, district, commodity: '', limit: 200 })) {
+      if (r && r.market) actualMarkets.add(String(r.market).trim());
+    }
+    if (actualMarkets.size > 0 && !activeSource) {
+      activeSource = 'Verified Stored Official AGMARKNET Records';
+      activeStatus = 'stored';
+    }
+
+    // 3. Optional CEDA fallback (CEDA /agmarknet/markets requires a commodity_id):
+    //    never short-circuits or restricts all-commodity discovery above.
+    if (actualMarkets.size === 0 && config.cedaApiKey && district && commodity && effectiveState) {
       try {
         const commResp = await fetchCedaCommodities();
         const geoResp = await fetchCedaGeographies();
@@ -5663,7 +5704,8 @@ export function createApp({
               stateId: geo.stateId,
               districtId: Number(geo.districtObj.district_id)
             });
-            if (cedaMkts.ok && Array.isArray(cedaMkts.markets) && cedaMkts.markets.length > 0) {
+            if (cedaMkts.ok && Array.isArray(cedaMkts.markets)) {
+              discoverySucceeded = true;
               for (const m of cedaMkts.markets) {
                 const name = sanitizeSafeField(m && (m.market_name || m.market || m.name));
                 if (name) actualMarkets.add(name);
@@ -5672,72 +5714,93 @@ export function createApp({
                 activeSource = CEDA_SOURCE;
                 activeStatus = 'live';
               }
+            } else {
+              discoveryFailed = true;
             }
           }
+        } else {
+          discoveryFailed = true;
         }
-      } catch {}
-    }
-
-    // 2. Stored verified APMC records strictly matching (state, district), preferring selected commodity first
-    for (const r of storedStore.query({ state: effectiveState, district, commodity, limit: 200 })) {
-      if (r && r.market) actualMarkets.add(String(r.market).trim());
-    }
-    if (actualMarkets.size === 0 && commodity && district) {
-      for (const r of storedStore.query({ state: effectiveState, district, commodity: '', limit: 200 })) {
-        if (r && r.market) actualMarkets.add(String(r.market).trim());
-      }
-    }
-    if (actualMarkets.size > 0 && !activeSource) {
-      activeSource = 'Verified Stored Official AGMARKNET Records';
-      activeStatus = 'stored';
-    }
-
-    // 3. When actual_only=1 and still empty with data.gov.in configured, discover active markets strictly in this state/district
-    if (actualOnly && actualMarkets.size === 0 && (district || effectiveState) && getConfiguredDataGovKeySlots().length > 0) {
-      const discoveryCommodities = commodity ? [commodity, ''] : [''];
-      for (const discComm of discoveryCommodities) {
-        const distRes = await fetchDailyPrices({
-          state: effectiveState || 'Karnataka',
-          district: district || '',
-          commodity: discComm,
-          limit: 100,
-          forceRefresh: false
-        });
-        if (distRes && distRes.ok && Array.isArray(distRes.records) && distRes.records.length > 0) {
-          const filtered = filterMarketRecordsByQuery(distRes.records, {
-            state: effectiveState,
-            district,
-            commodity: discComm
-          });
-          for (const r of filtered) {
-            if (r && r.market) actualMarkets.add(String(r.market).trim());
-          }
-          if (actualMarkets.size > 0) {
-            activeSource = distRes.source || AGMARKNET_SOURCE;
-            activeStatus = distRes.data_status || 'live';
-            break;
-          }
-        } else if (!distRes || !distRes.ok || distRes.data_status === 'unavailable') {
-          // Stop immediately on upstream auth/outage failures instead of repeating the same failing call
-          break;
-        }
+      } catch {
+        discoveryFailed = true;
       }
     }
 
     if (actualOnly) {
-      const sortedMarkets = Array.from(actualMarkets).sort((a, b) => a.localeCompare(b));
-      return res.json({
-        ok: true,
-        data_status: sortedMarkets.length > 0 ? activeStatus : 'unavailable',
+      let sortedMarkets = Array.from(actualMarkets).sort((a, b) => a.localeCompare(b));
+      let usedReferenceDirectory = false;
+
+      // 4. Verified built-in APMC directory strictly scoped to the selected state & district (never another district)
+      //    only when live API and stored records returned no markets for this district.
+      if (sortedMarkets.length === 0 && district) {
+        const refStateEntries = effectiveState
+          ? Object.entries(APMC_REFERENCE_BY_STATE).filter(
+              ([s]) => s.toLowerCase() === effectiveState.toLowerCase()
+            )
+          : Object.entries(APMC_REFERENCE_BY_STATE);
+        const districtAliases = getDistrictAliasKeySet(district);
+        const refMarkets = new Set();
+        for (const [, distMap] of refStateEntries) {
+          const entry = Object.entries(distMap).find(([d]) =>
+            districtAliases.has(normalizeDistrictKey(d))
+          );
+          if (entry) {
+            for (const m of entry[1]) {
+              if (m) refMarkets.add(String(m).trim());
+            }
+          }
+        }
+        if (refMarkets.size > 0) {
+          sortedMarkets = Array.from(refMarkets).sort((a, b) => a.localeCompare(b));
+          usedReferenceDirectory = true;
+          activeStatus = 'reference';
+          activeSource =
+            refStateEntries.length === 1
+              ? `${refStateEntries[0][0]} APMC Market Directory`
+              : 'AgroGuide APMC Market Directory';
+        }
+      }
+
+      if (sortedMarkets.length > 0) {
+        return res.json({
+          ok: true,
+          data_status: activeStatus,
+          discovery_failed: false,
+          live_api_unavailable: usedReferenceDirectory && discoveryFailed,
+          source: activeSource || 'AgroGuide APMC Market Discovery',
+          retrieved_at: utcNowIso(),
+          state: effectiveState || 'All States',
+          district: district || (effectiveState ? `All ${effectiveState}` : 'All Districts'),
+          markets: sortedMarkets,
+          message:
+            usedReferenceDirectory && discoveryFailed
+              ? `Showing ${activeSource} for ${locLabel} (live market feed temporarily unavailable).`
+              : ''
+        });
+      }
+      if (discoverySucceeded && !discoveryFailed) {
+        return res.json({
+          ok: true,
+          data_status: 'empty',
+          discovery_failed: false,
+          source: activeSource || 'AgroGuide APMC Market Discovery',
+          retrieved_at: utcNowIso(),
+          state: effectiveState || 'All States',
+          district: district || (effectiveState ? `All ${effectiveState}` : 'All Districts'),
+          markets: [],
+          message: `No verified APMC market data is available for ${locLabel} right now.`
+        });
+      }
+      return res.status(503).json({
+        ok: false,
+        data_status: 'unavailable',
+        discovery_failed: true,
         source: activeSource || 'AgroGuide APMC Market Discovery',
         retrieved_at: utcNowIso(),
         state: effectiveState || 'All States',
         district: district || (effectiveState ? `All ${effectiveState}` : 'All Districts'),
-        markets: sortedMarkets,
-        message:
-          sortedMarkets.length > 0
-            ? ''
-            : `No verified APMC market data is available for ${[district, effectiveState].filter(Boolean).join(', ') || 'the selected query'} right now.`
+        markets: [],
+        message: `Unable to load APMC markets for ${locLabel} right now due to a market service error. Please try again.`
       });
     }
 

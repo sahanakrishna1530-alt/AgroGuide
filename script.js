@@ -7392,8 +7392,10 @@ async function refreshMandiMarketOptions(records = []) {
     distEl && distEl.value !== undefined && distEl.value !== null
       ? String(distEl.value).trim()
       : String(appState.mandiBoard.district || '').trim();
-  const commodity = String(appState.mandiBoard.commodity || '').trim();
   const marketSet = new Set();
+  let discoveryFailed = false;
+  let discoveryErrorMsg = '';
+  let directoryFallbackNote = '';
 
   // Immediately clear any stale options from a previously selected district (e.g. Mandya) before fetching
   const prev = String(appState.mandiBoard.market || '').trim();
@@ -7415,24 +7417,30 @@ async function refreshMandiMarketOptions(records = []) {
     try {
       const qp = new URLSearchParams({ state: activeState, actual_only: '1' });
       if (district) qp.set('district', district);
-      if (commodity) qp.set('commodity', commodity);
       const r = await fetch(`${apiBase}/api/markets/apmc?${qp.toString()}`, { cache: 'no-cache' });
-      if (r.ok) {
-        const j = await r.json().catch(() => null);
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j || j.ok === false || j.discovery_failed === true) {
+        discoveryFailed = true;
+        discoveryErrorMsg = (j && typeof j.message === 'string' && j.message.trim()) || '';
+      } else {
         const respDistrictOk =
           !district ||
-          !j ||
           !j.district ||
           matchesMandiDistrictClient(j.district, district);
-        if (j && respDistrictOk && Array.isArray(j.markets)) {
+        if (respDistrictOk && Array.isArray(j.markets)) {
           j.markets.forEach((m) => {
             if (m && !String(m).includes('AgroGuide Reference')) {
               marketSet.add(String(m).trim());
             }
           });
+          if (j.data_status === 'reference' && j.live_api_unavailable && typeof j.message === 'string' && j.message.trim()) {
+            directoryFallbackNote = j.message.trim();
+          }
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      discoveryFailed = true;
+    }
   }
 
   // Drop stale responses if the user switched state or district while this request was in flight
@@ -7458,7 +7466,7 @@ async function refreshMandiMarketOptions(records = []) {
   const allOpt = document.createElement('option');
   allOpt.value = '';
   allOpt.textContent =
-    sortedMarkets.length === 0 && !appState.mandiBoard.loading
+    sortedMarkets.length === 0 && !appState.mandiBoard.loading && !discoveryFailed
       ? (t && t.mandi_all_markets_empty) || 'All Markets (No APMC data)'
       : (t && t.mandi_all_markets) || 'All Markets';
   sel.appendChild(allOpt);
@@ -7484,10 +7492,20 @@ async function refreshMandiMarketOptions(records = []) {
   if (noteEl) {
     if (sortedMarkets.length === 0 && !appState.mandiBoard.loading) {
       const locLabel = [latestDistrict, latestState].filter(Boolean).join(', ') || 'Karnataka';
-      noteEl.textContent = formatTemplate(
-        (t && t.mandi_market_unavailable) || 'No APMC market data is available for {loc} right now.',
-        { loc: locLabel }
-      );
+      if (discoveryFailed) {
+        noteEl.textContent =
+          discoveryErrorMsg && discoveryErrorMsg.includes(locLabel)
+            ? discoveryErrorMsg
+            : `Unable to load APMC markets for ${locLabel} right now due to a market service or network error. Please try again.`;
+      } else {
+        noteEl.textContent = formatTemplate(
+          (t && t.mandi_market_unavailable) || 'No APMC market data is available for {loc} right now.',
+          { loc: locLabel }
+        );
+      }
+      noteEl.hidden = false;
+    } else if (directoryFallbackNote) {
+      noteEl.textContent = directoryFallbackNote;
       noteEl.hidden = false;
     } else {
       noteEl.textContent = '';
@@ -7724,10 +7742,17 @@ function renderMandiDashboard() {
       banner.hidden = false;
     } else if (displayRecords.length === 0 && mb.dailyStatus !== 'unavailable') {
       const locLabel = [mb.market, mb.district, mb.state].filter(Boolean).join(', ') || (t.states && t.states.karnataka) || 'Karnataka';
-      banner.textContent = formatTemplate(t.mandi_no_records_banner, {
-        crop: mb.commodity || '—',
-        loc: locLabel
-      });
+      const marketSelEl = document.getElementById('mandi-market-select');
+      const hasMarketOptions = Boolean(
+        marketSelEl && Array.isArray(marketSelEl.options) && marketSelEl.options.some((o) => Boolean(o && o.value))
+      );
+      banner.textContent =
+        hasMarketOptions && appState.lang === 'en'
+          ? `No mandi trade records were found for ${mb.commodity || '—'} in ${locLabel}. The available APMC markets are still shown above. Try another crop or district.`
+          : formatTemplate(t.mandi_no_records_banner, {
+              crop: mb.commodity || '—',
+              loc: locLabel
+            });
       banner.hidden = false;
     } else if (mb.dailyStatus === 'unavailable') {
       const staticReason = mb.staticUnavailable && t.static_host_market_notice;
