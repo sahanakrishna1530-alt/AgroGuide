@@ -317,8 +317,9 @@ const COMMODITY_ALIASES = {
 };
 
 const DISTRICT_ALIASES = {
-  'bengaluru rural': ['Bengaluru Rural', 'Bangalore Rural', 'Bengaluru'],
-  bengaluru: ['Bengaluru', 'Bangalore', 'Bengaluru Urban'],
+  'bengaluru rural': ['Bengaluru Rural', 'Bangalore Rural'],
+  'bengaluru urban': ['Bengaluru Urban', 'Bangalore Urban', 'Bengaluru', 'Bangalore'],
+  bengaluru: ['Bengaluru', 'Bangalore', 'Bengaluru Urban', 'Bangalore Urban'],
   mysuru: ['Mysuru', 'Mysore'],
   belagavi: ['Belagavi', 'Belgaum'],
   kalaburagi: ['Kalaburagi', 'Gulbarga'],
@@ -327,7 +328,11 @@ const DISTRICT_ALIASES = {
   tumakuru: ['Tumakuru', 'Tumkur'],
   chikkamagaluru: ['Chikkamagaluru', 'Chikmagalur', 'Chikkamagalur'],
   'dakshina kannada': ['Dakshina Kannada', 'Dakshin Kannad'],
-  vijayapura: ['Vijayapura', 'Bijapur']
+  'uttara kannada': ['Uttara Kannada', 'Uttar Kannad', 'Karwar'],
+  vijayapura: ['Vijayapura', 'Bijapur'],
+  bagalkote: ['Bagalkote', 'Bagalkot'],
+  yadgir: ['Yadgir', 'Yadagiri'],
+  chamarajanagar: ['Chamarajanagar', 'Chamrajnagar', 'Chamarajanagara']
 };
 
 const OFFICIAL_UPLOAD_SOURCES = new Map([
@@ -633,16 +638,126 @@ function sortMarketRecords(records) {
   });
 }
 
+export function normalizeMarketText(val) {
+  return String(val || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+export function normalizeDistrictKey(val) {
+  return normalizeMarketText(val)
+    .replace(/\b(?:district|dist\.?)\s*$/i, '')
+    .trim();
+}
+
+export function normalizeMarketKey(val) {
+  return normalizeMarketText(val)
+    .replace(/\s*\(\s*/g, ' (')
+    .replace(/\s*\)\s*/g, ')')
+    .trim();
+}
+
+export function stripMarketApmcSuffix(val) {
+  return normalizeMarketKey(val)
+    .replace(/\b(?:apmc|agricultural\s+produce\s+market\s+committee|regulated\s+market|sub[\s-]*market|market|mandi)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function coreMarketComparisonKey(val) {
+  return stripMarketApmcSuffix(val)
+    .replace(/[().,]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function getDistrictAliasKeySet(district) {
+  const key = normalizeDistrictKey(district);
+  if (!key) return new Set();
+  const out = new Set([key]);
+  const direct = DISTRICT_ALIASES[key] || [];
+  for (const alias of direct) {
+    out.add(normalizeDistrictKey(alias));
+  }
+  for (const [canon, aliases] of Object.entries(DISTRICT_ALIASES)) {
+    const allKeys = [canon, ...aliases.map((a) => normalizeDistrictKey(a))];
+    if (allKeys.includes(key)) {
+      for (const ak of allKeys) out.add(ak);
+    }
+  }
+  return out;
+}
+
+export function matchesStateFilter(recState, queryState) {
+  const q = normalizeMarketText(queryState);
+  if (!q || /^all(?:\s+india|\s+states)?$/i.test(q)) return true;
+  const r = normalizeMarketText(recState);
+  if (!r) return false;
+  return r === q;
+}
+
+export function matchesDistrictFilter(recDistrict, queryDistrict) {
+  const q = normalizeDistrictKey(queryDistrict);
+  if (!q) return true;
+  const r = normalizeDistrictKey(recDistrict);
+  if (!r) return false;
+  return getDistrictAliasKeySet(q).has(r);
+}
+
+export function matchesMarketFilter(recMarket, queryMarket) {
+  const qNorm = normalizeMarketKey(queryMarket);
+  if (!qNorm) return true;
+  const rNorm = normalizeMarketKey(recMarket);
+  if (!rNorm) return false;
+  if (rNorm === qNorm) return true;
+  const qCore = coreMarketComparisonKey(queryMarket);
+  const rCore = coreMarketComparisonKey(recMarket);
+  return Boolean(qCore && rCore && qCore === rCore);
+}
+
 function commoditySearchCandidates(commodity) {
   if (!commodity) return [];
-  const low = commodity.trim().toLowerCase();
-  return Array.from(new Set([low, ...(COMMODITY_ALIASES[low] || []).map((x) => x.toLowerCase())]));
+  const low = normalizeMarketText(commodity);
+  return Array.from(new Set([low, ...(COMMODITY_ALIASES[low] || []).map((x) => normalizeMarketText(x))]));
+}
+
+export function matchesCommodityFilter(recCommodity, queryCommodity) {
+  if (!queryCommodity) return true;
+  const rc = normalizeMarketText(recCommodity);
+  if (!rc) return false;
+  const candidates = commoditySearchCandidates(queryCommodity);
+  return candidates.some((cc) => {
+    if (rc === cc) return true;
+    const escaped = cc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, 'i').test(rc) || rc.includes(cc);
+  });
+}
+
+export function filterMarketRecordsByQuery(records, { state, district, market, commodity, dateFrom, dateTo } = {}) {
+  if (!Array.isArray(records)) return [];
+  return records.filter((rec) => {
+    if (!rec || typeof rec !== 'object') return false;
+    if (!matchesStateFilter(rec.state, state)) return false;
+    if (!matchesDistrictFilter(rec.district, district)) return false;
+    if (!matchesMarketFilter(rec.market, market)) return false;
+    if (!matchesCommodityFilter(rec.commodity, commodity)) return false;
+    if (!matchesDateRange(rec.reporting_date, dateFrom, dateTo)) return false;
+    return true;
+  });
 }
 
 function districtSearchCandidates(district) {
   if (!district) return [];
-  const low = district.trim().toLowerCase();
-  return Array.from(new Set([low, ...(DISTRICT_ALIASES[low] || []).map((x) => x.toLowerCase())]));
+  const key = normalizeDistrictKey(district);
+  const set = new Set([String(district).trim()]);
+  for (const [canon, aliases] of Object.entries(DISTRICT_ALIASES)) {
+    const allNames = [canon, ...aliases];
+    if (allNames.some((n) => normalizeDistrictKey(n) === key)) {
+      for (const n of allNames) set.add(n);
+    }
+  }
+  return Array.from(set).filter(Boolean);
 }
 
 /* ============================================================================
@@ -1086,25 +1201,14 @@ export class StoredMandiStore {
     const data = this.read();
     if (!data.records.length) return [];
 
-    const commCands = commoditySearchCandidates(commodity);
-    const distCands = districtSearchCandidates(district);
-    const stateLow = stateFilter ? stateFilter.trim().toLowerCase() : '';
-    const mktLow = market ? market.trim().toLowerCase() : '';
-
     const matched = [];
     for (const rawRec of data.records) {
       const rec = sanitizeStoredMarketRecordPrices(rawRec);
       if (!rec || !rec.modal_price || rec.modal_price <= 0) continue;
-      if (stateLow && !String(rec.state || '').toLowerCase().includes(stateLow)) continue;
-      if (distCands.length > 0) {
-        const rd = String(rec.district || '').toLowerCase();
-        if (!distCands.some((dc) => rd === dc || rd.includes(dc))) continue;
-      }
-      if (mktLow && !String(rec.market || '').toLowerCase().includes(mktLow)) continue;
-      if (commCands.length > 0) {
-        const rc = String(rec.commodity || '').toLowerCase();
-        if (!commCands.some((cc) => rc === cc || rc.includes(cc) || cc.includes(rc))) continue;
-      }
+      if (!matchesStateFilter(rec.state, stateFilter)) continue;
+      if (!matchesDistrictFilter(rec.district, district)) continue;
+      if (!matchesMarketFilter(rec.market, market)) continue;
+      if (!matchesCommodityFilter(rec.commodity, commodity)) continue;
       if (!matchesDateRange(rec.reporting_date, dateFrom, dateTo)) continue;
 
       const daysOld = ageDaysFromToday(rec.reporting_date);
@@ -1988,15 +2092,10 @@ export function createApp({
     const districts = Array.isArray(stateObj.districts) ? stateObj.districts : [];
     let districtObj = null;
     if (districtName) {
-      const dl = districtName.trim().toLowerCase();
-      const aliases = DISTRICT_ALIASES[dl] || [districtName.trim()];
-      for (const alias of aliases) {
-        const al = alias.toLowerCase();
-        districtObj =
-          districts.find((d) => String(d.district_name || '').trim().toLowerCase() === al) ||
-          districts.find((d) => String(d.district_name || '').toLowerCase().includes(al));
-        if (districtObj) break;
-      }
+      const aliasKeys = getDistrictAliasKeySet(districtName);
+      districtObj =
+        districts.find((d) => aliasKeys.has(normalizeDistrictKey(d.district_name))) ||
+        null;
     }
     return {
       stateId: Number(stateObj.state_id),
@@ -2185,7 +2284,6 @@ export function createApp({
     }
 
     const retrievedAt = utcNowIso();
-    const marketFilterLow = String(marketLabel || '').trim().toLowerCase();
     const normalized = [];
     for (const row of rawRows) {
       if (!row || typeof row !== 'object') continue;
@@ -2208,19 +2306,14 @@ export function createApp({
         row.district ||
         row.district_name ||
         row.census_district_name ||
-        districtNameById.get(did) ||
-        (geo.districtObj && geo.districtObj.district_name) ||
-        districtLabel ||
+        (Number.isFinite(did) ? districtNameById.get(did) : '') ||
+        (!Number.isFinite(did) && geo.districtObj ? geo.districtObj.district_name : '') ||
         '';
       const resolvedMarket =
         row.market ||
         row.market_name ||
         marketNameById.get(mid) ||
         (mid ? `APMC #${mid}` : resolvedDistrict ? `${resolvedDistrict} Aggregated` : 'State Aggregated');
-
-      if (marketFilterLow && !marketIdsFilter && !String(resolvedMarket).toLowerCase().includes(marketFilterLow)) {
-        continue;
-      }
 
       const freshness =
         mode === 'daily_recent' ? classifyDailyFreshness(repDate) : { status: 'historical', isDelayed: true };
@@ -2246,7 +2339,15 @@ export function createApp({
       }
     }
 
-    const sorted = sortMarketRecords(normalized);
+    const strictlyFiltered = filterMarketRecordsByQuery(normalized, {
+      state: stateLabel,
+      district: districtLabel,
+      market: marketLabel,
+      commodity: commodityLabel,
+      dateFrom: fromDate,
+      dateTo: toDate
+    });
+    const sorted = sortMarketRecords(strictlyFiltered);
     const dates = Array.from(new Set(sorted.map((r) => r.reporting_date).filter(Boolean))).sort();
     const latestDate = dates.length > 0 ? dates[dates.length - 1] : null;
     const topStatus =
@@ -2295,10 +2396,10 @@ export function createApp({
 
     const cacheParams = {
       mode,
-      commodity: commodity.trim().toLowerCase(),
-      state: (state || '').trim().toLowerCase(),
-      district: (district || '').trim().toLowerCase(),
-      market: (market || '').trim().toLowerCase(),
+      commodity: normalizeMarketText(commodity),
+      state: normalizeMarketText(state),
+      district: normalizeDistrictKey(district),
+      market: normalizeMarketKey(market),
       date_from: effectiveFrom,
       date_to: effectiveTo
     };
@@ -2310,15 +2411,20 @@ export function createApp({
       ? marketCache.get(namespace, cacheParams, ttl) || readCedaDiskPrice(diskCacheKey, ttl, false)
       : null;
     if (cached) {
-      marketCache.set(namespace, cacheParams, cached.payload);
-      return {
-        ...cached.payload,
-        data_status: 'cached',
-        cached_at: cached.cached_at,
-        records: (cached.payload.records || [])
-          .slice(0, limit)
-          .map((r) => ({ ...sanitizeStoredMarketRecordPrices(r), data_status: 'cached' }))
-      };
+      const cachedRecs = filterMarketRecordsByQuery(
+        (cached.payload.records || []).map((r) => ({ ...sanitizeStoredMarketRecordPrices(r), data_status: 'cached' })),
+        { state, district, market, commodity, dateFrom, dateTo }
+      ).slice(0, limit);
+      if (cachedRecs.length > 0 || (cached.payload.records || []).length === 0) {
+        marketCache.set(namespace, cacheParams, cached.payload);
+        return {
+          ...cached.payload,
+          data_status: 'cached',
+          cached_at: cached.cached_at,
+          count: cachedRecs.length,
+          records: cachedRecs
+        };
+      }
     }
     if (cacheOnly) {
       return null;
@@ -2343,6 +2449,23 @@ export function createApp({
       }
 
       const geo = resolveCedaGeography(geoResp.geographies, state === undefined ? 'Karnataka' : state, district);
+      if (district && !geo.districtObj) {
+        return {
+          ok: true,
+          data_status: 'empty',
+          is_delayed: false,
+          source: CEDA_SOURCE,
+          source_url: CEDA_PORTAL_URL,
+          reporting_date: null,
+          retrieved_at: utcNowIso(),
+          unit: 'INR/quintal',
+          date_window: { from_date: effectiveFrom, to_date: effectiveTo },
+          count: 0,
+          records: [],
+          message: `No verified live APMC market prices are available for ${matchedCommodity.name} in ${district} (${geo.stateName}).`
+        };
+      }
+
       const districtNameById = new Map(geo.districtNameById);
       for (const d of geo.allDistricts) {
         districtNameById.set(Number(d.district_id), d.district_name);
@@ -2362,10 +2485,9 @@ export function createApp({
           marketNameById.set(Number(m.market_id), m.market_name);
         }
         if (market) {
-          const ml = market.trim().toLowerCase();
           const matchingIds = [];
           for (const [mid, mname] of marketNameById.entries()) {
-            if (String(mname).toLowerCase().includes(ml)) matchingIds.push(mid);
+            if (matchesMarketFilter(mname, market)) matchingIds.push(mid);
           }
           if (matchingIds.length > 0) marketIdsFilter = matchingIds;
         }
@@ -2392,46 +2514,26 @@ export function createApp({
         result.warning = `Showing latest verified ${matchedCommodity.name} APMC prices from CEDA (latest available reporting date: ${result.reporting_date}).`;
       }
 
-      // If district filter returned 0 records and user did not restrict dateFrom/dateTo,
-      // try statewide within the same state in a single fallback request.
-      if (result.ok && result.records.length === 0 && !dateFrom && !dateTo && mode === 'daily_recent' && geo.districtObj) {
-        const stateWideRes = await fetchCedaPricesOnce({
-          matchedCommodity,
-          geo,
-          districtIds: undefined,
-          marketIdsFilter: undefined,
-          districtNameById,
-          marketNameById,
-          stateNameById: geo.stateNameById,
-          commodityLabel: commodity,
-          stateLabel: state,
-          districtLabel: '',
-          marketLabel: '',
-          fromDate: effectiveFrom,
-          toDate: effectiveTo,
-          mode: 'daily_recent'
-        });
-        if (stateWideRes.ok && stateWideRes.records.length > 0) {
-          stateWideRes.warning = `No CEDA price rows matched ${district} alone; showing latest verified ${geo.stateName} APMC records${stateWideRes.reporting_date ? ` (${stateWideRes.reporting_date})` : ''} instead.`;
-          result = stateWideRes;
-        }
-      }
-
       if (!result.ok) {
         if (result.error_code === 'rate_limited_429') {
           const stale =
             marketCache.get(namespace, cacheParams, ttl, true) ||
             readCedaDiskPrice(diskCacheKey, ttl, true);
           if (stale && Array.isArray(stale.payload?.records) && stale.payload.records.length > 0) {
-            return {
-              ...stale.payload,
-              data_status: 'cached',
-              cached_at: stale.cached_at,
-              warning: `${result.message} Showing previously cached CEDA prices.`,
-              records: stale.payload.records
-                .slice(0, limit)
-                .map((r) => ({ ...sanitizeStoredMarketRecordPrices(r), data_status: 'cached' }))
-            };
+            const filteredStale = filterMarketRecordsByQuery(
+              stale.payload.records.map((r) => ({ ...sanitizeStoredMarketRecordPrices(r), data_status: 'cached' })),
+              { state, district, market, commodity, dateFrom, dateTo }
+            ).slice(0, limit);
+            if (filteredStale.length > 0) {
+              return {
+                ...stale.payload,
+                data_status: 'cached',
+                cached_at: stale.cached_at,
+                warning: `${result.message} Showing previously cached CEDA prices.`,
+                count: filteredStale.length,
+                records: filteredStale
+              };
+            }
           }
         }
         return result;
@@ -2449,7 +2551,9 @@ export function createApp({
 
       return {
         ...result,
-        message: `CEDA API responded successfully, but returned 0 market price records for ${matchedCommodity.name} (${geo.stateName}) in ${effectiveFrom} to ${effectiveTo}.`
+        data_status: 'empty',
+        is_delayed: false,
+        message: `No verified live APMC market prices are available for ${matchedCommodity.name} in ${[market, district, geo.stateName].filter(Boolean).join(', ')} (${effectiveFrom} to ${effectiveTo}).`
       };
     })();
 
@@ -2973,10 +3077,10 @@ export function createApp({
   }) {
     const cacheParams = {
       resource_id: config.dataGovInResourceId,
-      state: (state || '').trim().toLowerCase(),
-      district: (district || '').trim().toLowerCase(),
-      market: (market || '').trim().toLowerCase(),
-      commodity: (commodity || '').trim().toLowerCase(),
+      state: normalizeMarketText(state),
+      district: normalizeDistrictKey(district),
+      market: normalizeMarketKey(market),
+      commodity: normalizeMarketText(commodity),
       date_from: dateFrom || '',
       date_to: dateTo || '',
       limit
@@ -2984,14 +3088,21 @@ export function createApp({
 
     const fresh = !forceRefresh ? marketCache.get('agmarknet_daily', cacheParams, config.dailyCacheTtlSeconds) : null;
     if (fresh) {
-      return {
-        ...fresh.payload,
-        data_status: 'cached',
-        is_cached: true,
-        is_live: false,
-        cached_at: fresh.cached_at,
-        records: (fresh.payload.records || []).map((r) => ({ ...r, data_status: 'cached', is_delayed: true }))
-      };
+      const cachedRecs = filterMarketRecordsByQuery(
+        (fresh.payload.records || []).map((r) => ({ ...r, data_status: 'cached', is_delayed: true })),
+        { state, district, market, commodity, dateFrom, dateTo }
+      );
+      if (cachedRecs.length > 0 || (fresh.payload.records || []).length === 0) {
+        return {
+          ...fresh.payload,
+          data_status: cachedRecs.length > 0 ? 'cached' : 'empty',
+          is_cached: true,
+          is_live: false,
+          cached_at: fresh.cached_at,
+          count: cachedRecs.length,
+          records: cachedRecs
+        };
+      }
     }
 
     const configuredSlots = getConfiguredDataGovKeySlots();
@@ -3005,8 +3116,9 @@ export function createApp({
       ceda_optional: config.cedaApiKey ? 'configured_optional' : 'not_configured_optional'
     };
     let lastReason = '';
+    let dataGovSucceededEmpty = false;
 
-    // 1. Prioritize official automated data.gov.in AGMARKNET daily feed (with primary -> backup 1 -> backup 2 -> backup 3 failover)
+    // 1. Prioritize official automated data.gov.in AGMARKNET daily feed (strictly isolated by state/district/market)
     if (configuredSlots.length === 0) {
       diagnostics.agmarknet_data_gov_in = 'missing_api_key';
       diagnostics.agmarknet_detail = {
@@ -3025,25 +3137,27 @@ export function createApp({
       lastReason = 'DATA_GOV_IN_API_KEY is not configured.';
     } else {
       const commodityCandidates = commodity
-        ? Array.from(new Set([commodity, ...(COMMODITY_ALIASES[commodity.trim().toLowerCase()] || [])]))
+        ? Array.from(new Set([commodity.trim(), ...(COMMODITY_ALIASES[commodity.trim().toLowerCase()] || [])]))
         : [null];
-      const districtCandidates = district
-        ? Array.from(new Set([district, ...(DISTRICT_ALIASES[district.trim().toLowerCase()] || [])]))
+      const districtCandidates = district ? districtSearchCandidates(district) : [null];
+      const cleanMarket = market ? market.trim() : '';
+      const strippedMarket = cleanMarket ? cleanMarket.replace(/\s+\bapmc\b\s*$/i, '').trim() : '';
+      const marketCandidates = cleanMarket
+        ? Array.from(new Set([cleanMarket, strippedMarket].filter(Boolean)))
         : [null];
 
       let chosenRecords = null;
-      let usedStateWideFallback = false;
       let activeSlot = configuredSlots[0].slot;
       const failedSlotsThisRequest = new Set();
 
       const queryPair = async (candCommodity, candDistrict, candMarket) => {
         const res = await queryDataGovWithFallback(
           {
-            state,
+            state: state && !/^all(?:\s+india|\s+states)?$/i.test(state.trim()) ? state.trim() : '',
             district: candDistrict,
             market: candMarket,
             commodity: candCommodity,
-            limit
+            limit: Math.min(Math.max(limit * 2, 100), 200)
           },
           {
             preferredSlot: activeSlot,
@@ -3081,25 +3195,24 @@ export function createApp({
       outerLoop:
       for (const candCommodity of commodityCandidates) {
         for (const candDistrict of districtCandidates) {
-          const res = await queryPair(candCommodity, candDistrict, market);
-          if (res.stop) break outerLoop;
-          if (Array.isArray(res.records) && res.records.length > 0) {
+          for (const candMarket of marketCandidates) {
+            const res = await queryPair(candCommodity, candDistrict, candMarket);
+            if (res.stop) break outerLoop;
+            if (Array.isArray(res.records) && res.records.length > 0) {
+              chosenRecords = res.records;
+              break outerLoop;
+            }
             chosenRecords = res.records;
-            break outerLoop;
           }
-          chosenRecords = res.records;
-        }
-      }
-
-      // If district/market filter had 0 live rows today, try one state-level query so the board stays populated
-      if (Array.isArray(chosenRecords) && chosenRecords.length === 0 && (district || market) && state) {
-        for (const candCommodity of commodityCandidates.slice(0, 2)) {
-          const stateRes = await queryPair(candCommodity, null, null);
-          if (stateRes.stop) break;
-          if (Array.isArray(stateRes.records) && stateRes.records.length > 0) {
-            chosenRecords = stateRes.records;
-            usedStateWideFallback = true;
-            break;
+          // If market filter returned 0 upstream rows ONLY because of market naming format (e.g. "Hassan" vs "Hassan (Sub)"),
+          // retry strictly within the SAME district (candDistrict) and filter strictly by market in JS.
+          if (Array.isArray(chosenRecords) && chosenRecords.length === 0 && cleanMarket && candDistrict) {
+            const distOnlyRes = await queryPair(candCommodity, candDistrict, null);
+            if (distOnlyRes.stop) break outerLoop;
+            if (Array.isArray(distOnlyRes.records) && distOnlyRes.records.length > 0) {
+              chosenRecords = distOnlyRes.records;
+              break outerLoop;
+            }
           }
         }
       }
@@ -3149,13 +3262,25 @@ export function createApp({
           }
         }
 
-        const sorted = sortMarketRecords(normalized);
-        if (sorted.length > 0) {
-          // Persist real verified data.gov.in records for offline/outage continuity
+        // Persist valid upstream rows in storedStore before strict query filtering so legitimate rows are archived,
+        // then return ONLY records strictly matching state, district, market, commodity, and date.
+        if (normalized.length > 0) {
           storedStore.upsertRecords(
-            sorted.map((r) => ({ ...r, source: 'Agmarknet via data.gov.in (Stored)' }))
+            normalized.map((r) => ({ ...r, source: 'Agmarknet via data.gov.in (Stored)' }))
           );
+        }
 
+        const strictlyFiltered = filterMarketRecordsByQuery(normalized, {
+          state,
+          district,
+          market,
+          commodity,
+          dateFrom,
+          dateTo
+        });
+        const sorted = sortMarketRecords(strictlyFiltered).slice(0, limit);
+
+        if (sorted.length > 0) {
           const reportingDates = sorted
             .map((r) => ({ raw: r.reporting_date, ts: parseFlexibleDate(r.reporting_date)?.getTime() || 0 }))
             .filter((x) => x.raw)
@@ -3180,27 +3305,32 @@ export function createApp({
             records: sorted,
             provider_diagnostics: diagnostics
           };
-          if (usedStateWideFallback) {
-            result.warning = `No live AGMARKNET rows matched ${district || market} alone; showing latest verified ${state} APMC records instead.`;
-          }
           if (skippedNonQuintal) result.skipped_incompatible_units = skippedNonQuintal;
           marketCache.set('agmarknet_daily', cacheParams, result);
           return result;
         }
-        lastReason = 'No matching AGMARKNET quintal records returned by data.gov.in for the selected filters.';
+        dataGovSucceededEmpty = true;
+        lastReason = 'No verified live APMC market prices matched the selected state, district, market, commodity, and date.';
       }
     }
 
-    // 2. Fallback to stale in-memory cache if data.gov.in previously succeeded (unless explicitly refreshing)
+    // 2. Fallback to stale in-memory cache ONLY for exact query (unless explicitly refreshing)
     if (!forceRefresh) {
       const stale = agmarknetFallbackToStale(cacheParams, lastReason);
       if (stale) {
-        return {
-          ...stale,
-          is_cached: true,
-          is_live: false,
-          records: (stale.records || []).map((r) => ({ ...r, data_status: 'cached', is_delayed: true }))
-        };
+        const filteredStale = filterMarketRecordsByQuery(
+          (stale.records || []).map((r) => ({ ...r, data_status: 'cached', is_delayed: true })),
+          { state, district, market, commodity, dateFrom, dateTo }
+        );
+        if (filteredStale.length > 0) {
+          return {
+            ...stale,
+            is_cached: true,
+            is_live: false,
+            count: filteredStale.length,
+            records: filteredStale
+          };
+        }
       }
 
       if (config.cedaApiKey && commodity) {
@@ -3223,9 +3353,9 @@ export function createApp({
       }
     }
 
-    // Helper to query stored verified records (exact -> state-wide commodity -> any commodity)
-    const findBestStoredRecords = () => {
-      const exact = storedStore.query({
+    // Helper to query stored verified records strictly for the requested query (NEVER substituting another district or state)
+    const findExactStoredRecords = () =>
+      storedStore.query({
         commodity,
         state,
         district,
@@ -3234,20 +3364,10 @@ export function createApp({
         dateTo,
         limit
       });
-      if (exact.length > 0) return exact;
-      if (district || market || dateFrom || dateTo) {
-        const stateCrop = storedStore.query({ commodity, state, limit });
-        if (stateCrop.length > 0) return stateCrop;
-      }
-      if (state) {
-        const anyStateCrop = storedStore.query({ commodity, limit });
-        if (anyStateCrop.length > 0) return anyStateCrop;
-      }
-      return [];
-    };
 
-    // 3. CEDA Agri Market Data API fallback when data.gov.in is unavailable (tried BEFORE old stored fallback)
+    // 3. CEDA Agri Market Data API fallback when data.gov.in is unavailable or empty (for exact same district/market)
     let cedaFailureMessage = '';
+    let cedaSucceededEmpty = false;
     if (config.cedaApiKey && commodity) {
       const cedaRecent = await fetchOptionalCedaPrices({
         commodity,
@@ -3265,18 +3385,21 @@ export function createApp({
         cedaRecent.provider_diagnostics = diagnostics;
         return cedaRecent;
       }
+      if (cedaRecent.ok && cedaRecent.records.length === 0) {
+        cedaSucceededEmpty = true;
+      }
       diagnostics.ceda_optional = cedaRecent.error_code || (cedaRecent.ok ? 'empty_results' : 'unavailable');
       cedaFailureMessage = cedaRecent.message || '';
     } else if (config.cedaApiKey && !commodity) {
       diagnostics.ceda_optional = 'requires_commodity';
     }
 
-    // 4. Fallback to verified stored records after live providers fail or return empty
-    const storedAfterCeda = findBestStoredRecords();
-    if (storedAfterCeda.length > 0) {
-      diagnostics.stored_official_records = `matched_${storedAfterCeda.length}`;
+    // 4. Fallback to verified stored records matching the exact query (never another district)
+    const storedExact = findExactStoredRecords();
+    if (storedExact.length > 0) {
+      diagnostics.stored_official_records = `matched_${storedExact.length}`;
       return buildStoredFallbackResponse({
-        records: storedAfterCeda,
+        records: storedExact,
         fallbackReason: cedaFailureMessage || lastReason || 'Live market API temporarily unavailable.',
         diagnostics,
         mode: 'daily'
@@ -3284,7 +3407,29 @@ export function createApp({
     }
     diagnostics.stored_official_records = 'no_matching_records';
 
-    // 6. Honest unavailable response (no fabricated prices, farmer-friendly wording)
+    // 5. If an upstream API succeeded cleanly and reported 0 matching rows for this specific query, return empty (not cross-district data)
+    if (dataGovSucceededEmpty || cedaSucceededEmpty) {
+      const queryLabel = [commodity, market, district, state].filter(Boolean).join(' · ') || 'selected query';
+      return {
+        ok: true,
+        data_status: 'empty',
+        is_delayed: false,
+        is_live: false,
+        is_cached: false,
+        source: cedaSucceededEmpty && !dataGovSucceededEmpty ? CEDA_SOURCE : AGMARKNET_SOURCE,
+        source_url: cedaSucceededEmpty && !dataGovSucceededEmpty ? CEDA_PORTAL_URL : AGMARKNET_URL,
+        licence: AGMARKNET_LICENCE,
+        reporting_date: null,
+        retrieved_at: utcNowIso(),
+        unit: 'INR/quintal',
+        count: 0,
+        records: [],
+        message: `No verified live APMC prices are available for ${queryLabel}${dateFrom ? ` on ${dateFrom}` : ''}.`,
+        provider_diagnostics: diagnostics
+      };
+    }
+
+    // 6. Honest unavailable response (no fabricated prices, no cross-district substitution)
     const guidance = cedaFailureMessage
       ? `Verified live APMC market prices could not be retrieved right now. ${cedaFailureMessage}`
       : configuredSlots.length === 0 && !config.cedaApiKey
@@ -5308,58 +5453,157 @@ export function createApp({
     if (errDistrict) {
       return res.status(400).json({ ok: false, data_status: 'unavailable', message: errDistrict });
     }
+    const [commodity, errCommodity] = validateOptionalText(req.query.commodity, 'commodity');
+    if (errCommodity) {
+      return res.status(400).json({ ok: false, data_status: 'unavailable', message: errCommodity });
+    }
+    const actualOnly = req.query.actual_only === '1' || req.query.actual_only === 'true';
+    const isAllStates = !stateFilter || /^all(?:\s+india|\s+states)?$/i.test(stateFilter.trim());
+    const effectiveState = isAllStates ? '' : stateFilter.trim();
 
-    const storedMarkets = new Set();
-    for (const r of storedStore.query({ state: stateFilter, district, limit: 200 })) {
-      if (r.market) storedMarkets.add(r.market);
+    const actualMarkets = new Set();
+    let activeSource = '';
+    let activeStatus = 'unavailable';
+
+    // 1. Live/cached CEDA markets for the exact (state, district, commodity)
+    if (config.cedaApiKey && district && commodity && effectiveState) {
+      try {
+        const commResp = await fetchCedaCommodities();
+        const geoResp = await fetchCedaGeographies();
+        if (commResp.ok && geoResp.ok) {
+          const matchedCommodity = resolveCedaCommodity(commResp.commodities, commodity);
+          const geo = resolveCedaGeography(geoResp.geographies, effectiveState, district);
+          if (matchedCommodity && geo.stateId && geo.districtObj) {
+            const cedaMkts = await fetchCedaMarkets({
+              commodityId: matchedCommodity.id,
+              stateId: geo.stateId,
+              districtId: Number(geo.districtObj.district_id)
+            });
+            if (cedaMkts.ok && Array.isArray(cedaMkts.markets) && cedaMkts.markets.length > 0) {
+              for (const m of cedaMkts.markets) {
+                const name = sanitizeSafeField(m && (m.market_name || m.market || m.name));
+                if (name) actualMarkets.add(name);
+              }
+              if (actualMarkets.size > 0) {
+                activeSource = CEDA_SOURCE;
+                activeStatus = 'live';
+              }
+            }
+          }
+        }
+      } catch {}
     }
 
-    const stateEntries = stateFilter
+    // 2. Stored verified APMC records strictly matching (state, district, commodity)
+    for (const r of storedStore.query({ state: effectiveState, district, commodity, limit: 200 })) {
+      if (r && r.market) actualMarkets.add(String(r.market).trim());
+    }
+    if (actualMarkets.size > 0 && !activeSource) {
+      activeSource = 'Verified Stored Official AGMARKNET Records';
+      activeStatus = 'stored';
+    }
+
+    // 3. When actual_only=1 and still empty with data.gov.in configured, discover active markets strictly in this state/district
+    if (actualOnly && actualMarkets.size === 0 && (district || effectiveState) && getConfiguredDataGovKeySlots().length > 0) {
+      const distRes = await fetchDailyPrices({
+        state: effectiveState || 'Karnataka',
+        district: district || '',
+        commodity: commodity || '',
+        limit: 100,
+        forceRefresh: false
+      });
+      if (distRes && distRes.ok && Array.isArray(distRes.records) && distRes.records.length > 0) {
+        const filtered = filterMarketRecordsByQuery(distRes.records, {
+          state: effectiveState,
+          district,
+          commodity
+        });
+        for (const r of filtered) {
+          if (r && r.market) actualMarkets.add(String(r.market).trim());
+        }
+        if (actualMarkets.size > 0) {
+          activeSource = distRes.source || AGMARKNET_SOURCE;
+          activeStatus = distRes.data_status || 'live';
+        }
+      }
+    }
+
+    if (actualOnly) {
+      const sortedMarkets = Array.from(actualMarkets).sort((a, b) => a.localeCompare(b));
+      return res.json({
+        ok: true,
+        data_status: sortedMarkets.length > 0 ? activeStatus : 'unavailable',
+        source: activeSource || 'AgroGuide APMC Market Discovery',
+        retrieved_at: utcNowIso(),
+        state: effectiveState || 'All States',
+        district: district || (effectiveState ? `All ${effectiveState}` : 'All Districts'),
+        markets: sortedMarkets,
+        message:
+          sortedMarkets.length > 0
+            ? ''
+            : `No verified APMC market data is available for ${[district, effectiveState].filter(Boolean).join(', ') || 'the selected query'} right now.`
+      });
+    }
+
+    // Legacy compatibility (without actual_only=1): never mix another district's markets when district is specified
+    const stateEntries = effectiveState
       ? Object.entries(APMC_REFERENCE_BY_STATE).filter(
-          ([s]) => s.toLowerCase() === stateFilter.toLowerCase()
+          ([s]) => s.toLowerCase() === effectiveState.toLowerCase()
         )
       : Object.entries(APMC_REFERENCE_BY_STATE);
 
     if (district) {
+      const districtAliases = getDistrictAliasKeySet(district);
       let matchedDistrictName = district;
-      const districtMarkets = new Set(storedMarkets);
+      const districtMarkets = new Set(actualMarkets);
       for (const [, distMap] of stateEntries) {
-        const entry = Object.entries(distMap).find(
-          ([d]) => d.toLowerCase() === district.toLowerCase()
+        const entry = Object.entries(distMap).find(([d]) =>
+          districtAliases.has(normalizeDistrictKey(d))
         );
         if (entry) {
           matchedDistrictName = entry[0];
           for (const m of entry[1]) districtMarkets.add(m);
         }
       }
-      if (districtMarkets.size > 0) {
-        return res.json({
-          ok: true,
-          data_status: 'reference',
-          source: stateEntries.length === 1 ? `${stateEntries[0][0]} APMC Market Directory` : 'AgroGuide APMC Market Directory',
-          retrieved_at: utcNowIso(),
-          state: stateEntries.length === 1 ? stateEntries[0][0] : stateFilter || 'All States',
-          district: matchedDistrictName,
-          markets: Array.from(districtMarkets)
-        });
-      }
+      const list = Array.from(districtMarkets).sort((a, b) => a.localeCompare(b));
+      return res.json({
+        ok: true,
+        data_status: list.length > 0 ? (actualMarkets.size > 0 ? activeStatus : 'reference') : 'unavailable',
+        source:
+          list.length > 0
+            ? actualMarkets.size > 0
+              ? activeSource
+              : stateEntries.length === 1
+              ? `${stateEntries[0][0]} APMC Market Directory`
+              : 'AgroGuide APMC Market Directory'
+            : 'AgroGuide APMC Market Directory',
+        retrieved_at: utcNowIso(),
+        state: stateEntries.length === 1 ? stateEntries[0][0] : effectiveState || 'All States',
+        district: matchedDistrictName,
+        markets: list
+      });
     }
 
-    const stateMarkets = new Set(storedMarkets);
+    const stateMarkets = new Set(actualMarkets);
     for (const [, distMap] of stateEntries) {
       for (const m of Object.values(distMap).flat()) {
         stateMarkets.add(m);
       }
     }
-    const resolvedState = stateEntries.length === 1 ? stateEntries[0][0] : stateFilter || 'All States';
+    const resolvedState = stateEntries.length === 1 ? stateEntries[0][0] : effectiveState || 'All States';
     return res.json({
       ok: true,
-      data_status: 'reference',
-      source: stateEntries.length === 1 ? `${stateEntries[0][0]} APMC Market Directory` : 'AgroGuide APMC Market Directory',
+      data_status: actualMarkets.size > 0 ? activeStatus : 'reference',
+      source:
+        actualMarkets.size > 0
+          ? activeSource
+          : stateEntries.length === 1
+          ? `${stateEntries[0][0]} APMC Market Directory`
+          : 'AgroGuide APMC Market Directory',
       retrieved_at: utcNowIso(),
       state: resolvedState,
-      district: district || `All ${resolvedState}`,
-      markets: Array.from(stateMarkets)
+      district: `All ${resolvedState}`,
+      markets: Array.from(stateMarkets).sort((a, b) => a.localeCompare(b))
     });
   });
 

@@ -811,6 +811,7 @@ const appState = {
     source: '',
     sourceUrl: '',
     lastCheckedAt: '',
+    lastQueryKey: '',
     isDelayed: false,
     staticUnavailable: false,
     message: '',
@@ -7098,6 +7099,210 @@ function populateMandiStateSelect() {
   }
 }
 
+const CLIENT_DISTRICT_ALIASES = {
+  'bengaluru rural': ['Bengaluru Rural', 'Bangalore Rural'],
+  'bengaluru urban': ['Bengaluru Urban', 'Bangalore Urban', 'Bengaluru', 'Bangalore'],
+  bengaluru: ['Bengaluru', 'Bangalore', 'Bengaluru Urban', 'Bangalore Urban'],
+  mysuru: ['Mysuru', 'Mysore'],
+  belagavi: ['Belagavi', 'Belgaum'],
+  kalaburagi: ['Kalaburagi', 'Gulbarga'],
+  ballari: ['Ballari', 'Bellary'],
+  shivamogga: ['Shivamogga', 'Shimoga'],
+  tumakuru: ['Tumakuru', 'Tumkur'],
+  chikkamagaluru: ['Chikkamagaluru', 'Chikmagalur', 'Chikkamagalur'],
+  'dakshina kannada': ['Dakshina Kannada', 'Dakshin Kannad'],
+  'uttara kannada': ['Uttara Kannada', 'Uttar Kannad', 'Karwar'],
+  vijayapura: ['Vijayapura', 'Bijapur'],
+  bagalkote: ['Bagalkote', 'Bagalkot'],
+  yadgir: ['Yadgir', 'Yadagiri'],
+  chamarajanagar: ['Chamarajanagar', 'Chamrajnagar', 'Chamarajanagara']
+};
+
+const CLIENT_COMMODITY_ALIASES = {
+  rice: ['Rice', 'Paddy(Common)', 'Paddy(Fine/Superfine/Grade A)', 'Paddy(Dhan)(Common)', 'Paddy(Dhan)(Basmati)', 'Paddy'],
+  paddy: ['Paddy(Common)', 'Paddy(Fine/Superfine/Grade A)', 'Paddy(Dhan)(Common)', 'Rice', 'Paddy'],
+  wheat: ['Wheat', 'Wheat Atta'],
+  maize: ['Maize'],
+  cotton: ['Cotton'],
+  sugarcane: ['Sugarcane'],
+  groundnut: ['Groundnut', 'Groundnut (Split)', 'Groundnut pods (raw)'],
+  ragi: ['Ragi (Finger Millet)', 'Ragi(Finger Millet)', 'Ragi'],
+  chickpea: ['Bengal Gram(Gram)(Whole)', 'Gram Raw(Chholia)', 'Chickpea', 'Kabuli Chana(Chickpeas-White)'],
+  gram: ['Bengal Gram(Gram)(Whole)', 'Gram Raw(Chholia)', 'Chickpea'],
+  soybean: ['Soyabean', 'Soybean'],
+  soyabean: ['Soyabean', 'Soybean'],
+  watermelon: ['Water Melon', 'Watermelon'],
+  tur: ['Arhar (Tur/Red Gram)(Whole)', 'Arhar Dal(Tur Dal)'],
+  tomato: ['Tomato'],
+  onion: ['Onion'],
+  potato: ['Potato'],
+  coconut: ['Coconut', 'Tender Coconut'],
+  arecanut: ['Arecanut(Betelnut/Supari)']
+};
+
+function normalizeMandiDistrictName(val) {
+  return String(val || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/\b(?:district|dist\.?)\s*$/i, '')
+    .trim()
+    .toLowerCase();
+}
+
+function normalizeMandiMarketName(val) {
+  return String(val || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/\s*\(\s*/g, ' (')
+    .replace(/\s*\)\s*/g, ')')
+    .trim()
+    .toLowerCase();
+}
+
+function coreMandiMarketKey(val) {
+  return normalizeMandiMarketName(val)
+    .replace(/\b(?:apmc|agricultural\s+produce\s+market\s+committee|regulated\s+market|sub[\s-]*market|market|mandi)\b/gi, ' ')
+    .replace(/[().,]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getClientDistrictAliasSet(district) {
+  const key = normalizeMandiDistrictName(district);
+  if (!key) return new Set();
+  const out = new Set([key]);
+  const direct = CLIENT_DISTRICT_ALIASES[key] || [];
+  for (const a of direct) out.add(normalizeMandiDistrictName(a));
+  for (const [canon, aliases] of Object.entries(CLIENT_DISTRICT_ALIASES)) {
+    const all = [canon, ...aliases.map((a) => normalizeMandiDistrictName(a))];
+    if (all.includes(key)) {
+      all.forEach((ak) => out.add(ak));
+    }
+  }
+  return out;
+}
+
+function matchesMandiStateClient(recState, queryState) {
+  const q = String(queryState || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!q || /^all(?:\s+india|\s+states)?$/i.test(q)) return true;
+  const r = String(recState || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  return Boolean(r && r === q);
+}
+
+function matchesMandiDistrictClient(recDistrict, queryDistrict) {
+  const q = normalizeMandiDistrictName(queryDistrict);
+  if (!q) return true;
+  const r = normalizeMandiDistrictName(recDistrict);
+  if (!r) return false;
+  return getClientDistrictAliasSet(q).has(r);
+}
+
+function matchesMandiMarketClient(recMarket, queryMarket) {
+  const qNorm = normalizeMandiMarketName(queryMarket);
+  if (!qNorm) return true;
+  const rNorm = normalizeMandiMarketName(recMarket);
+  if (!rNorm) return false;
+  if (rNorm === qNorm) return true;
+  const qCore = coreMandiMarketKey(queryMarket);
+  const rCore = coreMandiMarketKey(recMarket);
+  return Boolean(qCore && rCore && qCore === rCore);
+}
+
+function matchesMandiCommodityClient(recCommodity, queryCommodity) {
+  const q = String(queryCommodity || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!q) return true;
+  const rc = String(recCommodity || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!rc) return false;
+  const candidates = Array.from(
+    new Set([q, ...(CLIENT_COMMODITY_ALIASES[q] || []).map((x) => x.toLowerCase())])
+  );
+  return candidates.some((cc) => rc === cc || rc.includes(cc) || cc.includes(rc));
+}
+
+function filterMandiRecordsByQuery(records, { state = '', district = '', market = '', commodity = '', date = '' } = {}) {
+  if (!Array.isArray(records)) return [];
+  const cleanDate = String(date || '').trim();
+  return records.filter((rec) => {
+    if (!rec || typeof rec !== 'object') return false;
+    if (!matchesMandiStateClient(rec.state, state)) return false;
+    if (!matchesMandiDistrictClient(rec.district, district)) return false;
+    if (!matchesMandiMarketClient(rec.market, market)) return false;
+    if (!matchesMandiCommodityClient(rec.commodity, commodity)) return false;
+    if (cleanDate && String(rec.reporting_date || '').trim().slice(0, 10) !== cleanDate) return false;
+    return true;
+  });
+}
+
+function buildMandiCacheKey({ commodity = 'Ragi', state = 'Karnataka', district = '', market = '', date = '' } = {}) {
+  return [
+    String(commodity || 'ragi').trim().replace(/\s+/g, ' ').toLowerCase(),
+    String(state || 'karnataka').trim().replace(/\s+/g, ' ').toLowerCase(),
+    normalizeMandiDistrictName(district),
+    normalizeMandiMarketName(market),
+    String(date || '').trim()
+  ].join('|');
+}
+
+function computeMandiSummaryStats(records) {
+  if (!Array.isArray(records) || records.length === 0) return null;
+
+  let minEntry = null;
+  let maxEntry = null;
+  const modalEntries = [];
+  const distinctMarkets = new Set();
+
+  for (const r of records) {
+    if (!r || typeof r !== 'object') continue;
+    const marketName = String(r.market || r.district || '').trim();
+    const distName = String(r.district || '').trim();
+    if (marketName) distinctMarkets.add(marketName.toLowerCase());
+
+    const modalVal = Number(r.modal_price);
+    const hasModal = r.modal_price !== null && r.modal_price !== undefined && Number.isFinite(modalVal) && modalVal > 0;
+    const minRaw = Number(r.min_price);
+    const hasMin = r.min_price !== null && r.min_price !== undefined && Number.isFinite(minRaw) && minRaw > 0;
+    const maxRaw = Number(r.max_price);
+    const hasMax = r.max_price !== null && r.max_price !== undefined && Number.isFinite(maxRaw) && maxRaw > 0;
+
+    const effMin = hasMin ? minRaw : hasModal ? modalVal : null;
+    const effMax = hasMax ? maxRaw : hasModal ? modalVal : null;
+
+    if (effMin !== null && (!minEntry || effMin < minEntry.value)) {
+      minEntry = { value: effMin, market: marketName, district: distName };
+    }
+    if (effMax !== null && (!maxEntry || effMax > maxEntry.value)) {
+      maxEntry = { value: effMax, market: marketName, district: distName };
+    }
+    if (hasModal) {
+      modalEntries.push({ value: modalVal, market: marketName, district: distName });
+    }
+  }
+
+  if (modalEntries.length === 0 && !minEntry && !maxEntry) return null;
+
+  const modalValues = modalEntries.map((m) => m.value);
+  const modalLow = modalValues.length ? Math.min(...modalValues) : minEntry ? minEntry.value : 0;
+  const modalHigh = modalValues.length ? Math.max(...modalValues) : maxEntry ? maxEntry.value : 0;
+  const modalAvg = modalValues.length
+    ? Math.round(modalValues.reduce((sum, v) => sum + v, 0) / modalValues.length)
+    : Math.round(((minEntry ? minEntry.value : 0) + (maxEntry ? maxEntry.value : 0)) / 2);
+
+  return {
+    recordCount: records.length,
+    marketCount: distinctMarkets.size,
+    minPrice: minEntry ? minEntry.value : modalLow,
+    minMarket: minEntry ? minEntry.market : '',
+    minDistrict: minEntry ? minEntry.district : '',
+    maxPrice: maxEntry ? maxEntry.value : modalHigh,
+    maxMarket: maxEntry ? maxEntry.market : '',
+    maxDistrict: maxEntry ? maxEntry.district : '',
+    modalLow,
+    modalHigh,
+    modalAvg,
+    spread: Math.max(0, modalHigh - modalLow)
+  };
+}
+
 function populateMandiDistrictSelect() {
   populateMandiStateSelect();
   const sel = document.getElementById('mandi-district-select');
@@ -7106,7 +7311,7 @@ function populateMandiDistrictSelect() {
 
   const activeState = appState.mandiBoard.state || 'Karnataka';
   const districts = getMandiDistrictsForState(activeState);
-  const current = appState.mandiBoard.district;
+  const current = String(appState.mandiBoard.district || '').trim();
   sel.innerHTML = '';
 
   const allOpt = document.createElement('option');
@@ -7121,8 +7326,14 @@ function populateMandiDistrictSelect() {
     sel.appendChild(opt);
   });
 
-  if (current === '' || districts.includes(current)) {
-    sel.value = current;
+  const matchedDist = current
+    ? districts.find((d) => normalizeMandiDistrictName(d) === normalizeMandiDistrictName(current))
+    : null;
+  if (current === '') {
+    sel.value = '';
+  } else if (matchedDist) {
+    sel.value = matchedDist;
+    appState.mandiBoard.district = matchedDist;
   } else if (activeState === 'Karnataka' && districts.includes('Mandya')) {
     sel.value = 'Mandya';
     appState.mandiBoard.district = 'Mandya';
@@ -7151,55 +7362,89 @@ async function hydrateMandiCedaMetadata() {
 
 async function refreshMandiMarketOptions(records = []) {
   const sel = document.getElementById('mandi-market-select');
+  const noteEl = document.getElementById('mandi-market-note');
   const t = getLangPack();
   if (!sel) return;
 
   const apiBase = getMarketApiBase();
   const activeState = appState.mandiBoard.state || 'Karnataka';
-  const district = appState.mandiBoard.district;
-  const commodity = appState.mandiBoard.commodity;
+  const district = appState.mandiBoard.district || '';
+  const commodity = appState.mandiBoard.commodity || '';
   const marketSet = new Set();
+
+  // Only add markets from verified/actual non-reference records strictly belonging to the active state and district
+  const validScopedRecords = (records || []).filter((rec) => {
+    if (!rec || !rec.market) return false;
+    if (rec.data_status === 'reference' || String(rec.market).includes('AgroGuide Reference')) return false;
+    if (!matchesMandiStateClient(rec.state, activeState)) return false;
+    if (!matchesMandiDistrictClient(rec.district, district)) return false;
+    return true;
+  });
+  validScopedRecords.forEach((rec) => {
+    marketSet.add(String(rec.market).trim());
+  });
 
   if (apiBase !== null && (typeof navigator === 'undefined' || navigator.onLine) && activeState !== 'All India') {
     try {
-      const qp = new URLSearchParams({ state: activeState });
+      const qp = new URLSearchParams({ state: activeState, actual_only: '1' });
       if (district) qp.set('district', district);
       if (commodity) qp.set('commodity', commodity);
       const r = await fetch(`${apiBase}/api/markets/apmc?${qp.toString()}`, { cache: 'no-cache' });
       if (r.ok) {
-        const j = await r.json();
-        (j.markets || []).forEach((m) => {
-          if (m) marketSet.add(String(m).trim());
-        });
+        const j = await r.json().catch(() => null);
+        if (j && Array.isArray(j.markets)) {
+          j.markets.forEach((m) => {
+            if (m && !String(m).includes('AgroGuide Reference')) {
+              marketSet.add(String(m).trim());
+            }
+          });
+        }
       }
     } catch (_) {}
   }
 
-  (records || []).forEach((rec) => {
-    if (rec && rec.market) marketSet.add(String(rec.market).trim());
-  });
-
-  const prev = appState.mandiBoard.market;
+  const prev = String(appState.mandiBoard.market || '').trim();
+  const sortedMarkets = Array.from(marketSet).sort((a, b) => a.localeCompare(b));
   sel.innerHTML = '';
+
   const allOpt = document.createElement('option');
   allOpt.value = '';
-  allOpt.textContent = (t && t.mandi_all_markets) || 'All Markets';
+  allOpt.textContent =
+    sortedMarkets.length === 0 && !appState.mandiBoard.loading
+      ? (t && t.mandi_all_markets_empty) || 'All Markets (No APMC data)'
+      : (t && t.mandi_all_markets) || 'All Markets';
   sel.appendChild(allOpt);
 
-  Array.from(marketSet)
-    .sort((a, b) => a.localeCompare(b))
-    .forEach((m) => {
-      const opt = document.createElement('option');
-      opt.value = m;
-      opt.textContent = m;
-      sel.appendChild(opt);
-    });
+  sortedMarkets.forEach((m) => {
+    const opt = document.createElement('option');
+    opt.value = m;
+    opt.textContent = m;
+    sel.appendChild(opt);
+  });
 
-  if (prev && marketSet.has(prev)) {
-    sel.value = prev;
+  const matchedMarket = prev
+    ? sortedMarkets.find((m) => matchesMandiMarketClient(m, prev))
+    : null;
+  if (matchedMarket) {
+    sel.value = matchedMarket;
+    appState.mandiBoard.market = matchedMarket;
   } else {
     sel.value = '';
     appState.mandiBoard.market = '';
+  }
+
+  if (noteEl) {
+    if (sortedMarkets.length === 0 && !appState.mandiBoard.loading) {
+      const locLabel = [district, activeState].filter(Boolean).join(', ') || 'Karnataka';
+      noteEl.textContent = formatTemplate(
+        (t && t.mandi_market_unavailable) || 'No APMC market data is available for {loc} right now.',
+        { loc: locLabel }
+      );
+      noteEl.hidden = false;
+    } else {
+      noteEl.textContent = '';
+      noteEl.hidden = true;
+    }
   }
 }
 
@@ -7367,6 +7612,18 @@ function renderMandiDashboard() {
 
   renderMandiMspStrip(mb.commodity);
 
+  const displayRecords = mb.isReferenceDataset
+    ? Array.isArray(mb.records)
+      ? mb.records
+      : []
+    : filterMandiRecordsByQuery(mb.records, {
+        state: mb.state,
+        district: mb.district,
+        market: mb.market,
+        commodity: mb.commodity,
+        date: mb.date
+      });
+
   if (lastUpdatedEl) {
     if (mb.lastCheckedAt && !mb.loading && !mb.staticUnavailable) {
       lastUpdatedEl.textContent = formatTemplate(
@@ -7383,44 +7640,45 @@ function renderMandiDashboard() {
     if (mb.loading) {
       banner.textContent = formatTemplate(t.mandi_loading_banner, { crop: mb.commodity || '—' });
       banner.hidden = false;
-    } else if (mb.records.length > 0 && mb.isReferenceDataset) {
+    } else if (displayRecords.length > 0 && mb.isReferenceDataset) {
       banner.textContent = formatTemplate(
         t.mandi_ref_dataset_banner_tpl ||
           'Live mandi feed is temporarily unavailable ({reason}). Showing AgroGuide reference price range last updated on {date} (illustrative dataset, not newly verified live APMC prices).',
         {
           reason: sanitizeMarketNoticeText(mb.message, t, { shortReason: true }),
-          date: mb.reportingDate || mb.records[0].reporting_date || '—'
+          date: mb.reportingDate || displayRecords[0].reporting_date || '—'
         }
       );
       banner.hidden = false;
-    } else if (mb.records.length > 0 && mb.isPrevRetrieved) {
+    } else if (displayRecords.length > 0 && mb.isPrevRetrieved) {
       banner.textContent = formatTemplate(
         t.mandi_prev_retrieved_banner_tpl ||
           'Live mandi feed is temporarily unavailable ({reason}). Showing previously retrieved verified prices recorded on {date} (not newly verified today).',
         {
           reason: sanitizeMarketNoticeText(mb.message, t, { shortReason: true }),
-          date: mb.reportingDate || mb.records[0].reporting_date || '—'
+          date: mb.reportingDate || displayRecords[0].reporting_date || '—'
         }
       );
       banner.hidden = false;
-    } else if (mb.records.length > 0 && (mb.isDelayed || mb.dailyStatus === 'delayed' || mb.dailyStatus === 'stored')) {
+    } else if (displayRecords.length > 0 && (mb.isDelayed || mb.dailyStatus === 'delayed' || mb.dailyStatus === 'stored')) {
       const delayedFallbackText = formatTemplate(t.mandi_delayed_banner, {
-        date: mb.reportingDate || mb.records[0].reporting_date || '—'
+        date: mb.reportingDate || displayRecords[0].reporting_date || '—'
       });
       banner.textContent =
         appState.lang === 'en' && mb.message && !/temporarily unavailable/i.test(mb.message)
           ? mb.message
           : delayedFallbackText;
       banner.hidden = false;
-    } else if (mb.records.length > 0 && mb.dailyStatus === 'cached') {
+    } else if (displayRecords.length > 0 && mb.dailyStatus === 'cached') {
       banner.textContent = formatTemplate(t.market_cached_notice, {
-        date: mb.reportingDate || '—'
+        date: mb.reportingDate || displayRecords[0].reporting_date || '—'
       });
       banner.hidden = false;
-    } else if (mb.records.length === 0 && mb.dailyStatus !== 'unavailable') {
+    } else if (displayRecords.length === 0 && mb.dailyStatus !== 'unavailable') {
+      const locLabel = [mb.market, mb.district, mb.state].filter(Boolean).join(', ') || (t.states && t.states.karnataka) || 'Karnataka';
       banner.textContent = formatTemplate(t.mandi_no_records_banner, {
         crop: mb.commodity || '—',
-        loc: mb.district || mb.state || (t.states && t.states.karnataka) || 'Karnataka'
+        loc: locLabel
       });
       banner.hidden = false;
     } else if (mb.dailyStatus === 'unavailable') {
@@ -7436,41 +7694,35 @@ function renderMandiDashboard() {
     }
   }
 
-  // Market comparison summary across distinct APMC markets
+  // Summary cards calculated strictly from the exact filtered records shown in the price table
   if (compareBox) {
-    const byMarket = new Map();
-    for (const r of mb.records) {
-      if (!r || !Number.isFinite(Number(r.modal_price)) || Number(r.modal_price) <= 0) continue;
-      const mKey = String(r.market || r.district || '').trim();
-      if (!mKey || byMarket.has(mKey)) continue;
-      byMarket.set(mKey, {
-        market: r.market || r.district,
-        district: r.district || '',
-        modal: Number(r.modal_price),
-        date: r.reporting_date || ''
-      });
-    }
-    const uniqueMarkets = Array.from(byMarket.values());
-    if (uniqueMarkets.length >= 2) {
-      uniqueMarkets.sort((a, b) => b.modal - a.modal);
-      const best = uniqueMarkets[0];
-      const low = uniqueMarkets[uniqueMarkets.length - 1];
-      const spread = best.modal - low.modal;
+    const summaryStats = !mb.loading ? computeMandiSummaryStats(displayRecords) : null;
+    if (summaryStats) {
+      const minLoc = [summaryStats.minMarket, summaryStats.minDistrict].filter(Boolean).join(', ');
+      const maxLoc = [summaryStats.maxMarket, summaryStats.maxDistrict].filter(Boolean).join(', ');
+      const modalHeadline =
+        summaryStats.modalLow === summaryStats.modalHigh
+          ? `${formatINR(summaryStats.modalAvg)}/qtl`
+          : `${formatINR(summaryStats.modalAvg)}/qtl (${formatINR(summaryStats.modalLow)}–${formatINR(summaryStats.modalHigh)})`;
+      const modalHint =
+        summaryStats.marketCount >= 2
+          ? `${summaryStats.marketCount} APMCs · ${formatINR(summaryStats.spread)} spread`
+          : `${summaryStats.recordCount} ${summaryStats.recordCount === 1 ? 'record' : 'records'} · ${summaryStats.marketCount || 1} APMC`;
       compareBox.innerHTML = `
         <div class="mandi-compare-stat">
-          <span class="shc-mini-label">${escapeHtml(t.mandi_compare_highest)}</span>
-          <strong>${formatINR(best.modal)}/qtl</strong>
-          <span class="field-hint">${escapeHtml(best.market)}${best.district ? `, ${escapeHtml(best.district)}` : ''}</span>
+          <span class="shc-mini-label">${escapeHtml(t.mandi_summary_min || 'Minimum Price')}</span>
+          <strong>${formatINR(summaryStats.minPrice)}/qtl</strong>
+          <span class="field-hint">${escapeHtml(minLoc || mb.district || mb.state || '—')}</span>
         </div>
         <div class="mandi-compare-stat">
-          <span class="shc-mini-label">${escapeHtml(t.mandi_compare_lowest)}</span>
-          <strong>${formatINR(low.modal)}/qtl</strong>
-          <span class="field-hint">${escapeHtml(low.market)}${low.district ? `, ${escapeHtml(low.district)}` : ''}</span>
+          <span class="shc-mini-label">${escapeHtml(t.mandi_summary_max || 'Maximum Price')}</span>
+          <strong>${formatINR(summaryStats.maxPrice)}/qtl</strong>
+          <span class="field-hint">${escapeHtml(maxLoc || mb.district || mb.state || '—')}</span>
         </div>
         <div class="mandi-compare-stat">
-          <span class="shc-mini-label">${escapeHtml(t.mandi_compare_spread)}</span>
-          <strong>${formatINR(spread)}/qtl</strong>
-          <span class="field-hint">${uniqueMarkets.length} APMCs</span>
+          <span class="shc-mini-label">${escapeHtml(t.mandi_summary_modal || 'Modal Price Summary')}</span>
+          <strong>${modalHeadline}</strong>
+          <span class="field-hint">${escapeHtml(modalHint)}</span>
         </div>
       `;
       compareBox.hidden = false;
@@ -7485,12 +7737,12 @@ function renderMandiDashboard() {
     tbody.innerHTML = '';
     mobileCards.innerHTML = '';
 
-    if (mb.records.length === 0) {
+    if (displayRecords.length === 0) {
       pricesWrap.hidden = true;
       if (cedaAttribEl) cedaAttribEl.hidden = true;
     } else {
       let hasCedaRecords = false;
-      mb.records.forEach((rec) => {
+      displayRecords.forEach((rec) => {
         const rawRecStatus = rec.data_status || 'live';
         const isRef = rawRecStatus === 'reference';
         const isDelayed = !isRef && Boolean(rec.is_delayed || rawRecStatus === 'delayed' || rawRecStatus === 'stored');
@@ -7587,14 +7839,17 @@ function scheduleMandiAutoRetry(reasonMessage) {
   }, delaySec * 1000);
 }
 
-function saveMandiBoardCache({ commodity, state, records, historyRecords, reportingDate, source }) {
+function saveMandiBoardCache({ commodity, state, district = '', market = '', date = '', records, historyRecords, reportingDate, source }) {
   if (!Array.isArray(records) || records.length === 0) return;
-  const cache = readStorageJSON(MANDI_BOARD_CACHE_KEY, { byKey: {}, lastKey: '' });
+  const cache = readStorageJSON(MANDI_BOARD_CACHE_KEY, { byKey: {} });
   if (!cache.byKey || typeof cache.byKey !== 'object') cache.byKey = {};
-  const key = `${String(commodity || 'ragi').trim().toLowerCase()}|${String(state || 'karnataka').trim().toLowerCase()}`;
+  const key = buildMandiCacheKey({ commodity, state, district, market, date });
   const entry = {
     commodity,
     state,
+    district,
+    market,
+    date,
     records: records.slice(0, 50),
     historyRecords: Array.isArray(historyRecords) ? historyRecords.slice(0, 500) : [],
     reportingDate: reportingDate || (records[0] && records[0].reporting_date) || '',
@@ -7602,31 +7857,28 @@ function saveMandiBoardCache({ commodity, state, records, historyRecords, report
     retrievedAt: new Date().toISOString()
   };
   cache.byKey[key] = entry;
-  cache.lastKey = key;
-  // Cap cache keys cleanly
+  // Cap cache keys cleanly without cross-district fallback
   const keys = Object.keys(cache.byKey);
-  if (keys.length > 15) {
+  if (keys.length > 25) {
     delete cache.byKey[keys[0]];
   }
   writeStorageJSON(MANDI_BOARD_CACHE_KEY, cache);
 }
 
-function readMandiBoardCache(commodity, state) {
+function readMandiBoardCache({ commodity, state, district = '', market = '', date = '' } = {}) {
   const cache = readStorageJSON(MANDI_BOARD_CACHE_KEY, null);
   if (!cache || !cache.byKey || typeof cache.byKey !== 'object') return null;
-  const commLow = String(commodity || '').trim().toLowerCase();
-  const stateLow = String(state || '').trim().toLowerCase();
-  const exact = cache.byKey[`${commLow}|${stateLow}`];
-  if (exact && Array.isArray(exact.records) && exact.records.length > 0) return exact;
-  for (const [k, entry] of Object.entries(cache.byKey)) {
-    if (k.startsWith(`${commLow}|`) && entry && Array.isArray(entry.records) && entry.records.length > 0) {
-      return entry;
-    }
+  const key = buildMandiCacheKey({ commodity, state, district, market, date });
+  const exact = cache.byKey[key];
+  if (!exact || !Array.isArray(exact.records) || exact.records.length === 0) {
+    return null;
   }
-  if (cache.lastKey && cache.byKey[cache.lastKey] && Array.isArray(cache.byKey[cache.lastKey].records)) {
-    return cache.byKey[cache.lastKey];
-  }
-  return null;
+  const filtered = filterMandiRecordsByQuery(exact.records, { commodity, state, district, market, date });
+  if (filtered.length === 0) return null;
+  return {
+    ...exact,
+    records: filtered
+  };
 }
 
 function buildDatasetReferenceMandiFallback(commodity, state, district) {
@@ -7658,7 +7910,7 @@ function buildDatasetReferenceMandiFallback(commodity, state, district) {
       commodity: cropLabel,
       variety: 'Dataset Reference Range',
       state: state && state !== 'All India' ? state : 'Karnataka',
-      district: district || 'Regional Reference',
+      district: district ? `${district} (Reference Estimate Only)` : 'Regional Reference',
       market: 'AgroGuide Reference Dataset',
       min_price: Number.isFinite(Number(range.min)) ? Number(range.min) : null,
       max_price: Number.isFinite(Number(range.max)) ? Number(range.max) : null,
@@ -7702,16 +7954,21 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
   const marketSel = document.getElementById('mandi-market-select');
   const dateInput = document.getElementById('mandi-date-input');
 
-  const commodity = (cropInput && cropInput.value.trim()) || 'Ragi';
+  const commodity = (cropInput && cropInput.value.trim()) || appState.mandiBoard.commodity || 'Ragi';
   if (compareNearby && distSel) {
     distSel.value = '';
     if (marketSel) marketSel.value = '';
   }
 
-  const state = stateSel ? stateSel.value : appState.mandiBoard.state || 'Karnataka';
-  const district = distSel ? distSel.value : appState.mandiBoard.district;
-  const market = compareNearby ? '' : marketSel ? marketSel.value : '';
-  const selectedDate = dateInput ? dateInput.value.trim() : appState.mandiBoard.date;
+  const state = stateSel && stateSel.value ? stateSel.value : appState.mandiBoard.state || 'Karnataka';
+  const district = compareNearby ? '' : distSel ? distSel.value : appState.mandiBoard.district;
+  const market = compareNearby
+    ? ''
+    : marketSel && marketSel.value !== undefined
+    ? marketSel.value
+    : appState.mandiBoard.market;
+  const selectedDate = dateInput && dateInput.value !== undefined ? dateInput.value.trim() : appState.mandiBoard.date;
+  const queryKey = buildMandiCacheKey({ commodity, state, district, market, date: selectedDate });
 
   appState.mandiBoard.commodity = commodity;
   appState.mandiBoard.state = state;
@@ -7720,22 +7977,34 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
   appState.mandiBoard.date = selectedDate;
   appState.mandiBoard.compareNearby = compareNearby;
   appState.mandiBoard.loading = true;
+  if (appState.mandiBoard.lastQueryKey !== queryKey) {
+    appState.mandiBoard.records = [];
+  }
   renderMandiQuickChips();
   renderMandiDashboard();
 
   const applyFallbackToMandiBoard = (reasonMsg, { isStatic = false } = {}) => {
-    const prevSame =
+    const prevExact =
+      appState.mandiBoard.lastQueryKey === queryKey &&
       Array.isArray(appState.mandiBoard.records) &&
       appState.mandiBoard.records.length > 0 &&
-      !appState.mandiBoard.isReferenceDataset &&
-      String(appState.mandiBoard.records[0].commodity || '').toLowerCase().includes(commodity.toLowerCase())
+      !appState.mandiBoard.isReferenceDataset
+        ? filterMandiRecordsByQuery(appState.mandiBoard.records, {
+            commodity,
+            state,
+            district,
+            market,
+            date: selectedDate
+          })
+        : [];
+    const diskCached =
+      prevExact.length > 0
         ? {
-            records: appState.mandiBoard.records,
+            records: prevExact,
             historyRecords: appState.mandiBoard.historyRecords,
             reportingDate: appState.mandiBoard.reportingDate
           }
-        : null;
-    const diskCached = prevSame || readMandiBoardCache(commodity, state);
+        : readMandiBoardCache({ commodity, state, district, market, date: selectedDate });
     if (diskCached && Array.isArray(diskCached.records) && diskCached.records.length > 0) {
       appState.mandiBoard.records = diskCached.records.map((r) => ({
         ...r,
@@ -7751,6 +8020,7 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
       appState.mandiBoard.isPrevRetrieved = true;
       appState.mandiBoard.isReferenceDataset = false;
       appState.mandiBoard.staticUnavailable = false;
+      appState.mandiBoard.lastQueryKey = queryKey;
       appState.mandiBoard.reportingDate =
         diskCached.reportingDate || diskCached.records[0]?.reporting_date || '';
       appState.mandiBoard.message = reasonMsg;
@@ -7769,6 +8039,7 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
       appState.mandiBoard.isPrevRetrieved = false;
       appState.mandiBoard.isReferenceDataset = true;
       appState.mandiBoard.staticUnavailable = false;
+      appState.mandiBoard.lastQueryKey = queryKey;
       appState.mandiBoard.reportingDate = ref.reportingDate;
       appState.mandiBoard.message = reasonMsg;
       return;
@@ -7782,6 +8053,7 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
     appState.mandiBoard.isPrevRetrieved = false;
     appState.mandiBoard.isReferenceDataset = false;
     appState.mandiBoard.staticUnavailable = isStatic;
+    appState.mandiBoard.lastQueryKey = queryKey;
     appState.mandiBoard.message = reasonMsg;
   };
 
@@ -7834,7 +8106,12 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
   });
 
   if (histRes.body && Array.isArray(histRes.body.records) && histRes.body.records.length > 0) {
-    appState.mandiBoard.historyRecords = histRes.body.records;
+    appState.mandiBoard.historyRecords = filterMandiRecordsByQuery(histRes.body.records, {
+      commodity,
+      state,
+      district,
+      market
+    });
     appState.mandiBoard.historyStatus = histRes.body.data_status || 'historical';
     appState.mandiBoard.historyMessage = histRes.body.message || '';
   } else {
@@ -7843,15 +8120,21 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
     appState.mandiBoard.historyMessage = (histRes.body && histRes.body.message) || '';
   }
 
-  const hasValidLiveRows = Boolean(
-    dailyRes.ok &&
-      dailyRes.body &&
-      dailyRes.body.ok &&
-      Array.isArray(dailyRes.body.records) &&
-      dailyRes.body.records.length > 0
-  );
+  const rawDailyRecords =
+    dailyRes.ok && dailyRes.body && dailyRes.body.ok && Array.isArray(dailyRes.body.records)
+      ? dailyRes.body.records
+      : null;
+  const filteredDailyRecords = rawDailyRecords
+    ? filterMandiRecordsByQuery(rawDailyRecords, {
+        commodity,
+        state,
+        district,
+        market,
+        date: selectedDate
+      })
+    : [];
 
-  if (hasValidLiveRows) {
+  if (filteredDailyRecords.length > 0) {
     mandiAutoRetryCount = 0;
     const responseStatus = dailyRes.body.data_status || 'live';
     const forceNonLiveRecStatus =
@@ -7859,8 +8142,8 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
         ? responseStatus
         : null;
     appState.mandiBoard.records = forceNonLiveRecStatus
-      ? dailyRes.body.records.map((r) => ({ ...r, data_status: forceNonLiveRecStatus, is_delayed: true }))
-      : dailyRes.body.records;
+      ? filteredDailyRecords.map((r) => ({ ...r, data_status: forceNonLiveRecStatus, is_delayed: true }))
+      : filteredDailyRecords;
     appState.mandiBoard.dailyStatus = responseStatus;
     appState.mandiBoard.isDelayed = Boolean(
       dailyRes.body.is_delayed ||
@@ -7871,10 +8154,11 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
     );
     appState.mandiBoard.isPrevRetrieved = Boolean(dailyRes.body.is_stored_fallback);
     appState.mandiBoard.isReferenceDataset = responseStatus === 'reference';
+    appState.mandiBoard.lastQueryKey = queryKey;
     appState.mandiBoard.reportingDate =
-      dailyRes.body.reporting_date || dailyRes.body.records[0]?.reporting_date || '';
+      dailyRes.body.reporting_date || filteredDailyRecords[0]?.reporting_date || '';
     appState.mandiBoard.source =
-      dailyRes.body.source || dailyRes.body.records[0]?.source || 'Agmarknet (data.gov.in) & CEDA Ashoka Agricultural Markets';
+      dailyRes.body.source || filteredDailyRecords[0]?.source || 'Agmarknet (data.gov.in) & CEDA Ashoka Agricultural Markets';
     appState.mandiBoard.sourceUrl =
       dailyRes.body.source_url ||
       (String(appState.mandiBoard.source).toLowerCase().includes('ceda')
@@ -7917,7 +8201,10 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
     saveMandiBoardCache({
       commodity,
       state,
-      records: dailyRes.body.records,
+      district,
+      market,
+      date: selectedDate,
+      records: appState.mandiBoard.records,
       historyRecords: appState.mandiBoard.historyRecords,
       reportingDate: appState.mandiBoard.reportingDate,
       source: dailyRes.body.source
@@ -7925,16 +8212,17 @@ async function loadMandiDashboard({ compareNearby = false, forceRefresh = false,
     if (dailyRes.body.is_stored_fallback) {
       scheduleMandiAutoRetry(dailyRes.body.fallback_reason || dailyRes.body.message);
     }
-  } else if (dailyRes.ok && dailyRes.body && dailyRes.body.ok && Array.isArray(dailyRes.body.records) && dailyRes.body.records.length === 0 && selectedDate) {
+  } else if (dailyRes.ok && dailyRes.body && dailyRes.body.ok && Array.isArray(dailyRes.body.records)) {
     mandiAutoRetryCount = 0;
     appState.mandiBoard.records = [];
     appState.mandiBoard.dailyStatus = 'empty';
     appState.mandiBoard.isDelayed = false;
     appState.mandiBoard.isPrevRetrieved = false;
     appState.mandiBoard.isReferenceDataset = false;
+    appState.mandiBoard.lastQueryKey = queryKey;
     appState.mandiBoard.reportingDate = '';
-    appState.mandiBoard.source = dailyRes.body.source || 'CEDA Ashoka Agri Market Data API (Agmarknet)';
-    appState.mandiBoard.sourceUrl = dailyRes.body.source_url || 'https://api.ceda.ashoka.edu.in/';
+    appState.mandiBoard.source = dailyRes.body.source || 'Agmarknet via data.gov.in';
+    appState.mandiBoard.sourceUrl = dailyRes.body.source_url || 'https://data.gov.in/';
     appState.mandiBoard.message = dailyRes.body.message || '';
   } else {
     const rawErr =
@@ -9380,19 +9668,27 @@ async function initApp() {
       appState.mandiBoard.state = mandiStateSel.value || 'Karnataka';
       appState.mandiBoard.district = '';
       appState.mandiBoard.market = '';
+      appState.mandiBoard.records = [];
+      appState.mandiBoard.lastQueryKey = '';
       populateMandiDistrictSelect();
+      refreshMandiMarketOptions([]);
       loadMandiDashboard({ compareNearby: false });
     });
   }
   if (mandiDistrictSel) {
     mandiDistrictSel.addEventListener('change', () => {
+      appState.mandiBoard.district = mandiDistrictSel.value || '';
       if (mandiMarketSel) mandiMarketSel.value = '';
       appState.mandiBoard.market = '';
+      appState.mandiBoard.records = [];
+      appState.mandiBoard.lastQueryKey = '';
+      refreshMandiMarketOptions([]);
       loadMandiDashboard({ compareNearby: false });
     });
   }
   if (mandiMarketSel) {
     mandiMarketSel.addEventListener('change', () => {
+      appState.mandiBoard.market = mandiMarketSel.value || '';
       loadMandiDashboard({ compareNearby: false });
     });
   }
@@ -9510,6 +9806,13 @@ export {
   getConfiguredApiOrigin,
   loadMandiDashboard,
   renderMandiDashboard,
+  populateMandiDistrictSelect,
+  refreshMandiMarketOptions,
+  filterMandiRecordsByQuery,
+  computeMandiSummaryStats,
+  buildMandiCacheKey,
+  normalizeMandiDistrictName,
+  normalizeMandiMarketName,
   extractNominatimAddressClient,
   detectAndApplyLiveLocation,
   fetchWeatherForecast,
