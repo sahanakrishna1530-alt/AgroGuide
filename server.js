@@ -1327,7 +1327,7 @@ function agmarknetUnavailable(reason, diagnostics = null) {
   return payload;
 }
 
-function cedaUnavailable(reason, { httpStatus = null, errorCode = 'ceda_unavailable' } = {}) {
+function cedaUnavailable(reason, { httpStatus = null, errorCode = 'ceda_unavailable', retryAfterSeconds = null } = {}) {
   return {
     ok: false,
     data_status: 'unavailable',
@@ -1341,6 +1341,7 @@ function cedaUnavailable(reason, { httpStatus = null, errorCode = 'ceda_unavaila
     records: [],
     http_status: httpStatus,
     error_code: errorCode,
+    ...(retryAfterSeconds ? { retry_after_seconds: retryAfterSeconds } : {}),
     message: reason
   };
 }
@@ -1565,6 +1566,15 @@ export function createApp({
   let farmerDb;
   try {
     farmerDb = new AgroGuideDatabase(config.dbPath, config.sessionSecret);
+    if (
+      (process.env.RENDER || process.env.NODE_ENV === 'production') &&
+      !String(process.env.DB_PATH || '').trim() &&
+      !String(process.env.AGROGUIDE_DATA_DIR || '').trim()
+    ) {
+      console.warn(
+        'AgroGuide SQLite is using default project storage without DB_PATH or AGROGUIDE_DATA_DIR. On ephemeral hosts such as Render, mount a persistent disk and set DB_PATH or AGROGUIDE_DATA_DIR so farmer accounts survive redeploys.'
+      );
+    }
   } catch (err) {
     const tmpDbPath = path.join(os.tmpdir(), 'agroguide-data', '.agroguide.db');
     if (config.dbPath !== tmpDbPath && config.dbPath !== ':memory:') {
@@ -1599,6 +1609,7 @@ export function createApp({
   const cedaInFlight = new Map();
   const cedaPriceInFlight = new Map();
   let cedaRateLimitUntilMs = 0;
+  let cedaConsecutive429s = 0;
   let cedaPriceQueue = Promise.resolve();
   let lastCedaAuthCheck = { ok: null, httpStatus: null, message: '', checkedAtMs: 0 };
 
@@ -1619,25 +1630,32 @@ export function createApp({
     if (remainingSec > 0) {
       return cedaUnavailable(
         `CEDA API rate limit cooldown active. Please retry in ~${remainingSec} seconds.`,
-        { httpStatus: 429, errorCode: 'rate_limited_429' }
+        { httpStatus: 429, errorCode: 'rate_limited_429', retryAfterSeconds: remainingSec }
       );
     }
     return null;
   }
 
   function noteCedaRateLimitResponse(resp) {
-    const retryAfter = Number.parseInt(resp?.headers?.get?.('retry-after') || '', 10);
-    const cooldownSec = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 60) : 25;
+    cedaConsecutive429s = Math.min(cedaConsecutive429s + 1, 5);
+    const retryAfterHeader = parseRetryAfterSeconds(resp?.headers?.get?.('retry-after'));
+    const backoffSec = Math.min(25 * 2 ** (cedaConsecutive429s - 1), 300);
+    const cooldownSec = retryAfterHeader ? Math.min(Math.max(retryAfterHeader, 5), 300) : backoffSec;
     cedaRateLimitUntilMs = Date.now() + cooldownSec * 1000;
+    return cooldownSec;
   }
 
-  function readCedaDiskMeta(key, maxAgeSeconds = 86400) {
+  function noteCedaRequestSucceeded() {
+    cedaConsecutive429s = 0;
+  }
+
+  function readCedaDiskMeta(key, maxAgeSeconds = 86400, allowStale = false) {
     try {
       if (!config.cedaMetaCachePath || !fs.existsSync(config.cedaMetaCachePath)) return null;
       const raw = JSON.parse(fs.readFileSync(config.cedaMetaCachePath, 'utf-8'));
       const entry = raw && raw[key];
       if (!entry || !entry.savedAtMs || !entry.payload) return null;
-      if ((Date.now() - entry.savedAtMs) / 1000 > maxAgeSeconds) return null;
+      if (!allowStale && (Date.now() - entry.savedAtMs) / 1000 > maxAgeSeconds) return null;
       return entry.payload;
     } catch {
       return null;
@@ -1815,12 +1833,23 @@ export function createApp({
 
   async function fetchCedaCommodities({ forceRefresh = false } = {}) {
     const cacheParams = { endpoint: 'ceda_commodities' };
+    const loadStaleCommodities = () => {
+      const diskStale = readCedaDiskMeta('commodities', 86400, true);
+      if (diskStale && Array.isArray(diskStale.commodities) && diskStale.commodities.length > 0) {
+        const commodities = normalizeCedaCommoditiesList(diskStale.commodities);
+        if (commodities.length > 0) {
+          return { ...diskStale, commodities, data_status: 'cached', is_delayed: true };
+        }
+      }
+      return null;
+    };
+
     if (!forceRefresh) {
       const cached = marketCache.get('ceda_meta', cacheParams, config.historicalCacheTtlSeconds);
       if (cached) {
         return { ...cached.payload, data_status: 'cached' };
       }
-      const diskCached = readCedaDiskMeta('commodities');
+      const diskCached = readCedaDiskMeta('commodities', 86400);
       if (diskCached && Array.isArray(diskCached.commodities) && diskCached.commodities.length > 0) {
         const normalizedDisk = {
           ...diskCached,
@@ -1837,7 +1866,13 @@ export function createApp({
       return cedaUnavailable('CEDA_API_KEY is not configured.', { errorCode: 'missing_key' });
     }
     const cooldownErr = checkCedaRateLimitCooldown();
-    if (cooldownErr) return cooldownErr;
+    if (cooldownErr) {
+      if (!forceRefresh) {
+        const staleFallback = loadStaleCommodities();
+        if (staleFallback) return staleFallback;
+      }
+      return cooldownErr;
+    }
 
     const flightKey = forceRefresh ? 'commodities:live' : 'commodities';
     if (cedaInFlight.has(flightKey)) {
@@ -1847,11 +1882,17 @@ export function createApp({
     const work = (async () => {
       let resp;
       try {
-        resp = await fetchImpl(`${config.cedaBaseUrl}/agmarknet/commodities`, {
-          headers: cedaHeaders(),
-          signal: AbortSignal.timeout(config.requestTimeoutMs)
-        });
+        resp = await scheduleCedaPriceRequest(() =>
+          fetchImpl(`${config.cedaBaseUrl}/agmarknet/commodities`, {
+            headers: cedaHeaders(),
+            signal: AbortSignal.timeout(config.requestTimeoutMs)
+          })
+        );
       } catch (err) {
+        if (!forceRefresh) {
+          const staleFallback = loadStaleCommodities();
+          if (staleFallback) return staleFallback;
+        }
         if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
           return cedaUnavailable('CEDA API request timed out.', { errorCode: 'timeout' });
         }
@@ -1865,14 +1906,22 @@ export function createApp({
         return cedaUnavailable(errMsg, { httpStatus: resp.status, errorCode: `auth_failed_${resp.status}` });
       }
       if (resp.status === 429) {
-        noteCedaRateLimitResponse(resp);
+        const retryAfterSeconds = noteCedaRateLimitResponse(resp);
+        if (!forceRefresh) {
+          const staleFallback = loadStaleCommodities();
+          if (staleFallback) return staleFallback;
+        }
         const msg = await safeParseJsonMessage(resp);
         return cedaUnavailable(
           `CEDA API rate limit exceeded (429${msg ? `: ${msg}` : ''}).`,
-          { httpStatus: 429, errorCode: 'rate_limited_429' }
+          { httpStatus: 429, errorCode: 'rate_limited_429', retryAfterSeconds }
         );
       }
       if (resp.status >= 400) {
+        if (!forceRefresh && resp.status >= 500) {
+          const staleFallback = loadStaleCommodities();
+          if (staleFallback) return staleFallback;
+        }
         const msg = await safeParseJsonMessage(resp);
         return cedaUnavailable(
           `CEDA API returned HTTP ${resp.status}${msg ? `: ${msg}` : ''}.`,
@@ -1895,6 +1944,7 @@ export function createApp({
         );
       }
       const items = normalizeCedaCommoditiesList(rawItems);
+      noteCedaRequestSucceeded();
       lastCedaAuthCheck = { ok: true, httpStatus: resp.status, message: 'Authenticated', checkedAtMs: Date.now() };
 
       const result = {
@@ -1920,12 +1970,23 @@ export function createApp({
 
   async function fetchCedaGeographies({ forceRefresh = false } = {}) {
     const cacheParams = { endpoint: 'ceda_geographies' };
+    const loadStaleGeographies = () => {
+      const diskStale = readCedaDiskMeta('geographies', 86400, true);
+      if (diskStale && Array.isArray(diskStale.geographies) && diskStale.geographies.length > 0) {
+        const geographies = normalizeCedaGeographiesList(diskStale.geographies);
+        if (geographies.length > 0) {
+          return { ...diskStale, geographies, data_status: 'cached', is_delayed: true };
+        }
+      }
+      return null;
+    };
+
     if (!forceRefresh) {
       const cached = marketCache.get('ceda_meta', cacheParams, config.historicalCacheTtlSeconds);
       if (cached) {
         return { ...cached.payload, data_status: 'cached' };
       }
-      const diskCached = readCedaDiskMeta('geographies');
+      const diskCached = readCedaDiskMeta('geographies', 86400);
       if (diskCached && Array.isArray(diskCached.geographies) && diskCached.geographies.length > 0) {
         const normalizedDisk = {
           ...diskCached,
@@ -1942,7 +2003,13 @@ export function createApp({
       return cedaUnavailable('CEDA_API_KEY is not configured.', { errorCode: 'missing_key' });
     }
     const cooldownErr = checkCedaRateLimitCooldown();
-    if (cooldownErr) return cooldownErr;
+    if (cooldownErr) {
+      if (!forceRefresh) {
+        const staleFallback = loadStaleGeographies();
+        if (staleFallback) return staleFallback;
+      }
+      return cooldownErr;
+    }
 
     const flightKey = forceRefresh ? 'geographies:live' : 'geographies';
     if (cedaInFlight.has(flightKey)) {
@@ -1952,11 +2019,17 @@ export function createApp({
     const work = (async () => {
       let resp;
       try {
-        resp = await fetchImpl(`${config.cedaBaseUrl}/agmarknet/geographies`, {
-          headers: cedaHeaders(),
-          signal: AbortSignal.timeout(config.requestTimeoutMs)
-        });
+        resp = await scheduleCedaPriceRequest(() =>
+          fetchImpl(`${config.cedaBaseUrl}/agmarknet/geographies`, {
+            headers: cedaHeaders(),
+            signal: AbortSignal.timeout(config.requestTimeoutMs)
+          })
+        );
       } catch (err) {
+        if (!forceRefresh) {
+          const staleFallback = loadStaleGeographies();
+          if (staleFallback) return staleFallback;
+        }
         if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
           return cedaUnavailable('CEDA geographies request timed out.', { errorCode: 'timeout' });
         }
@@ -1970,14 +2043,22 @@ export function createApp({
         return cedaUnavailable(errMsg, { httpStatus: resp.status, errorCode: `auth_failed_${resp.status}` });
       }
       if (resp.status === 429) {
-        noteCedaRateLimitResponse(resp);
+        const retryAfterSeconds = noteCedaRateLimitResponse(resp);
+        if (!forceRefresh) {
+          const staleFallback = loadStaleGeographies();
+          if (staleFallback) return staleFallback;
+        }
         const msg = await safeParseJsonMessage(resp);
         return cedaUnavailable(
           `CEDA API rate limit exceeded (429${msg ? `: ${msg}` : ''}).`,
-          { httpStatus: 429, errorCode: 'rate_limited_429' }
+          { httpStatus: 429, errorCode: 'rate_limited_429', retryAfterSeconds }
         );
       }
       if (resp.status >= 400) {
+        if (!forceRefresh && resp.status >= 500) {
+          const staleFallback = loadStaleGeographies();
+          if (staleFallback) return staleFallback;
+        }
         const msg = await safeParseJsonMessage(resp);
         return cedaUnavailable(
           `CEDA geographies failed (${resp.status}${msg ? `: ${msg}` : ''}).`,
@@ -2000,6 +2081,7 @@ export function createApp({
         );
       }
       const geographies = normalizeCedaGeographiesList(rawGeos);
+      noteCedaRequestSucceeded();
 
       const result = {
         ok: true,
@@ -2014,11 +2096,11 @@ export function createApp({
       return result;
     })();
 
-    cedaInFlight.set('geographies', work);
+    cedaInFlight.set(flightKey, work);
     try {
       return await work;
     } finally {
-      cedaInFlight.delete('geographies');
+      cedaInFlight.delete(flightKey);
     }
   }
 
@@ -2146,7 +2228,16 @@ export function createApp({
           })
         );
         if (resp.status === 429) {
-          noteCedaRateLimitResponse(resp);
+          const retryAfterSeconds = noteCedaRateLimitResponse(resp);
+          const msg = await safeParseJsonMessage(resp);
+          return {
+            ok: false,
+            markets: [],
+            http_status: 429,
+            error_code: 'rate_limited_429',
+            retry_after_seconds: retryAfterSeconds,
+            message: msg || `CEDA markets returned HTTP 429.`
+          };
         }
         if (!resp.ok) {
           const msg = await safeParseJsonMessage(resp);
@@ -2154,10 +2245,11 @@ export function createApp({
             ok: false,
             markets: [],
             http_status: resp.status,
-            error_code: resp.status === 429 ? 'rate_limited_429' : `http_${resp.status}`,
+            error_code: `http_${resp.status}`,
             message: msg || `CEDA markets returned HTTP ${resp.status}.`
           };
         }
+        noteCedaRequestSucceeded();
         const json = await resp.json();
         const markets = extractCedaList(json, 'data') || [];
         const result = { ok: true, markets };
@@ -2236,12 +2328,12 @@ export function createApp({
         return { error: cedaUnavailable(errMsg, { httpStatus: resp.status, errorCode: `auth_failed_${resp.status}` }) };
       }
       if (resp.status === 429) {
-        noteCedaRateLimitResponse(resp);
+        const retryAfterSeconds = noteCedaRateLimitResponse(resp);
         const msg = await safeParseJsonMessage(resp);
         return {
           error: cedaUnavailable(
             `CEDA API rate limit exceeded (429${msg ? `: ${msg}` : ''}).`,
-            { httpStatus: 429, errorCode: 'rate_limited_429' }
+            { httpStatus: 429, errorCode: 'rate_limited_429', retryAfterSeconds }
           )
         };
       }
@@ -2271,6 +2363,7 @@ export function createApp({
           )
         };
       }
+      noteCedaRequestSucceeded();
       lastCedaAuthCheck = { ok: true, httpStatus: resp.status, message: 'Authenticated', checkedAtMs: Date.now() };
       return { rawJson, rawRows };
     };
@@ -2372,6 +2465,8 @@ export function createApp({
     return {
       ok: true,
       data_status: topStatus,
+      is_live: topStatus === 'live',
+      is_cached: false,
       is_delayed: topStatus !== 'live',
       source: CEDA_SOURCE,
       source_url: CEDA_PORTAL_URL,
@@ -2430,6 +2525,9 @@ export function createApp({
         return {
           ...cached.payload,
           data_status: 'cached',
+          is_live: false,
+          is_cached: true,
+          is_delayed: true,
           cached_at: cached.cached_at,
           count: cachedRecs.length,
           records: cachedRecs
@@ -2538,6 +2636,9 @@ export function createApp({
               return {
                 ...stale.payload,
                 data_status: 'cached',
+                is_live: false,
+                is_cached: true,
+                is_delayed: true,
                 cached_at: stale.cached_at,
                 warning: `${result.message} Showing previously cached CEDA prices.`,
                 count: filteredStale.length,
@@ -3196,6 +3297,8 @@ export function createApp({
 
       let chosenRecords = null;
       let lastStateRecoveryRecords = [];
+      let lastStateRecoveryDetail = null;
+      let lastStateRecoveryPagination = null;
       let activeSlot = configuredSlots[0].slot;
       const failedSlotsThisRequest = new Set();
 
@@ -3318,7 +3421,11 @@ export function createApp({
           });
           if (stateRecoveryRes.stop) break outerLoop;
           if (Array.isArray(stateRecoveryRes.records) && stateRecoveryRes.records.length > 0) {
-            lastStateRecoveryRecords = stateRecoveryRes.records;
+            if (stateRecoveryRes.records.length >= lastStateRecoveryRecords.length) {
+              lastStateRecoveryRecords = stateRecoveryRes.records;
+              lastStateRecoveryDetail = diagnostics.agmarknet_detail;
+              lastStateRecoveryPagination = diagnostics.agmarknet_pagination;
+            }
             const matchedInState = stateRecoveryRes.records.filter((item) => {
               if (!item || typeof item !== 'object') return false;
               const rawDist = String(
@@ -3332,6 +3439,11 @@ export function createApp({
             }
           }
         }
+      }
+
+      if (chosenRecords && chosenRecords.length === 0 && lastStateRecoveryRecords.length > 0) {
+        if (lastStateRecoveryDetail) diagnostics.agmarknet_detail = lastStateRecoveryDetail;
+        if (lastStateRecoveryPagination) diagnostics.agmarknet_pagination = lastStateRecoveryPagination;
       }
 
       if (chosenRecords !== null) {
@@ -3713,13 +3825,35 @@ export function createApp({
     return map;
   }
 
-  function extractFarmerToken(req) {
+  function isAllowedOriginForCookieMutation(req) {
+    const reqOrigin = String(req.headers.origin || '').trim();
+    if (!reqOrigin) return true;
+    if (explicitOriginAllowlist.length > 0) {
+      return explicitOriginAllowlist.includes(reqOrigin);
+    }
+    try {
+      const parsedOrigin = new URL(reqOrigin);
+      const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(':')[0].toLowerCase();
+      const originHost = parsedOrigin.hostname.toLowerCase();
+      const isSameHost = Boolean(reqHost && originHost === reqHost);
+      const isKnownHosting =
+        originHost === 'sahanakrishna1530-alt.github.io' ||
+        originHost === 'localhost' ||
+        originHost === '127.0.0.1' ||
+        originHost.endsWith('.run.app');
+      return isSameHost || isKnownHosting;
+    } catch {
+      return false;
+    }
+  }
+
+  function extractFarmerAuth(req) {
     const authHeader = String(req.headers.authorization || '').trim();
     const bearer = /^Bearer\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(authHeader);
-    if (bearer) return bearer[1];
+    if (bearer) return { token: bearer[1], source: 'bearer' };
     const cookies = parseCookieHeader(req.headers.cookie);
-    if (cookies.agroguide_session) return cookies.agroguide_session;
-    return '';
+    if (cookies.agroguide_session) return { token: cookies.agroguide_session, source: 'cookie' };
+    return { token: '', source: 'none' };
   }
 
   function setSessionCookie(req, res, token) {
@@ -3755,9 +3889,19 @@ export function createApp({
   }
 
   function requireFarmer(req, res, next) {
-    const token = extractFarmerToken(req);
+    const { token, source } = extractFarmerAuth(req);
+    const isStateChanging = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method);
+    if (source === 'cookie' && isStateChanging && !isAllowedOriginForCookieMutation(req)) {
+      return res.status(403).json({
+        ok: false,
+        message: 'Cross-origin session request denied.'
+      });
+    }
     const decoded = farmerDb.verifySessionToken(token);
     if (!decoded) {
+      if (source === 'cookie') {
+        clearSessionCookie(req, res);
+      }
       return res.status(401).json({
         ok: false,
         message: 'Please sign in to access your farmer profile and saved chats.'
@@ -3765,6 +3909,9 @@ export function createApp({
     }
     const farmer = farmerDb.getFarmerById(decoded.sub);
     if (!farmer) {
+      if (source === 'cookie') {
+        clearSessionCookie(req, res);
+      }
       return res.status(401).json({
         ok: false,
         message: 'Farmer session expired or account not found.'
@@ -5407,6 +5554,8 @@ export function createApp({
 
     // 2. CEDA Agri Market Data API history (uses 7-day cache unless ?refresh=1)
     let cedaFailureMessage = '';
+    let cedaFailureCode = '';
+    let cedaRetryAfterSeconds = null;
     if (config.cedaApiKey) {
       const cedaRes = await fetchOptionalCedaPrices({
         commodity,
@@ -5423,6 +5572,8 @@ export function createApp({
         return res.status(200).json(cedaRes);
       }
       cedaFailureMessage = cedaRes.message || '';
+      cedaFailureCode = cedaRes.error_code || '';
+      cedaRetryAfterSeconds = cedaRes.retry_after_seconds || null;
     }
 
     if (storedHistory.length > 0) {
@@ -5436,10 +5587,15 @@ export function createApp({
       );
     }
 
+    if (cedaRetryAfterSeconds) {
+      res.setHeader('Retry-After', String(cedaRetryAfterSeconds));
+    }
     return res.status(503).json({
       ok: false,
       data_status: 'unavailable',
       is_delayed: false,
+      error_code: cedaFailureCode || undefined,
+      retry_after_seconds: cedaRetryAfterSeconds || undefined,
       source: 'Official AGMARKNET / CEDA Historical Records',
       source_url: CEDA_PORTAL_URL,
       reporting_date: null,
@@ -5516,6 +5672,9 @@ export function createApp({
   app.get('/api/markets/ceda/commodities', async (req, res) => {
     const commRes = await fetchCedaCommodities();
     if (!commRes.ok) {
+      if (commRes.retry_after_seconds) {
+        res.setHeader('Retry-After', String(commRes.retry_after_seconds));
+      }
       return res.status(commRes.http_status === 401 || commRes.http_status === 403 ? 502 : 503).json(commRes);
     }
     return res.json({
@@ -5535,6 +5694,9 @@ export function createApp({
     }
     const geoRes = await fetchCedaGeographies();
     if (!geoRes.ok) {
+      if (geoRes.retry_after_seconds) {
+        res.setHeader('Retry-After', String(geoRes.retry_after_seconds));
+      }
       return res.status(geoRes.http_status === 401 || geoRes.http_status === 403 ? 502 : 503).json(geoRes);
     }
 
@@ -5733,15 +5895,17 @@ export function createApp({
                 activeSource = CEDA_SOURCE;
                 activeStatus = 'live';
               }
-            } else {
+            } else if (!discoverySucceeded) {
               discoveryFailed = true;
             }
           }
-        } else {
+        } else if (!discoverySucceeded) {
           discoveryFailed = true;
         }
       } catch {
-        discoveryFailed = true;
+        if (!discoverySucceeded) {
+          discoveryFailed = true;
+        }
       }
     }
 

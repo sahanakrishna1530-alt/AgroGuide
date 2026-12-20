@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const PHONE_DIGITS_RE = /^(?:\+?91|0)?([6-9]\d{9})$/;
+const PHONE_DIGITS_RE = /^(?:(?:\+|00)?91|0)?([6-9]\d{9})$/;
 const ALLOWED_LANGS = new Set(['en', 'kn', 'hi']);
 const TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
 
@@ -12,8 +12,16 @@ function nowIso() {
   return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
+function normalizeAsciiDigits(str) {
+  return String(str || '')
+    // Kannada digits ೦-೯ (U+0CE6..U+0CEF)
+    .replace(/[\u0CE6-\u0CEF]/g, (ch) => String(ch.charCodeAt(0) - 0x0ce6))
+    // Devanagari digits ०-९ (U+0966..U+096F)
+    .replace(/[\u0966-\u096F]/g, (ch) => String(ch.charCodeAt(0) - 0x0966));
+}
+
 export function normalizeIdentifier(raw) {
-  const value = String(raw || '').trim();
+  const value = String(raw || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
   if (!value) return null;
 
   if (value.includes('@')) {
@@ -27,7 +35,8 @@ export function normalizeIdentifier(raw) {
     };
   }
 
-  const compact = value.replace(/[\s\-()]/g, '');
+  const ascii = normalizeAsciiDigits(value);
+  const compact = ascii.replace(/[\s\u00A0\-()./]/g, '');
   const phoneMatch = PHONE_DIGITS_RE.exec(compact);
   if (!phoneMatch) return null;
   const mobile10 = phoneMatch[1];
@@ -252,9 +261,16 @@ export class AgroGuideDatabase {
       };
     }
 
-    const existing = this.db
-      .prepare('SELECT id FROM farmers WHERE identifier = ?')
-      .get(parsedIdent.identifier);
+    const existing =
+      parsedIdent.type === 'mobile'
+        ? this.db
+            .prepare(
+              "SELECT id FROM farmers WHERE identifier = ? OR (identifier_type = 'mobile' AND mobile_number = ?)"
+            )
+            .get(parsedIdent.identifier, parsedIdent.mobileNumber)
+        : this.db
+            .prepare('SELECT id FROM farmers WHERE identifier = ?')
+            .get(parsedIdent.identifier);
     if (existing) {
       return {
         ok: false,
@@ -300,8 +316,39 @@ export class AgroGuideDatabase {
     return { ok: true, status: 201, farmer };
   }
 
-  loginFarmer({ identifier, password }) {
-    const parsedIdent = normalizeIdentifier(identifier);
+  findFarmerByNormalizedIdentifier(parsedIdent) {
+    if (!parsedIdent) return null;
+    if (parsedIdent.type === 'mobile') {
+      const direct = this.db
+        .prepare(
+          "SELECT * FROM farmers WHERE identifier = ? OR (identifier_type = 'mobile' AND mobile_number = ?)"
+        )
+        .get(parsedIdent.identifier, parsedIdent.mobileNumber);
+      if (direct) return direct;
+
+      // Read-only fallback for legacy rows stored with formatted mobile values (e.g. +91 / spaces).
+      const candidates = this.db
+        .prepare("SELECT * FROM farmers WHERE identifier_type = 'mobile' OR mobile_number <> ''")
+        .all();
+      for (const candidate of candidates) {
+        const normIdent = normalizeIdentifier(candidate.identifier);
+        const normMobile = normalizeIdentifier(candidate.mobile_number);
+        if (
+          (normIdent && normIdent.type === 'mobile' && normIdent.mobileNumber === parsedIdent.mobileNumber) ||
+          (normMobile && normMobile.type === 'mobile' && normMobile.mobileNumber === parsedIdent.mobileNumber)
+        ) {
+          return candidate;
+        }
+      }
+      return null;
+    }
+    return this.db
+      .prepare('SELECT * FROM farmers WHERE identifier = ?')
+      .get(parsedIdent.identifier);
+  }
+
+  loginFarmer({ identifier, mobileOrEmail, password }) {
+    const parsedIdent = normalizeIdentifier(identifier ?? mobileOrEmail);
     const pwd = String(password || '');
     if (!parsedIdent || !pwd) {
       return {
@@ -311,9 +358,7 @@ export class AgroGuideDatabase {
       };
     }
 
-    const row = this.db
-      .prepare('SELECT * FROM farmers WHERE identifier = ?')
-      .get(parsedIdent.identifier);
+    const row = this.findFarmerByNormalizedIdentifier(parsedIdent);
     if (!row || !verifyPassword(pwd, row.password_salt, row.password_hash)) {
       return {
         ok: false,

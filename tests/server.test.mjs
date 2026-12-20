@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 
 import { createApp, classifyDailyFreshness, extractNominatimAddress } from '../server.js';
+import { normalizeIdentifier } from '../db.js';
 import {
   DEFAULT_MARKET_CONFIG,
   filterSuitableCrops,
@@ -6099,6 +6101,425 @@ test('Production Ragi/Hassan backup-1 discrepancy: state-recovery 21 records acc
     assert.equal(liveRes.records.every((r) => r.district === 'Hassan'), true);
     assert.equal(liveRes.provider_diagnostics.fetch_summary.used_state_recovery_for_summary, false);
     assert.equal(liveRes.provider_diagnostics.fetch_summary.after_filters.final_returned, 2);
+  }, tmpDir);
+});
+
+test('Farmer auth: mobile normalization, legacy lookup, duplicate prevention, cookie auth, CSRF check, and stale cookie clearing', async () => {
+  assert.equal(normalizeIdentifier('9876543210')?.mobileNumber, '9876543210');
+  assert.equal(normalizeIdentifier('+91 98765-43210')?.mobileNumber, '9876543210');
+  assert.equal(normalizeIdentifier('09876543210')?.mobileNumber, '9876543210');
+  assert.equal(normalizeIdentifier('0091 98765.43210')?.mobileNumber, '9876543210');
+  assert.equal(normalizeIdentifier('\u200B98765\u00A043210\uFEFF')?.mobileNumber, '9876543210');
+  // Kannada digits: ೯೮೭೬೫೪೩೨೧೦
+  assert.equal(normalizeIdentifier('೯೮೭೬೫೪೩೨೧೦')?.mobileNumber, '9876543210');
+  // Devanagari digits: ९८७६५४३२१०
+  assert.equal(normalizeIdentifier('९८७६५४३२१०')?.mobileNumber, '9876543210');
+  // Invalid numbers stay rejected
+  assert.equal(normalizeIdentifier('987654321'), null);
+  assert.equal(normalizeIdentifier('98765432101'), null);
+  assert.equal(normalizeIdentifier('5876543210'), null);
+  assert.equal(normalizeIdentifier('12345abcde'), null);
+
+  const sessionSecret = 'test-stable-secret-for-auth-regression';
+  const { tmpDir, config } = makeTempStoreConfig({
+    sessionSecret,
+    dbPath: path.join(os.tmpdir(), `agroguide-auth-reg-${Date.now()}-${Math.random().toString(16).slice(2)}.db`)
+  });
+  const secondDbPath = path.join(tmpDir, 'wiped-after-redeploy.db');
+
+  try {
+    const { app: app1 } = createApp({ config });
+    let staleValidCookie = '';
+
+    await withServer(app1, async (base) => {
+      // Register with formatted mobile number
+      const regRes = await fetch(`${base}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Mahesh Gowda',
+          mobileOrEmail: '+91 98765-43210',
+          password: 'strongpassword1',
+          confirmPassword: 'strongpassword1',
+          state: 'karnataka',
+          district: 'Hassan',
+          village: 'Alur'
+        })
+      });
+      assert.equal(regRes.status, 201);
+      const regData = await regRes.json();
+      assert.equal(regData.farmer.identifier, '9876543210');
+      assert.equal(regData.farmer.mobileNumber, '9876543210');
+
+      // Duplicate registration using a different formatting variant returns 409
+      const dupRes = await fetch(`${base}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Mahesh Clone',
+          mobileOrEmail: '0091 9876543210',
+          password: 'strongpassword1',
+          confirmPassword: 'strongpassword1',
+          state: 'karnataka',
+          district: 'Hassan',
+          village: 'Alur'
+        })
+      });
+      assert.equal(dupRes.status, 409);
+
+      // Invalid mobile rejected cleanly with 400
+      for (const badIdent of ['987654321', '5876543210', '98765432101', 'not-a-phone']) {
+        const badRes = await fetch(`${base}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: badIdent, password: 'strongpassword1' })
+        });
+        assert.equal(badRes.status, 400);
+      }
+
+      // Login with plain 10-digit, 0-prefix, 0091-prefix, Kannada digits, and mobileOrEmail alias
+      for (const payload of [
+        { identifier: '9876543210', password: 'strongpassword1' },
+        { identifier: '09876543210', password: 'strongpassword1' },
+        { identifier: '0091 98765.43210', password: 'strongpassword1' },
+        { identifier: '೯೮೭೬೫೪೩೨೧೦', password: 'strongpassword1' },
+        { mobileOrEmail: '+91 98765 43210', password: 'strongpassword1' }
+      ]) {
+        const loginRes = await fetch(`${base}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        assert.equal(loginRes.status, 200);
+        const loginJson = await loginRes.json();
+        assert.equal(loginJson.ok, true);
+        assert.ok(loginJson.token);
+        const setCookie = loginRes.headers.get('set-cookie') || '';
+        assert.ok(setCookie.includes('agroguide_session='));
+        assert.ok(setCookie.includes('HttpOnly'));
+        staleValidCookie = setCookie.split(';')[0];
+
+        // Both Bearer token and HttpOnly cookie work on protected routes
+        const meBearer = await fetch(`${base}/api/auth/me`, {
+          headers: { Authorization: `Bearer ${loginJson.token}` }
+        });
+        assert.equal(meBearer.status, 200);
+
+        const meCookie = await fetch(`${base}/api/auth/me`, {
+          headers: { Cookie: staleValidCookie }
+        });
+        assert.equal(meCookie.status, 200);
+
+        const convCookie = await fetch(`${base}/api/chat/conversations`, {
+          headers: { Cookie: staleValidCookie }
+        });
+        assert.equal(convCookie.status, 200);
+      }
+
+      // Cross-origin cookie-authenticated mutation is blocked (403)
+      const csrfRes = await fetch(`${base}/api/farmer/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: staleValidCookie,
+          Origin: 'https://untrusted-example.invalid'
+        },
+        body: JSON.stringify({ village: 'Tampered' })
+      });
+      assert.equal(csrfRes.status, 403);
+
+      // Tampered cookie returns 401 AND clears stale cookie
+      const tamperedRes = await fetch(`${base}/api/auth/me`, {
+        headers: { Cookie: 'agroguide_session=tampered.token' }
+      });
+      assert.equal(tamperedRes.status, 401);
+      const tamperedClear = tamperedRes.headers.get('set-cookie') || '';
+      assert.ok(tamperedClear.includes('agroguide_session=;'));
+      assert.ok(tamperedClear.includes('Max-Age=0'));
+
+      // Legacy DB row with formatted identifier ('+91 91234 56789') still logs in cleanly with plain 10 digits
+      const directDb = new DatabaseSync(config.dbPath);
+      const existingRow = directDb
+        .prepare('SELECT password_salt, password_hash, created_at, updated_at FROM farmers LIMIT 1')
+        .get();
+      directDb
+        .prepare(
+          `INSERT INTO farmers (
+            id, name, identifier, identifier_type, mobile_number, email,
+            password_salt, password_hash, state, district, taluk, village,
+            preferred_lang, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          'legacy-formatted-id',
+          'Legacy Farmer',
+          '+91 91234 56789',
+          'mobile',
+          '+91 91234 56789',
+          '',
+          existingRow.password_salt,
+          existingRow.password_hash,
+          'karnataka',
+          'Hassan',
+          '',
+          'Belur',
+          'en',
+          existingRow.created_at,
+          existingRow.updated_at
+        );
+      directDb.close();
+
+      const legacyLogin = await fetch(`${base}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '9123456789', password: 'strongpassword1' })
+      });
+      assert.equal(legacyLogin.status, 200);
+      const legacyJson = await legacyLogin.json();
+      assert.equal(legacyJson.farmer.id, 'legacy-formatted-id');
+    });
+
+    // Simulate Render redeploy where SESSION_SECRET stayed the same but ephemeral DB was replaced
+    const { app: appWiped } = createApp({ config: { ...config, dbPath: secondDbPath } });
+    await withServer(appWiped, async (base) => {
+      const staleRes = await fetch(`${base}/api/auth/me`, {
+        headers: { Cookie: staleValidCookie }
+      });
+      assert.equal(staleRes.status, 401);
+      const staleJson = await staleRes.json();
+      assert.equal(staleJson.message, 'Farmer session expired or account not found.');
+      const clearHeader = staleRes.headers.get('set-cookie') || '';
+      assert.ok(clearHeader.includes('agroguide_session=;'), 'Expected stale cookie to be cleared');
+      assert.ok(clearHeader.includes('Max-Age=0'), 'Expected Max-Age=0 on stale cookie clear');
+    });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(config.dbPath, { force: true });
+  }
+});
+
+test('Mandi live-price & CEDA 429 resilience: Koppal-only isolation, consistent fetch_summary, data.gov.in independence, stale meta fallback, and Retry-After forwarding', async () => {
+  const todayIst = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  const oldDate = '2026-12-10';
+  const { tmpDir, config } = makeTempStoreConfig({
+    dataGovInApiKey: 'test_dgov_primary',
+    dataGovInApiKey2: 'test_dgov_backup1',
+    dataGovInApiKey3: 'test_dgov_backup2',
+    dataGovInApiKey4: 'test_dgov_backup3',
+    cedaApiKey: 'test_ceda_key'
+  });
+
+  // Seed stale (>24h old) CEDA metadata cache to simulate real data/.ceda_meta_cache.json
+  const cedaMetaCachePath = path.join(tmpDir, '.ceda_meta_cache.json');
+  config.cedaMetaCachePath = cedaMetaCachePath;
+  const fourDaysAgo = Date.now() - 4 * 86400 * 1000;
+  fs.writeFileSync(
+    cedaMetaCachePath,
+    JSON.stringify({
+      commodities: {
+        savedAtMs: fourDaysAgo,
+        payload: {
+          ok: true,
+          commodities: [{ id: 101, name: 'Ragi', commodity_id: 101, commodity_name: 'Ragi' }]
+        }
+      },
+      geographies: {
+        savedAtMs: fourDaysAgo,
+        payload: {
+          ok: true,
+          geographies: [
+            {
+              state_id: 29,
+              state_name: 'Karnataka',
+              districts: [
+                { district_id: 1, district_name: 'Hassan' },
+                { district_id: 2, district_name: 'Mandya' },
+                { district_id: 3, district_name: 'Koppal' }
+              ]
+            }
+          ]
+        }
+      }
+    })
+  );
+
+  let backupKeyCalls = 0;
+  let cedaCalls = 0;
+  let scenario = 'koppal_only';
+
+  const mockFetch = async (urlStr) => {
+    const u = new URL(urlStr);
+    if (u.hostname.includes('ceda.ashoka.edu.in')) {
+      cedaCalls += 1;
+      return new Response(JSON.stringify({ message: 'Too many requests' }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json', 'Retry-After': '45' }
+      });
+    }
+
+    if (u.searchParams.get('api-key') !== 'test_dgov_primary') {
+      backupKeyCalls += 1;
+    }
+
+    const district = u.searchParams.get('filters[district]') || '';
+    const commodity = u.searchParams.get('filters[commodity]') || '';
+
+    if (scenario === 'koppal_only') {
+      if (district) {
+        return jsonResponse({ status: 'ok', total: 0, records: [] });
+      }
+      if (commodity === 'Ragi') {
+        return jsonResponse({
+          status: 'ok',
+          total: 1,
+          records: [
+            {
+              state: 'Karnataka',
+              district: 'Koppal',
+              market: 'Gangavathi',
+              commodity: 'Ragi',
+              arrival_date: todayIst,
+              min_price: '3100',
+              max_price: '3300',
+              modal_price: '3200'
+            }
+          ]
+        });
+      }
+      return jsonResponse({ status: 'ok', total: 0, records: [] });
+    }
+
+    if (scenario === 'multi_crop_live_and_delayed') {
+      if (district === 'Hassan' && commodity === 'Groundnut') {
+        return jsonResponse({
+          status: 'ok',
+          total: 1,
+          records: [
+            {
+              state: 'Karnataka',
+              district: 'Hassan',
+              market: 'Arsikere',
+              commodity: 'Groundnut',
+              arrival_date: todayIst,
+              min_price: '6000',
+              max_price: '6500',
+              modal_price: '6250'
+            }
+          ]
+        });
+      }
+      if (district === 'Mandya' && commodity === 'Ragi') {
+        return jsonResponse({
+          status: 'ok',
+          total: 1,
+          records: [
+            {
+              state: 'Karnataka',
+              district: 'Mandya',
+              market: 'Mandya',
+              commodity: 'Ragi',
+              arrival_date: oldDate,
+              min_price: '3000',
+              max_price: '3400',
+              modal_price: '3200'
+            }
+          ]
+        });
+      }
+      if (district === 'Koppal' && commodity === 'Maize') {
+        return jsonResponse({
+          status: 'ok',
+          total: 1,
+          records: [
+            {
+              state: 'Karnataka',
+              district: 'Koppal',
+              market: 'Koppal',
+              commodity: 'Maize',
+              arrival_date: todayIst,
+              min_price: '2050',
+              max_price: '2200',
+              modal_price: '2125'
+            }
+          ]
+        });
+      }
+      return jsonResponse({ status: 'ok', total: 0, records: [] });
+    }
+
+    return jsonResponse({ status: 'ok', total: 0, records: [] });
+  };
+
+  const { app } = createApp({ config, fetchImpl: mockFetch });
+  await withServer(app, async (base) => {
+    // 1. Koppal-only Ragi snapshot does NOT leak Koppal into Hassan, does NOT trigger backup keys on HTTP 200,
+    //    and keeps agmarknet_detail consistent with fetch_summary.
+    const rHassan = await (
+      await fetch(`${base}/api/markets/prices?commodity=Ragi&state=Karnataka&district=Hassan&refresh=1`)
+    ).json();
+    assert.equal(rHassan.ok, true);
+    assert.equal(rHassan.data_status, 'empty');
+    assert.equal(rHassan.is_live, false);
+    assert.equal(rHassan.count, 0);
+    assert.equal(rHassan.provider_diagnostics.agmarknet_active_slot, 'primary');
+    assert.equal(rHassan.provider_diagnostics.agmarknet_detail.record_count, 1);
+    assert.equal(rHassan.provider_diagnostics.fetch_summary.raw_records_received, 1);
+    assert.deepEqual(rHassan.provider_diagnostics.fetch_summary.distinct_districts, ['Koppal']);
+    assert.equal(rHassan.provider_diagnostics.ceda_optional, 'rate_limited_429');
+    assert.equal(backupKeyCalls, 0);
+
+    // 2. While CEDA is in 429 cooldown:
+    //    - stale metadata keeps /api/markets/ceda/geographies working (200 cached) instead of 503
+    const callsBeforeGeo = cedaCalls;
+    const geoRes = await fetch(`${base}/api/markets/ceda/geographies`);
+    assert.equal(geoRes.status, 200);
+    const geoJson = await geoRes.json();
+    assert.equal(geoJson.ok, true);
+    assert.equal(geoJson.data_status, 'cached');
+    assert.equal(cedaCalls, callsBeforeGeo, 'Cooldown + stale cache should prevent repeated CEDA calls');
+
+    //    - /api/markets/prices/history forwards Retry-After and error_code: rate_limited_429
+    const histRes = await fetch(`${base}/api/markets/prices/history?commodity=Ragi&state=Karnataka&district=Hassan`);
+    assert.equal(histRes.status, 503);
+    assert.ok(Number(histRes.headers.get('retry-after')) > 0);
+    const histJson = await histRes.json();
+    assert.equal(histJson.error_code, 'rate_limited_429');
+    assert.equal(cedaCalls, callsBeforeGeo, 'Cooldown should skip repeated CEDA price calls');
+
+    //    - /api/markets/apmc stays confirmed 'empty' (not 503) when data.gov.in succeeded empty and CEDA is 429
+    const apmcRes = await fetch(`${base}/api/markets/apmc?state=Karnataka&district=Chitradurga&commodity=Ragi&actual_only=1`);
+    assert.equal(apmcRes.status, 200);
+    const apmcJson = await apmcRes.json();
+    assert.equal(apmcJson.ok, true);
+    assert.notEqual(apmcJson.discovery_failed, true);
+
+    // 3. Even while CEDA is rate-limited, independent data.gov.in queries return accurate live/delayed statuses
+    scenario = 'multi_crop_live_and_delayed';
+    const gRes = await (
+      await fetch(`${base}/api/markets/prices?commodity=Groundnut&state=Karnataka&district=Hassan&refresh=1`)
+    ).json();
+    assert.equal(gRes.data_status, 'live');
+    assert.equal(gRes.is_live, true);
+    assert.equal(gRes.count, 1);
+    assert.equal(gRes.records[0].market, 'Arsikere');
+
+    const mRes = await (
+      await fetch(`${base}/api/markets/prices?commodity=Ragi&state=Karnataka&district=Mandya&refresh=1`)
+    ).json();
+    assert.equal(mRes.data_status, 'delayed');
+    assert.equal(mRes.is_live, false);
+    assert.equal(mRes.is_delayed, true);
+    assert.equal(mRes.records[0].district, 'Mandya');
+
+    const kRes = await (
+      await fetch(`${base}/api/markets/prices?commodity=Maize&state=Karnataka&district=Koppal&refresh=1`)
+    ).json();
+    assert.equal(kRes.data_status, 'live');
+    assert.equal(kRes.is_live, true);
+    assert.equal(kRes.records[0].market, 'Koppal');
+
+    // Verify zero extra CEDA calls occurred during independent data.gov.in live queries
+    assert.equal(cedaCalls, callsBeforeGeo);
   }, tmpDir);
 });
 

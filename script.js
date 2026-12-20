@@ -5420,7 +5420,7 @@ function initAuthHandlers() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ identifier, password })
         });
-        const data = await resp.json();
+        const data = await resp.json().catch(() => ({}));
         if (!resp.ok || !data.ok) {
           showAuthFeedback(data.message || 'Sign in failed.');
           return;
@@ -7340,21 +7340,31 @@ function populateMandiDistrictSelect() {
   }
 }
 
+let cedaGeoRetryAfterMs = 0;
+
 async function hydrateMandiCedaMetadata() {
   const apiBase = getMarketApiBase();
   if (apiBase === null || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
   if (Array.isArray(appState.mandiBoard.cedaGeographies) && appState.mandiBoard.cedaGeographies.length > 0) return;
+  if (Date.now() < cedaGeoRetryAfterMs) return;
 
   try {
     const resp = await fetch(`${apiBase}/api/markets/ceda/geographies`, { cache: 'no-cache' });
     if (resp.ok) {
       const data = await resp.json().catch(() => null);
       if (data && data.ok && Array.isArray(data.geographies) && data.geographies.length > 0) {
+        cedaGeoRetryAfterMs = 0;
         appState.mandiBoard.cedaGeographies = data.geographies;
         populateMandiDistrictSelect();
+        return;
       }
     }
-  } catch (_) {}
+    const errBody = await resp.json().catch(() => null);
+    const retrySec = Number(resp.headers.get('retry-after') || errBody?.retry_after_seconds || 60);
+    cedaGeoRetryAfterMs = Date.now() + Math.min(Math.max(retrySec, 30), 300) * 1000;
+  } catch (_) {
+    cedaGeoRetryAfterMs = Date.now() + 60 * 1000;
+  }
 }
 
 let mandiMarketRequestSeq = 0;
